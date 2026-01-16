@@ -181,10 +181,6 @@ if(BUILD_PROTOC)
 
   if(MSVC AND BUILD_SHARED_LIBS)
     target_compile_definitions(protoc-gen-c PRIVATE -DPROTOBUF_USE_DLLS)
-    get_filename_component(PROTOBUF_DLL_DIR ${PROTOBUF_PROTOC_EXECUTABLE}
-                           DIRECTORY)
-    file(GLOB PROTOBUF_DLLS ${PROTOBUF_DLL_DIR}/*.dll)
-    file(COPY ${PROTOBUF_DLLS} DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
   endif()
 
   function(GENERATE_TEST_SOURCES PROTO_FILE SRC HDR)
