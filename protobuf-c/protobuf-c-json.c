@@ -1281,10 +1281,7 @@ parse_map(Parse *ps, ProtobufCMessage *msg, const ProtobufCFieldDescriptor *f)
 		entry = arena_alloc(ps->r, ed->sizeof_message);
 		if (entry == NULL)
 			return nomem(ps);
-		if (ed->message_init != NULL)
-			protobuf_c_message_init(ed, entry);
-		else
-			entry->descriptor = ed;
+		protobuf_c_message_init(ed, entry);
 		if (!parse_map_key(ps, kf, ks, kn, (char *) entry + kf->offset))
 			return 0;
 		mark_present(entry, kf);
@@ -1512,10 +1509,7 @@ new_message(Parse *ps, const ProtobufCMessageDescriptor *d)
 		nomem(ps);
 		return NULL;
 	}
-	if (d->message_init != NULL)
-		protobuf_c_message_init(d, m);
-	else
-		m->descriptor = d;
+	protobuf_c_message_init(d, m);
 	return m;
 }
 
