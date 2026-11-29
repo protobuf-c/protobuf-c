@@ -460,7 +460,8 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 }
 
 void MessageGenerator::
-GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init) {
+GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
+                          bool gen_default_instance) {
   std::map<std::string, std::string> vars;
   vars["fullname"] = std::string(descriptor_->full_name());
   vars["classname"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
@@ -479,9 +480,13 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   if (opt.has_gen_init_helpers()) {
     gen_init = opt.gen_init_helpers();
   }
+  if (opt.has_gen_default_instance()) {
+    gen_default_instance = opt.gen_default_instance();
+  }
 
   for (int i = 0; i < descriptor_->nested_type_count(); i++) {
-    nested_generators_[i]->GenerateMessageDescriptor(printer, gen_init);
+    nested_generators_[i]->GenerateMessageDescriptor(printer, gen_init,
+                                                     gen_default_instance);
   }
 
   for (int i = 0; i < descriptor_->enum_type_count(); i++) {
@@ -623,8 +628,10 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   // The message in its initial state, which protobuf_c_message_init() copies.
   vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
   vars["default_instance"] = vars["lcclassname"] + "__default_instance";
-  printer->Print(vars,
-    "static const $classname$ $default_instance$ = $ucclassname$__INIT;\n");
+  if (gen_default_instance) {
+    printer->Print(vars,
+      "static const $classname$ $default_instance$ = $ucclassname$__INIT;\n");
+  }
 
   printer->Print(vars,
     "const ProtobufCMessageDescriptor $lcclassname$__descriptor =\n"
@@ -656,11 +663,14 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   } else {
     printer->Print(vars, "  NULL, /* gen_init_helpers = false */\n");
   }
-  printer->Print(vars,
-    "  $features$,\n"
-    "  &$default_instance$,\n"
-    "  NULL    /* reserved3 */\n"
-    "};\n");
+  printer->Print(vars, "  $features$,\n");
+  if (gen_default_instance) {
+    printer->Print(vars, "  &$default_instance$,\n");
+  } else {
+    printer->Print("  NULL, /* gen_default_instance = false */\n");
+  }
+  printer->Print("  NULL    /* reserved3 */\n"
+                 "};\n");
 }
 
 int MessageGenerator::GetOneofUnionOrder(const google::protobuf::FieldDescriptor* fd)

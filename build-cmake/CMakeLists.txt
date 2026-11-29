@@ -267,12 +267,17 @@ if(BUILD_PROTOC)
     generate_test_sources(${TEST_DIR}/binary-data/binary-data-proto2.proto
                           t/binary-data/binary-data-proto2.pb-c.c
                           t/binary-data/binary-data-proto2.pb-c.h)
+    generate_test_sources(${TEST_DIR}/binary-data/no-default-instance.proto
+                          t/binary-data/no-default-instance.pb-c.c
+                          t/binary-data/no-default-instance.pb-c.h)
     add_executable(
       test-binary-data ${TEST_DIR}/binary-data/binary-data.c
                        t/binary-data/binary-data.pb-c.c
                        t/binary-data/binary-data.pb-c.h
                        t/binary-data/binary-data-proto2.pb-c.c
-                       t/binary-data/binary-data-proto2.pb-c.h)
+                       t/binary-data/binary-data-proto2.pb-c.h
+                       t/binary-data/no-default-instance.pb-c.c
+                       t/binary-data/no-default-instance.pb-c.h)
     target_include_directories(test-binary-data PRIVATE ${MAIN_DIR}
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-binary-data protobuf-c)

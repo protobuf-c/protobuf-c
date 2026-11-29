@@ -253,7 +253,8 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
   }
   for (int i = 0; i < file_->message_type_count(); i++) {
     message_generators_[i]->GenerateMessageDescriptor(printer,
-						      opt.gen_init_helpers());
+						      opt.gen_init_helpers(),
+						      opt.gen_default_instance());
   }
   for (int i = 0; i < file_->enum_type_count(); i++) {
     enum_generators_[i]->GenerateEnumDescriptor(printer);

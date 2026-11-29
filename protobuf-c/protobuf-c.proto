@@ -55,6 +55,12 @@ message ProtobufCFileOptions {
 
     // Overrides the package name, if present
     optional string c_package = 6;
+
+    // Generate a `default_instance` for each message: a static copy of the
+    // message in its initial state, which protobuf_c_message_init() copies.
+    // If false, the descriptor's default_instance is NULL and the message is
+    // initialized by its init function (see gen_init_helpers) instead.
+    optional bool gen_default_instance = 7 [default = true];
 }
 
 extend google.protobuf.FileOptions {
@@ -67,6 +73,10 @@ message ProtobufCMessageOptions {
 
     // Overrides the parent setting only if present
     optional bool gen_init_helpers = 2 [default = true];
+
+    // Overrides the parent setting only if present (see the file option);
+    // nested messages inherit it.
+    optional bool gen_default_instance = 4 [default = true];
 
     // Reserved base message field name
     optional string base_field_name = 3 [default = "base"];

@@ -4,6 +4,8 @@
  * ProtobufCBinaryData; the wire format is the one of an ordinary field.
  */
 
+/* the asserts do real work (packing...): keep them in release builds */
+#undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +13,7 @@
 
 #include "t/binary-data/binary-data.pb-c.h"
 #include "t/binary-data/binary-data-proto2.pb-c.h"
+#include "t/binary-data/no-default-instance.pb-c.h"
 
 static ProtobufCBinaryData
 bd(const char *s)
@@ -273,9 +276,35 @@ test_proto2(void)
 	assert(bd2__msg__get_packed_size(&m) == 3 + 4);
 }
 
+/* gen_default_instance = false (file option), true again for one message */
+static void
+test_no_default_instance(void)
+{
+	Nodi__A a, *back;
+	Nodi__A__Nested n;
+	Nodi__B b;
+	uint8_t empty[1];
+
+	assert(nodi__a__descriptor.default_instance == NULL);
+	assert(nodi__a__nested__descriptor.default_instance == NULL);	/* inherited */
+	assert(nodi__b__descriptor.default_instance != NULL);	/* overridden */
+
+	/* initialization still works, through the init functions */
+	protobuf_c_message_init(&nodi__a__descriptor, &a);
+	assert(a.x == 7 && strcmp(a.s, "hi") == 0);
+	nodi__a__nested__init(&n);
+	assert(n.y == 9);
+	protobuf_c_message_init(&nodi__b__descriptor, &b);
+	assert(b.x == 5);
+	back = nodi__a__unpack(NULL, 0, empty);
+	assert(back != NULL && back->x == 7 && strcmp(back->s, "hi") == 0);
+	nodi__a__free_unpacked(back, NULL);
+}
+
 int
 main(void)
 {
+	test_no_default_instance();
 	test_descriptors();
 	test_wire_and_roundtrip();
 	test_empty_and_merge();
