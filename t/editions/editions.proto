@@ -32,3 +32,13 @@ message Msg {
   // Edition 2023 verifies UTF-8 by default; a field can opt out.
   string lax_str = 15 [features.utf8_validation = NONE];
 }
+
+// What the descriptors say about names and maps: the json_name of a field when
+// the file gives one that is not the default, and the flag on map fields.
+message Names {
+  string plain = 1;
+  string snake_case_name = 2;                       // json_name is snakeCaseName: not recorded
+  string renamed = 3 [json_name = "customName"];    // recorded
+  map<string, int32> tally = 4;
+  repeated Names children = 5;                      // repeated messages are not maps
+}

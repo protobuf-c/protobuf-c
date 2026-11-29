@@ -541,6 +541,27 @@ test_closed_enums_proto2(void)
 	editions__proto2_enums__free_unpacked(m, NULL);
 }
 
+/* The descriptors record a json_name that is not the one derived from the name,
+ * and mark the fields that are maps. */
+static void
+test_json_name_and_map(void)
+{
+	const ProtobufCMessageDescriptor *d = &editions__names__descriptor;
+	const ProtobufCFieldDescriptor *f;
+
+	f = protobuf_c_message_descriptor_get_field_by_name(d, "plain");
+	assert(f != NULL && f->json_name == NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
+	f = protobuf_c_message_descriptor_get_field_by_name(d, "snake_case_name");
+	assert(f != NULL && f->json_name == NULL);
+	f = protobuf_c_message_descriptor_get_field_by_name(d, "renamed");
+	assert(f != NULL && f->json_name != NULL && strcmp(f->json_name, "customName") == 0);
+	f = protobuf_c_message_descriptor_get_field_by_name(d, "tally");
+	assert(f != NULL && (f->flags & PROTOBUF_C_FIELD_FLAG_MAP) &&
+	       f->label == PROTOBUF_C_LABEL_REPEATED && f->type == PROTOBUF_C_TYPE_MESSAGE);
+	f = protobuf_c_message_descriptor_get_field_by_name(d, "children");
+	assert(f != NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
+}
+
 int
 main(void)
 {
@@ -555,6 +576,7 @@ main(void)
 	test_validate_message();
 	test_closed_enums();
 	test_closed_enums_proto2();
+	test_json_name_and_map();
 	puts("editions: ok");
 	return 0;
 }
