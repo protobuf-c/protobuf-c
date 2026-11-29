@@ -53,6 +53,7 @@
 #include <string.h>
 
 #include "protobuf-c-json.h"
+#include "protobuf-c-json-internal.h"
 
 #define DEFAULT_MAX_DEPTH	100
 #define DEFAULT_MAX_VALUE	((size_t) 16 << 20)
@@ -83,6 +84,8 @@ struct ProtobufCJsonReader {
 	size_t max_value;
 	ProtobufCAllocator *alloc;
 	int secure;
+	ProtobufCJsonResolveFn resolve;
+	void *resolve_data;
 
 	ProtobufCJsonError error;
 
@@ -885,6 +888,12 @@ base64_decode(const char *s, size_t n, uint8_t *out)
 
 static int parse_message_object(Parse *ps, const ProtobufCMessageDescriptor *desc,
 				ProtobufCMessage **out);
+static int parse_wkt(Parse *ps, const ProtobufCMessageDescriptor *desc, JsonWkt kind,
+		     ProtobufCMessage **out);
+static int parse_map(Parse *ps, ProtobufCMessage *msg,
+		     const ProtobufCFieldDescriptor *f);
+static int parse_array(Parse *ps, ProtobufCMessage *msg,
+		       const ProtobufCFieldDescriptor *f);
 
 /* Strings keep the bytes that JSON gave them; unless the field says otherwise
  * they have to be UTF-8. */
@@ -981,6 +990,22 @@ parse_element(Parse *ps, const ProtobufCFieldDescriptor *f, void *dest)
 	skip_ws(ps);
 	if (ps->p >= ps->end)
 		return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "value expected");
+	if (type == PROTOBUF_C_TYPE_MESSAGE) {
+		JsonWkt k = json_wkt_kind(f->descriptor);
+
+		if (k != WKT_NONE && k != WKT_EMPTY) {
+			ProtobufCMessage *m;
+
+			if (*ps->p == 'n' && k != WKT_VALUE)
+				return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+					    "field %s: null is not allowed here",
+					    f->name);
+			if (!parse_wkt(ps, f->descriptor, k, &m))
+				return 0;
+			*(ProtobufCMessage **) dest = m;
+			return 1;
+		}
+	}
 	if (*ps->p == 'n')
 		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
 			    "field %s: null is not allowed here", f->name);
@@ -1346,10 +1371,37 @@ parse_field(Parse *ps, ProtobufCMessage *msg, const ProtobufCFieldDescriptor *f,
 	int rc;
 
 	skip_ws(ps);
-	if (ps->p < ps->end && *ps->p == 'n') {		/* null: not set */
+	if (ps->p < ps->end && *ps->p == 'n') {
+		/* null leaves a field unset, but for a Value it is its value,
+		 * and for a NullValue the only one there is */
+		if (f->type == PROTOBUF_C_TYPE_MESSAGE &&
+		    f->label != PROTOBUF_C_LABEL_REPEATED &&
+		    json_wkt_kind(f->descriptor) == WKT_VALUE)
+			goto not_null;
+		if (f->type == PROTOBUF_C_TYPE_ENUM &&
+		    f->label != PROTOBUF_C_LABEL_REPEATED && f->descriptor != NULL &&
+		    ((const ProtobufCEnumDescriptor *) f->descriptor)->name != NULL &&
+		    strcmp(((const ProtobufCEnumDescriptor *) f->descriptor)->name,
+			   "google.protobuf.NullValue") == 0) {
+			if (f->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) {
+				uint32_t *oc = (uint32_t *) ((char *) msg +
+							     f->quantifier_offset);
+
+				if (*oc != 0)
+					return perr(ps, PROTOBUF_C_JSON_ERROR_ONEOF,
+						    "field %s: another member of its oneof is set",
+						    f->name);
+				*oc = f->id;
+			} else {
+				mark_present(msg, f);
+			}
+			*seen = 2;
+			return literal(ps, "null");
+		}
 		*seen = 1;
 		return literal(ps, "null");
 	}
+not_null:
 	*seen = 2;
 	if (f->label == PROTOBUF_C_LABEL_REPEATED) {
 		if (f->flags & PROTOBUF_C_FIELD_FLAG_MAP)
@@ -1451,31 +1503,42 @@ find_field(const ProtobufCMessageDescriptor *desc, const char *key, size_t klen)
 	return NULL;
 }
 
-/* At the '{' of an object that is a message of type `desc`. */
-static int
-parse_message_object(Parse *ps, const ProtobufCMessageDescriptor *desc,
-		     ProtobufCMessage **out)
+static ProtobufCMessage *
+new_message(Parse *ps, const ProtobufCMessageDescriptor *d)
 {
-	ProtobufCMessage *msg;
+	ProtobufCMessage *m = arena_alloc(ps->r, d->sizeof_message);
+
+	if (m == NULL) {
+		nomem(ps);
+		return NULL;
+	}
+	if (d->message_init != NULL)
+		protobuf_c_message_init(d, m);
+	else
+		m->descriptor = d;
+	return m;
+}
+
+/*
+ * At the '{' of an object whose members are the fields of `msg`; leaves
+ * ps->p after the '}'. With `skip_type`, a member "@type" is ignored (the
+ * object is the content of an Any).
+ */
+static int
+parse_members(Parse *ps, const ProtobufCMessageDescriptor *desc,
+	      ProtobufCMessage *msg, int skip_type)
+{
 	uint8_t *seen;
 	unsigned i;
 
 	if (desc == NULL || (desc->n_fields > 0 && desc->fields[0].name == NULL))
 		return perr(ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
 			    "message descriptor without field names");
-	if (desc->name != NULL && strncmp(desc->name, "google.protobuf.", 16) == 0)
-		return perr(ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
-			    "the well-known type %s is not supported", desc->name);
 	if (++ps->depth > ps->r->max_depth)
 		return perr(ps, PROTOBUF_C_JSON_ERROR_TOO_DEEP, "nested too deeply");
-	msg = arena_alloc(ps->r, desc->sizeof_message);
 	seen = arena_alloc(ps->r, desc->n_fields ? desc->n_fields : 1);
-	if (msg == NULL || seen == NULL)
+	if (seen == NULL)
 		return nomem(ps);
-	if (desc->message_init != NULL)
-		protobuf_c_message_init(desc, msg);
-	else
-		msg->descriptor = desc;
 
 	ps->p++;			/* the '{' */
 	skip_ws(ps);
@@ -1507,8 +1570,13 @@ parse_message_object(Parse *ps, const ProtobufCMessageDescriptor *desc,
 				return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX,
 					    "':' expected");
 			ps->p++;
-			f = find_field(desc, key, klen);
-			if (f == NULL) {
+			f = (skip_type && klen == 5 && memcmp(key, "@type", 5) == 0) ?
+			    NULL : find_field(desc, key, klen);
+			if (f == NULL && skip_type && klen == 5 &&
+			    memcmp(key, "@type", 5) == 0) {
+				if (!skip_value(ps))
+					return 0;
+			} else if (f == NULL) {
 				char shown[56];
 
 				if (!(ps->r->flags &
@@ -1553,8 +1621,545 @@ parse_message_object(Parse *ps, const ProtobufCMessageDescriptor *desc,
 				    "required field %s of %s is missing",
 				    desc->fields[i].name, desc->name);
 	ps->depth--;
+	return 1;
+}
+
+/* At the '{' of an object that is a message of type `desc`. */
+static int
+parse_message_object(Parse *ps, const ProtobufCMessageDescriptor *desc,
+		     ProtobufCMessage **out)
+{
+	ProtobufCMessage *msg;
+
+	if (desc == NULL)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
+			    "message descriptor without field names");
+	msg = new_message(ps, desc);
+	if (msg == NULL || !parse_members(ps, desc, msg, 0))
+		return 0;
 	*out = msg;
 	return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* decoder: well-known types */
+
+static int
+bad_shape(Parse *ps, const ProtobufCMessageDescriptor *d)
+{
+	return perr(ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
+		    "the descriptor of %s lacks the fields of the well-known type",
+		    d->name);
+}
+
+static int
+take_digits(const char **p, const char *end, int n, int *out)
+{
+	int v = 0, i;
+
+	for (i = 0; i < n; i++) {
+		if (*p >= end || **p < '0' || **p > '9')
+			return 0;
+		v = v * 10 + (**p - '0');
+		(*p)++;
+	}
+	*out = v;
+	return 1;
+}
+
+static int
+take_char(const char **p, const char *end, char c)
+{
+	if (*p >= end || **p != c)
+		return 0;
+	(*p)++;
+	return 1;
+}
+
+/* Up to 9 digits after the '.', as nanoseconds. */
+static int
+take_fraction(const char **p, const char *end, int32_t *nanos)
+{
+	int k = 0;
+	int32_t v = 0;
+
+	while (*p < end && **p >= '0' && **p <= '9') {
+		if (k >= 9)
+			return 0;
+		v = v * 10 + (**p - '0');
+		(*p)++;
+		k++;
+	}
+	if (k == 0)
+		return 0;
+	for (; k < 9; k++)
+		v *= 10;
+	*nanos = v;
+	return 1;
+}
+
+static int
+days_in_month(int year, int month)
+{
+	static const int dim[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+	if (month == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)))
+		return 29;
+	return dim[month - 1];
+}
+
+static int
+parse_timestamp(Parse *ps, const ProtobufCMessageDescriptor *d, ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *sf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_INT64);
+	const ProtobufCFieldDescriptor *nf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_INT32);
+	char *s;
+	size_t n;
+	const char *t, *end;
+	int Y, M, D, h, mi, sec;
+	int32_t nanos = 0;
+	int64_t offset = 0, secs;
+
+	if (sf == NULL || nf == NULL)
+		return bad_shape(ps, d);
+	if (*ps->p != '"')
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "a timestamp string is expected");
+	if (!parse_string_value(ps, &s, &n))
+		return 0;
+	t = s;
+	end = s + n;
+	if (!(take_digits(&t, end, 4, &Y) && take_char(&t, end, '-') &&
+	      take_digits(&t, end, 2, &M) && take_char(&t, end, '-') &&
+	      take_digits(&t, end, 2, &D) && take_char(&t, end, 'T') &&
+	      take_digits(&t, end, 2, &h) && take_char(&t, end, ':') &&
+	      take_digits(&t, end, 2, &mi) && take_char(&t, end, ':') &&
+	      take_digits(&t, end, 2, &sec)))
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "not an RFC 3339 timestamp");
+	if (take_char(&t, end, '.') && !take_fraction(&t, end, &nanos))
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "bad fraction in the timestamp");
+	if (take_char(&t, end, 'Z')) {
+		/* UTC */
+	} else if (t < end && (*t == '+' || *t == '-')) {
+		int sign = *t++ == '-' ? -1 : 1, oh, om;
+
+		if (!(take_digits(&t, end, 2, &oh) && take_char(&t, end, ':') &&
+		      take_digits(&t, end, 2, &om)) || oh > 23 || om > 59)
+			return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+				    "bad time zone in the timestamp");
+		offset = sign * (oh * 3600 + om * 60);
+	} else {
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "the timestamp needs a time zone (Z or +hh:mm)");
+	}
+	if (t != end || Y < 1 || M < 1 || M > 12 || D < 1 ||
+	    D > days_in_month(Y, M) || h > 23 || mi > 59 || sec > 59)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_RANGE,
+			    "not a valid timestamp");
+	secs = json_days_from_civil(Y, (unsigned) M, (unsigned) D) * 86400 +
+	       h * 3600 + mi * 60 + sec - offset;
+	if (secs < JSON_MIN_TIMESTAMP_SECONDS || secs > JSON_MAX_TIMESTAMP_SECONDS)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_RANGE,
+			    "timestamp out of range");
+	memcpy((char *) m + sf->offset, &secs, 8);
+	memcpy((char *) m + nf->offset, &nanos, 4);
+	return 1;
+}
+
+static int
+parse_duration(Parse *ps, const ProtobufCMessageDescriptor *d, ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *sf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_INT64);
+	const ProtobufCFieldDescriptor *nf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_INT32);
+	char *s;
+	size_t n;
+	const char *t, *end;
+	int neg = 0, digits = 0;
+	int64_t secs = 0;
+	int32_t nanos = 0;
+
+	if (sf == NULL || nf == NULL)
+		return bad_shape(ps, d);
+	if (*ps->p != '"')
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "a duration string is expected");
+	if (!parse_string_value(ps, &s, &n))
+		return 0;
+	t = s;
+	end = s + n;
+	if (t < end && *t == '-') {
+		neg = 1;
+		t++;
+	}
+	while (t < end && *t >= '0' && *t <= '9') {
+		if (++digits > 12)
+			return perr(ps, PROTOBUF_C_JSON_ERROR_RANGE,
+				    "duration out of range");
+		secs = secs * 10 + (*t++ - '0');
+	}
+	if (digits == 0)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE, "not a duration");
+	if (take_char(&t, end, '.') && !take_fraction(&t, end, &nanos))
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "bad fraction in the duration");
+	if (!take_char(&t, end, 's') || t != end)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "a duration ends in \"s\"");
+	if (secs > JSON_MAX_DURATION_SECONDS)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_RANGE, "duration out of range");
+	if (neg) {
+		secs = -secs;
+		nanos = -nanos;
+	}
+	memcpy((char *) m + sf->offset, &secs, 8);
+	memcpy((char *) m + nf->offset, &nanos, 4);
+	return 1;
+}
+
+static int
+parse_field_mask(Parse *ps, const ProtobufCMessageDescriptor *d,
+		 ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *pf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_STRING);
+	Vec v = { NULL, 0, 0, sizeof(char *) };
+	char *s;
+	size_t n, i, start = 0;
+
+	if (pf == NULL || pf->label != PROTOBUF_C_LABEL_REPEATED)
+		return bad_shape(ps, d);
+	if (*ps->p != '"')
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "a field mask string is expected");
+	if (!parse_string_value(ps, &s, &n))
+		return 0;
+	if (n > 0) {
+		for (i = 0; i <= n; i++) {
+			char *path, *o;
+			char **slot;
+			size_t j;
+
+			if (i < n && s[i] != ',')
+				continue;
+			path = arena_alloc(ps->r, (i - start) * 2 + 1);
+			if (path == NULL)
+				return nomem(ps);
+			o = path;
+			for (j = start; j < i; j++) {
+				char c = s[j];
+
+				if (c == '_')
+					return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+						    "field mask paths are camelCase");
+				if (c >= 'A' && c <= 'Z') {
+					*o++ = '_';
+					c = (char) (c - 'A' + 'a');
+				}
+				*o++ = c;
+			}
+			slot = vec_push(ps, &v);
+			if (slot == NULL)
+				return 0;
+			*slot = path;
+			start = i + 1;
+		}
+	}
+	*(size_t *) ((char *) m + pf->quantifier_offset) = v.n;
+	*(void **) ((char *) m + pf->offset) = v.data;
+	return 1;
+}
+
+static int
+parse_any(Parse *ps, const ProtobufCMessageDescriptor *d, ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *uf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_STRING);
+	const ProtobufCFieldDescriptor *vf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_BYTES);
+	const ProtobufCMessageDescriptor *ed;
+	ProtobufCMessage *inner;
+	const char *save, *slash;
+	char *url = NULL;
+	unsigned save_depth;
+	JsonWkt kind;
+	size_t len;
+	uint8_t *packed;
+
+	if (uf == NULL || vf == NULL)
+		return bad_shape(ps, d);
+	if (*ps->p != '{')
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE, "an object is expected");
+	if (++ps->depth > ps->r->max_depth)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TOO_DEEP, "nested too deeply");
+	save = ps->p;
+	save_depth = ps->depth;
+
+	/* first look for "@type", wherever it is */
+	ps->p++;
+	skip_ws(ps);
+	if (ps->p < ps->end && *ps->p == '}') {		/* {}: the empty Any */
+		ps->p++;
+		ps->depth--;
+		return 1;
+	}
+	for (;;) {
+		char *key;
+		size_t klen;
+
+		if (!expect_key(ps) || !parse_string_value(ps, &key, &klen))
+			return 0;
+		skip_ws(ps);
+		if (ps->p >= ps->end || *ps->p != ':')
+			return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "':' expected");
+		ps->p++;
+		skip_ws(ps);
+		if (klen == 5 && memcmp(key, "@type", 5) == 0) {
+			if (url != NULL)
+				return perr(ps, PROTOBUF_C_JSON_ERROR_DUPLICATE,
+					    "\"@type\" is given twice");
+			if (ps->p >= ps->end || *ps->p != '"')
+				return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+					    "\"@type\" is a string");
+			if (!parse_string_value(ps, &url, &klen))
+				return 0;
+		} else if (!skip_value(ps)) {
+			return 0;
+		}
+		skip_ws(ps);
+		if (ps->p < ps->end && *ps->p == ',') {
+			ps->p++;
+			continue;
+		}
+		if (ps->p < ps->end && *ps->p == '}') {
+			ps->p++;
+			break;
+		}
+		return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "',' or '}' expected");
+	}
+	if (url == NULL)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "an Any needs an \"@type\"");
+	slash = strrchr(url, '/');
+	if (slash == NULL || slash[1] == '\0')
+		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+			    "\"@type\" is not a type URL");
+	ed = ps->r->resolve != NULL ?
+	     ps->r->resolve(ps->r->resolve_data, slash + 1) : NULL;
+	if (ed == NULL)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
+			    "the type %.100s of an Any is not known", slash + 1);
+
+	/* now the content */
+	{
+		const char *end_pos = ps->p;
+
+		ps->p = save;
+		ps->depth = save_depth;
+		kind = json_wkt_kind(ed);
+		if (kind == WKT_NONE || kind == WKT_EMPTY) {
+			inner = new_message(ps, ed);
+			if (inner == NULL || !parse_members(ps, ed, inner, 1))
+				return 0;
+		} else {
+			/* {"@type": ..., "value": <the JSON of the type>} */
+			int have = 0;
+
+			inner = NULL;
+			ps->p++;
+			for (;;) {
+				char *key;
+				size_t klen;
+
+				if (!expect_key(ps) || !parse_string_value(ps, &key, &klen))
+					return 0;
+				skip_ws(ps);
+				ps->p++;		/* the ':', checked above */
+				skip_ws(ps);
+				if (klen == 5 && memcmp(key, "@type", 5) == 0) {
+					if (!skip_value(ps))
+						return 0;
+				} else if (klen == 5 && memcmp(key, "value", 5) == 0) {
+					if (have)
+						return perr(ps, PROTOBUF_C_JSON_ERROR_DUPLICATE,
+							    "\"value\" is given twice");
+					if (!parse_wkt(ps, ed, kind, &inner))
+						return 0;
+					have = 1;
+				} else {
+					return perr(ps, PROTOBUF_C_JSON_ERROR_UNKNOWN_FIELD,
+						    "unexpected member in an Any of %.100s",
+						    slash + 1);
+				}
+				skip_ws(ps);
+				if (*ps->p == ',') {
+					ps->p++;
+					continue;
+				}
+				ps->p++;		/* the '}' */
+				break;
+			}
+			if (!have)
+				return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,
+					    "an Any of %.100s needs a \"value\"",
+					    slash + 1);
+		}
+		ps->p = end_pos;
+	}
+	len = protobuf_c_message_get_packed_size(inner);
+	packed = arena_alloc(ps->r, len);
+	if (packed == NULL)
+		return nomem(ps);
+	protobuf_c_message_pack(inner, packed);
+	*(char **) ((char *) m + uf->offset) = url;
+	((ProtobufCBinaryData *) ((char *) m + vf->offset))->len = len;
+	((ProtobufCBinaryData *) ((char *) m + vf->offset))->data = len > 0 ? packed : NULL;
+	ps->depth--;
+	return 1;
+}
+
+static int
+parse_value(Parse *ps, const ProtobufCMessageDescriptor *d, ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *nullf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_ENUM);
+	const ProtobufCFieldDescriptor *numf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_DOUBLE);
+	const ProtobufCFieldDescriptor *strf = json_wkt_field(d, 3, PROTOBUF_C_TYPE_STRING);
+	const ProtobufCFieldDescriptor *boolf = json_wkt_field(d, 4, PROTOBUF_C_TYPE_BOOL);
+	const ProtobufCFieldDescriptor *structf = json_wkt_field(d, 5, PROTOBUF_C_TYPE_MESSAGE);
+	const ProtobufCFieldDescriptor *listf = json_wkt_field(d, 6, PROTOBUF_C_TYPE_MESSAGE);
+	uint32_t *kase;
+	const ProtobufCFieldDescriptor *chosen;
+
+	if (!nullf || !numf || !strf || !boolf || !structf || !listf)
+		return bad_shape(ps, d);
+	kase = (uint32_t *) ((char *) m + nullf->quantifier_offset);
+	skip_ws(ps);
+	if (ps->p >= ps->end)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "value expected");
+	switch (*ps->p) {
+	case 'n':
+		if (!literal(ps, "null"))
+			return 0;
+		chosen = nullf;
+		break;
+	case 't':
+	case 'f': {
+		int b = *ps->p == 't';
+
+		if (!literal(ps, b ? "true" : "false"))
+			return 0;
+		*(protobuf_c_boolean *) ((char *) m + boolf->offset) = b;
+		chosen = boolf;
+		break;
+	}
+	case '"': {
+		char *s;
+		size_t n;
+
+		if (!parse_string_value(ps, &s, &n) ||
+		    !store_string(ps, strf, s, n, (char *) m + strf->offset))
+			return 0;
+		chosen = strf;
+		break;
+	}
+	case '{':
+	case '[': {
+		const ProtobufCFieldDescriptor *f = *ps->p == '{' ? structf : listf;
+		ProtobufCMessage *sub;
+
+		if (!parse_wkt(ps, f->descriptor,
+			       *ps->p == '{' ? WKT_STRUCT : WKT_LIST_VALUE, &sub))
+			return 0;
+		*(ProtobufCMessage **) ((char *) m + f->offset) = sub;
+		chosen = f;
+		break;
+	}
+	default: {
+		size_t n = lex_number(ps->p, ps->end);
+		double dv;
+
+		if (n == 0)
+			return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "value expected");
+		if (!text_to_double(ps->p, n, &dv))
+			return perr(ps, PROTOBUF_C_JSON_ERROR_RANGE,
+				    "number out of range");
+		ps->p += n;
+		memcpy((char *) m + numf->offset, &dv, 8);
+		chosen = numf;
+	}
+	}
+	*kase = chosen->id;
+	return 1;
+}
+
+/* The value at ps->p (after white space) as a well-known type of `kind`. */
+static int
+parse_wkt(Parse *ps, const ProtobufCMessageDescriptor *d, JsonWkt kind,
+	  ProtobufCMessage **out)
+{
+	ProtobufCMessage *m;
+	int ok;
+
+	skip_ws(ps);
+	if (ps->p >= ps->end)
+		return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "value expected");
+	m = new_message(ps, d);
+	if (m == NULL)
+		return 0;
+	switch (kind) {
+	case WKT_TIMESTAMP:
+		ok = parse_timestamp(ps, d, m);
+		break;
+	case WKT_DURATION:
+		ok = parse_duration(ps, d, m);
+		break;
+	case WKT_FIELD_MASK:
+		ok = parse_field_mask(ps, d, m);
+		break;
+	case WKT_WRAPPER: {
+		const ProtobufCFieldDescriptor *vf = NULL;
+		unsigned i;
+
+		for (i = 0; i < d->n_fields; i++)
+			if (d->fields[i].id == 1)
+				vf = d->fields + i;
+		if (vf == NULL || vf->label == PROTOBUF_C_LABEL_REPEATED ||
+		    vf->type == PROTOBUF_C_TYPE_MESSAGE)
+			return bad_shape(ps, d);
+		ok = parse_element(ps, vf, (char *) m + vf->offset) == 1;
+		break;
+	}
+	case WKT_STRUCT: {
+		const ProtobufCFieldDescriptor *mf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_MESSAGE);
+
+		if (mf == NULL)
+			return bad_shape(ps, d);
+		ok = parse_map(ps, m, mf);
+		break;
+	}
+	case WKT_LIST_VALUE: {
+		const ProtobufCFieldDescriptor *lf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_MESSAGE);
+
+		if (lf == NULL)
+			return bad_shape(ps, d);
+		ok = parse_array(ps, m, lf);
+		break;
+	}
+	case WKT_VALUE:
+		if (++ps->depth > ps->r->max_depth)
+			return perr(ps, PROTOBUF_C_JSON_ERROR_TOO_DEEP,
+				    "nested too deeply");
+		ok = parse_value(ps, d, m);
+		ps->depth--;
+		break;
+	case WKT_ANY:
+		ok = parse_any(ps, d, m);
+		break;
+	default:
+		ok = parse_members(ps, d, m, 0);
+		break;
+	}
+	if (ok)
+		*out = m;
+	return ok;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1571,7 +2176,18 @@ emit(ProtobufCJsonReader *r, const char *text, size_t n)
 	ps.base = ps.p = text;
 	ps.end = text + n;
 	ps.depth = 0;
-	ok = parse_message_object(&ps, r->desc, &msg);
+	{
+		JsonWkt kind = json_wkt_kind(r->desc);
+
+		if (json_wkt_is_object(kind) && kind != WKT_STRUCT && kind != WKT_ANY)
+			ok = parse_message_object(&ps, r->desc, &msg);
+		else if (json_wkt_is_object(kind))
+			ok = parse_wkt(&ps, r->desc, kind, &msg);
+		else
+			ok = perr(&ps, PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
+				  "%s is not a JSON object and cannot be a top level message",
+				  r->desc->name);
+	}
 	if (ok && !r->on_message(msg, r->user_data)) {
 		ps.p = ps.end;
 		perr(&ps, PROTOBUF_C_JSON_ERROR_ABORTED, "stopped by the callback");
@@ -1654,6 +2270,8 @@ protobuf_c_json_reader_new(const ProtobufCJsonReaderOptions *options)
 	r->user_data = o.user_data;
 	r->flags = o.flags;
 	r->secure = (o.flags & PROTOBUF_C_JSON_READER_SECURE) != 0;
+	r->resolve = o.resolve;
+	r->resolve_data = o.resolve_data;
 	r->max_depth = o.max_depth != 0 ? o.max_depth : DEFAULT_MAX_DEPTH;
 	r->max_value = o.max_value_size != 0 ? o.max_value_size : DEFAULT_MAX_VALUE;
 	r->next_chunk = FIRST_CHUNK_SIZE;
@@ -1811,4 +2429,19 @@ protobuf_c_json_reader_free(ProtobufCJsonReader *r)
 	if (r->secure)
 		wipe(r, sizeof *r);
 	a->free(a->allocator_data, r);
+}
+
+const ProtobufCMessageDescriptor *
+protobuf_c_json_resolve_in_list(void *list, const char *type_name)
+{
+	const ProtobufCJsonDescriptorList *l = list;
+	size_t i;
+
+	if (l == NULL || type_name == NULL)
+		return NULL;
+	for (i = 0; i < l->n_descriptors; i++)
+		if (l->descriptors[i] != NULL && l->descriptors[i]->name != NULL &&
+		    strcmp(l->descriptors[i]->name, type_name) == 0)
+			return l->descriptors[i];
+	return NULL;
 }

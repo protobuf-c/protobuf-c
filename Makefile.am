@@ -80,6 +80,7 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.c \
 	protobuf-c/protobuf-c-json-write.c \
+	protobuf-c/protobuf-c-json-internal.h \
 	protobuf-c/protobuf-c-json.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
@@ -653,6 +654,61 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/json/json.proto \
 	t/json/json-proto2.proto
+# JSON well-known types (needs the .proto files that come with protoc)
+if TEST_JSON_WKT
+check_PROGRAMS += \
+	t/json/json-wkt
+TESTS += \
+	t/json/json-wkt
+t_json_json_wkt_SOURCES = \
+	t/json/json-wkt.c \
+	t/json/json-wkt.pb-c.c \
+	t/json/json.pb-c.c \
+	google/protobuf/any.pb-c.c \
+	google/protobuf/duration.pb-c.c \
+	google/protobuf/empty.pb-c.c \
+	google/protobuf/field_mask.pb-c.c \
+	google/protobuf/struct.pb-c.c \
+	google/protobuf/timestamp.pb-c.c \
+	google/protobuf/wrappers.pb-c.c
+t_json_json_wkt_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/json/json-wkt.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/json/json-wkt.proto
+google/protobuf/any.pb-c.c google/protobuf/any.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/any.proto
+google/protobuf/duration.pb-c.c google/protobuf/duration.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/duration.proto
+google/protobuf/empty.pb-c.c google/protobuf/empty.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/empty.proto
+google/protobuf/field_mask.pb-c.c google/protobuf/field_mask.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/field_mask.proto
+google/protobuf/struct.pb-c.c google/protobuf/struct.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/struct.proto
+google/protobuf/timestamp.pb-c.c google/protobuf/timestamp.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/timestamp.proto
+google/protobuf/wrappers.pb-c.c google/protobuf/wrappers.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) google/protobuf/wrappers.proto
+BUILT_SOURCES += \
+	t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h \
+	google/protobuf/any.pb-c.c google/protobuf/any.pb-c.h \
+	google/protobuf/duration.pb-c.c google/protobuf/duration.pb-c.h \
+	google/protobuf/empty.pb-c.c google/protobuf/empty.pb-c.h \
+	google/protobuf/field_mask.pb-c.c google/protobuf/field_mask.pb-c.h \
+	google/protobuf/struct.pb-c.c google/protobuf/struct.pb-c.h \
+	google/protobuf/timestamp.pb-c.c google/protobuf/timestamp.pb-c.h \
+	google/protobuf/wrappers.pb-c.c google/protobuf/wrappers.pb-c.h
+CLEANFILES += \
+	google/protobuf/any.pb-c.c google/protobuf/any.pb-c.h \
+	google/protobuf/duration.pb-c.c google/protobuf/duration.pb-c.h \
+	google/protobuf/empty.pb-c.c google/protobuf/empty.pb-c.h \
+	google/protobuf/field_mask.pb-c.c google/protobuf/field_mask.pb-c.h \
+	google/protobuf/struct.pb-c.c google/protobuf/struct.pb-c.h \
+	google/protobuf/timestamp.pb-c.c google/protobuf/timestamp.pb-c.h \
+	google/protobuf/wrappers.pb-c.c google/protobuf/wrappers.pb-c.h
+endif
+EXTRA_DIST += \
+	t/json/json-wkt.proto
 if TEST_EDITIONS
 # Editions (requires a protoc that understands "edition = 2023")
 check_PROGRAMS += \

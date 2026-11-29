@@ -102,16 +102,55 @@ protobuf_c_json_reader_free(r);
  * are checked with protobuf_c_validate_utf8 for fields that ask for it (see
  * \ref utf8), and must not hold a NUL.
  *
- * **Not (yet) supported**: the well-known types (`google.protobuf.Timestamp`,
- * `Any`, `Struct`, the wrappers...), which have a special JSON form: reading
- * a message that has such a field fails with
- * ::PROTOBUF_C_JSON_ERROR_UNSUPPORTED (and writing one fails), and
- * extensions.
+ * **Well-known types** have their own JSON forms, and are recognized by the
+ * name of their descriptor (so you use the code generated from the .proto files
+ * that come with protoc, as for any message): `Timestamp` is an RFC 3339 string,
+ * `Duration` a string like "3.5s", `FieldMask` a comma separated string of
+ * camelCase paths, the wrappers (`Int32Value`...) the bare value or `null`,
+ * `Struct`, `Value` and `ListValue` any JSON object, value and array (a `null`
+ * where a `Value` is expected is its `null_value`), and `Any` an object with
+ * an `"@type"` member (see ::ProtobufCJsonResolveFn for how its type is found).
+ * These forms are not objects, with the exception of `Struct` and `Any`, so
+ * apart from those two they work as fields, elements and map values, not as the
+ * type of the reader's top-level messages. Extensions are not supported.
  *
  * A reader is not thread safe, but separate readers are independent.
  *
  * @{
  */
+
+/**
+ * Finds the message type of an `Any`: called with the type name, which is what
+ * follows the last '/' of the "@type" URL ("foo.Bar" for
+ * "type.googleapis.com/foo.Bar"), and returns the descriptor of that message
+ * (which must outlive its use), or NULL if the type is not known, which fails
+ * the read or the write. protobuf_c_json_resolve_in_list() is a ready-made one.
+ */
+typedef const ProtobufCMessageDescriptor *
+(*ProtobufCJsonResolveFn)(void *user_data, const char *type_name);
+
+/** The data for protobuf_c_json_resolve_in_list(). */
+typedef struct {
+	size_t n_descriptors;
+	const ProtobufCMessageDescriptor *const *descriptors;
+} ProtobufCJsonDescriptorList;
+
+/**
+ * A ProtobufCJsonResolveFn that looks the name up in a
+ * ProtobufCJsonDescriptorList, which is passed as `user_data`:
+ *
+~~~{.c}
+static const ProtobufCMessageDescriptor *const known[] = {
+        &foo__bar__descriptor, &foo__baz__descriptor
+};
+static const ProtobufCJsonDescriptorList list = { 2, known };
+o.resolve = protobuf_c_json_resolve_in_list;
+o.resolve_data = (void *) &list;
+~~~
+ */
+PROTOBUF_C__API
+const ProtobufCMessageDescriptor *
+protobuf_c_json_resolve_in_list(void *list, const char *type_name);
 
 typedef struct ProtobufCJsonReader ProtobufCJsonReader;
 typedef struct ProtobufCJsonReaderOptions ProtobufCJsonReaderOptions;
@@ -148,8 +187,10 @@ typedef enum {
 	PROTOBUF_C_JSON_ERROR_BASE64,
 	/** A string that is not valid UTF-8 (or is not allowed to hold NUL). */
 	PROTOBUF_C_JSON_ERROR_UTF8,
-	/** A well-known type, which this version cannot read, or a descriptor
-	 *  it cannot use (no field names). */
+	/** A descriptor it cannot use (no field names, or not shaped like the
+	 *  well-known type it is named for), a type of an `Any` that the
+	 *  resolver does not know, or a message that is not a JSON object as
+	 *  the top level type. */
 	PROTOBUF_C_JSON_ERROR_UNSUPPORTED,
 	/** The callback returned false. */
 	PROTOBUF_C_JSON_ERROR_ABORTED,
@@ -222,6 +263,10 @@ struct ProtobufCJsonReaderOptions {
 	size_t max_value_size;
 	/** Where memory comes from; NULL means malloc and free. */
 	ProtobufCAllocator *allocator;
+	/** Finds the types of `Any` messages; without it, an `Any` that has
+	 *  an "@type" cannot be read. */
+	ProtobufCJsonResolveFn resolve;
+	void *resolve_data;
 };
 
 #define PROTOBUF_C_JSON_READER_OPTIONS_INIT \
@@ -314,14 +359,36 @@ typedef enum {
  * Append `message` as JSON to `buffer` (see ::ProtobufCJsonWriteFlag for
  * `flags`, which are or'd together). Returns false if the message cannot be
  * written: a string that is not valid UTF-8 (JSON has no way to hold it), a
- * well-known type (not supported yet), a descriptor without field names, or
- * nesting deeper than 500. The buffer may then hold part of the output, so
+ * `Timestamp` or `Duration` out of range, an `Any` whose type is not known (see
+ * protobuf_c_json_write_ex()), a descriptor without field names, or nesting
+ * deeper than 500. The buffer may then hold part of the output, so
  * write into a buffer you can discard, like a ProtobufCBufferSimple.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
 protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 		      unsigned flags);
+
+/** Settings for protobuf_c_json_write_ex(). Set `struct_size` (the _INIT
+ *  macro does) and leave the fields you do not use zero. */
+typedef struct {
+	/** sizeof(ProtobufCJsonWriteOptions). */
+	size_t struct_size;
+	/** Zero or more ::ProtobufCJsonWriteFlag. */
+	unsigned flags;
+	/** Finds the types of `Any` messages (see ::ProtobufCJsonResolveFn);
+	 *  without it, an `Any` that holds something cannot be written. */
+	ProtobufCJsonResolveFn resolve;
+	void *resolve_data;
+} ProtobufCJsonWriteOptions;
+
+#define PROTOBUF_C_JSON_WRITE_OPTIONS_INIT { sizeof(ProtobufCJsonWriteOptions) }
+
+/** protobuf_c_json_write() with all the options. */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_json_write_ex(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+			 const ProtobufCJsonWriteOptions *options);
 
 /** @} */
 

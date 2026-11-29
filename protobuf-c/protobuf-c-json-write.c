@@ -42,6 +42,7 @@
 #include <string.h>
 
 #include "protobuf-c-json.h"
+#include "protobuf-c-json-internal.h"
 
 #define MAX_WRITE_DEPTH 500
 
@@ -49,6 +50,8 @@ typedef struct {
 	ProtobufCBuffer *buffer;
 	unsigned flags;
 	unsigned depth;
+	ProtobufCJsonResolveFn resolve;
+	void *resolve_data;
 	size_t n;
 	char buf[512];
 } Out;
@@ -250,6 +253,8 @@ write_floating(Out *o, double d, int is_float)
 /* ---- messages ---- */
 
 static int write_message(Out *o, const ProtobufCMessage *m);
+static int write_map(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f);
+static int write_array(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f);
 
 static const ProtobufCFieldDescriptor *
 entry_field(const ProtobufCMessageDescriptor *entry, uint32_t id)
@@ -331,6 +336,13 @@ write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 		const ProtobufCEnumValue *ev = NULL;
 
 		memcpy(&v, p, 4);
+		if (f->descriptor != NULL &&
+		    ((const ProtobufCEnumDescriptor *) f->descriptor)->name != NULL &&
+		    strcmp(((const ProtobufCEnumDescriptor *) f->descriptor)->name,
+			   "google.protobuf.NullValue") == 0) {
+			out_str(o, "null");
+			return 1;
+		}
 		if (!(o->flags & PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS) &&
 		    f->descriptor != NULL)
 			ev = protobuf_c_enum_descriptor_get_value(f->descriptor, v);
@@ -603,8 +615,9 @@ write_array(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	return 1;
 }
 
+/* An object of the fields of `m`, preceded by "@type" if `type_url`. */
 static int
-write_message(Out *o, const ProtobufCMessage *m)
+write_object(Out *o, const ProtobufCMessage *m, const char *type_url)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	unsigned i;
@@ -612,12 +625,16 @@ write_message(Out *o, const ProtobufCMessage *m)
 
 	if (d == NULL || (d->n_fields > 0 && d->fields[0].name == NULL))
 		return 0;
-	if (d->name != NULL && strncmp(d->name, "google.protobuf.", 16) == 0)
-		return 0;
-	if (o->depth >= MAX_WRITE_DEPTH)
-		return 0;
 	out_put(o, '{');
 	o->depth++;
+	if (type_url != NULL) {
+		begin_item(o, &first);
+		out_str(o, "\"@type\":");
+		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
+			out_put(o, ' ');
+		if (!write_string(o, type_url, strlen(type_url)))
+			return 0;
+	}
 	for (i = 0; i < d->n_fields; i++) {
 		const ProtobufCFieldDescriptor *f = d->fields + i;
 		const char *member = (const char *) m + f->offset;
@@ -641,22 +658,315 @@ write_message(Out *o, const ProtobufCMessage *m)
 	return 1;
 }
 
+
+/* ---- well-known types ---- */
+
+static int
+bad(void)
+{
+	return 0;
+}
+
+static void
+write_fraction(Out *o, int32_t nanos)
+{
+	char t[16];
+	int n;
+
+	if (nanos == 0)
+		return;
+	if (nanos % 1000000 == 0)
+		n = snprintf(t, sizeof t, ".%03d", (int) (nanos / 1000000));
+	else if (nanos % 1000 == 0)
+		n = snprintf(t, sizeof t, ".%06d", (int) (nanos / 1000));
+	else
+		n = snprintf(t, sizeof t, ".%09d", (int) nanos);
+	out_write(o, t, (size_t) n);
+}
+
+static int
+write_timestamp(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCMessageDescriptor *d = m->descriptor;
+	const ProtobufCFieldDescriptor *sf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_INT64);
+	const ProtobufCFieldDescriptor *nf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_INT32);
+	int64_t secs, days, y;
+	int32_t nanos;
+	unsigned mo, da;
+	char t[48];
+	int n;
+
+	if (sf == NULL || nf == NULL)
+		return bad();
+	memcpy(&secs, (const char *) m + sf->offset, 8);
+	memcpy(&nanos, (const char *) m + nf->offset, 4);
+	if (secs < JSON_MIN_TIMESTAMP_SECONDS || secs > JSON_MAX_TIMESTAMP_SECONDS ||
+	    nanos < 0 || nanos > 999999999)
+		return 0;
+	days = secs / 86400;
+	secs %= 86400;
+	if (secs < 0) {
+		secs += 86400;
+		days--;
+	}
+	json_civil_from_days(days, &y, &mo, &da);
+	n = snprintf(t, sizeof t, "\"%04d-%02u-%02uT%02d:%02d:%02d", (int) y, mo, da,
+		     (int) (secs / 3600), (int) (secs / 60 % 60), (int) (secs % 60));
+	out_write(o, t, (size_t) n);
+	write_fraction(o, nanos);
+	out_write(o, "Z\"", 2);
+	return 1;
+}
+
+static int
+write_duration(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCMessageDescriptor *d = m->descriptor;
+	const ProtobufCFieldDescriptor *sf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_INT64);
+	const ProtobufCFieldDescriptor *nf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_INT32);
+	int64_t secs;
+	int32_t nanos;
+	char t[32];
+	int n;
+
+	if (sf == NULL || nf == NULL)
+		return bad();
+	memcpy(&secs, (const char *) m + sf->offset, 8);
+	memcpy(&nanos, (const char *) m + nf->offset, 4);
+	if (secs < -JSON_MAX_DURATION_SECONDS || secs > JSON_MAX_DURATION_SECONDS ||
+	    nanos < -999999999 || nanos > 999999999 ||
+	    (secs > 0 && nanos < 0) || (secs < 0 && nanos > 0))
+		return 0;
+	out_put(o, '"');
+	if (secs < 0 || nanos < 0) {
+		out_put(o, '-');
+		secs = -secs;
+		nanos = -nanos;
+	}
+	n = snprintf(t, sizeof t, "%" PRId64, secs);
+	out_write(o, t, (size_t) n);
+	write_fraction(o, nanos);
+	out_write(o, "s\"", 2);
+	return 1;
+}
+
+static int
+write_field_mask(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCFieldDescriptor *pf =
+		json_wkt_field(m->descriptor, 1, PROTOBUF_C_TYPE_STRING);
+	size_t n, i;
+	char *const *paths;
+
+	if (pf == NULL || pf->label != PROTOBUF_C_LABEL_REPEATED)
+		return bad();
+	n = *(const size_t *) ((const char *) m + pf->quantifier_offset);
+	paths = *(char *const *const *) ((const char *) m + pf->offset);
+	out_put(o, '"');
+	for (i = 0; i < n; i++) {
+		const char *c;
+
+		if (i > 0)
+			out_put(o, ',');
+		for (c = paths[i]; *c != '\0'; c++) {
+			if (*c == '_') {		/* snake_case to camelCase */
+				if (c[1] < 'a' || c[1] > 'z')
+					return 0;
+				out_put(o, (char) (*++c - 'a' + 'A'));
+			} else if ((*c >= 'A' && *c <= 'Z') || *c == '"' ||
+				   *c == '\\' || (unsigned char) *c < 0x20 ||
+				   (unsigned char) *c >= 0x80) {
+				return 0;	/* does not come back the same */
+			} else {
+				out_put(o, *c);
+			}
+		}
+	}
+	out_put(o, '"');
+	return 1;
+}
+
+static int
+write_value(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCMessageDescriptor *d = m->descriptor;
+	const ProtobufCFieldDescriptor *nullf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_ENUM);
+	const ProtobufCFieldDescriptor *numf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_DOUBLE);
+	const ProtobufCFieldDescriptor *strf = json_wkt_field(d, 3, PROTOBUF_C_TYPE_STRING);
+	const ProtobufCFieldDescriptor *boolf = json_wkt_field(d, 4, PROTOBUF_C_TYPE_BOOL);
+	const ProtobufCFieldDescriptor *structf = json_wkt_field(d, 5, PROTOBUF_C_TYPE_MESSAGE);
+	const ProtobufCFieldDescriptor *listf = json_wkt_field(d, 6, PROTOBUF_C_TYPE_MESSAGE);
+	uint32_t kase;
+
+	if (!nullf || !numf || !strf || !boolf || !structf || !listf)
+		return bad();
+	kase = *(const uint32_t *) ((const char *) m + nullf->quantifier_offset);
+	switch (kase) {
+	case 2: {
+		double v;
+
+		memcpy(&v, (const char *) m + numf->offset, 8);
+		if (isnan(v) || isinf(v))	/* JSON has no such number */
+			return 0;
+		write_floating(o, v, 0);
+		return 1;
+	}
+	case 3:
+		return write_element(o, strf, (const char *) m + strf->offset);
+	case 4:
+		out_str(o, *(const protobuf_c_boolean *) ((const char *) m + boolf->offset) ?
+			   "true" : "false");
+		return 1;
+	case 5:
+	case 6: {
+		const ProtobufCFieldDescriptor *f = kase == 5 ? structf : listf;
+		const ProtobufCMessage *sub =
+			*(const ProtobufCMessage *const *) ((const char *) m + f->offset);
+
+		if (sub == NULL) {
+			out_str(o, kase == 5 ? "{}" : "[]");
+			return 1;
+		}
+		return write_message(o, sub);
+	}
+	default:				/* 1, or not set */
+		out_str(o, "null");
+		return 1;
+	}
+}
+
+static int
+write_any(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCMessageDescriptor *d = m->descriptor;
+	const ProtobufCFieldDescriptor *uf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_STRING);
+	const ProtobufCFieldDescriptor *vf = json_wkt_field(d, 2, PROTOBUF_C_TYPE_BYTES);
+	const char *url;
+	const ProtobufCBinaryData *bd;
+	const char *slash;
+	const ProtobufCMessageDescriptor *ed;
+	ProtobufCMessage *inner;
+	JsonWkt kind;
+	int ok;
+
+	if (uf == NULL || vf == NULL)
+		return bad();
+	url = *(const char *const *) ((const char *) m + uf->offset);
+	bd = (const ProtobufCBinaryData *) ((const char *) m + vf->offset);
+	if ((url == NULL || url[0] == '\0') && bd->len == 0) {
+		out_str(o, "{}");
+		return 1;
+	}
+	slash = url != NULL ? strrchr(url, '/') : NULL;
+	if (slash == NULL || slash[1] == '\0' || o->resolve == NULL)
+		return 0;
+	ed = o->resolve(o->resolve_data, slash + 1);
+	if (ed == NULL)
+		return 0;
+	inner = protobuf_c_message_unpack(ed, NULL, bd->len, bd->data);
+	if (inner == NULL)
+		return 0;
+	kind = json_wkt_kind(ed);
+	if (kind == WKT_NONE || kind == WKT_EMPTY) {
+		ok = write_object(o, inner, url);
+	} else {
+		int first = 1;
+
+		out_put(o, '{');
+		o->depth++;
+		begin_item(o, &first);
+		out_str(o, "\"@type\":");
+		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
+			out_put(o, ' ');
+		ok = write_string(o, url, strlen(url));
+		if (ok) {
+			begin_item(o, &first);
+			out_str(o, "\"value\":");
+			if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
+				out_put(o, ' ');
+			ok = write_message(o, inner);
+		}
+		if (ok)
+			end_container(o, 0, '}');
+	}
+	protobuf_c_message_free_unpacked(inner, NULL);
+	return ok;
+}
+
+static int
+write_message(Out *o, const ProtobufCMessage *m)
+{
+	const ProtobufCMessageDescriptor *d = m->descriptor;
+	const ProtobufCFieldDescriptor *f;
+
+	if (d == NULL || o->depth >= MAX_WRITE_DEPTH)
+		return 0;
+	switch (json_wkt_kind(d)) {
+	case WKT_TIMESTAMP:
+		return write_timestamp(o, m);
+	case WKT_DURATION:
+		return write_duration(o, m);
+	case WKT_FIELD_MASK:
+		return write_field_mask(o, m);
+	case WKT_WRAPPER: {
+		unsigned i;
+
+		f = NULL;
+		for (i = 0; i < d->n_fields; i++)
+			if (d->fields[i].id == 1)
+				f = d->fields + i;
+		if (f == NULL || f->label == PROTOBUF_C_LABEL_REPEATED ||
+		    f->type == PROTOBUF_C_TYPE_MESSAGE)
+			return bad();
+		return write_element(o, f, (const char *) m + f->offset);
+	}
+	case WKT_STRUCT:
+		f = json_wkt_field(d, 1, PROTOBUF_C_TYPE_MESSAGE);
+		return f != NULL && write_map(o, m, f);
+	case WKT_LIST_VALUE:
+		f = json_wkt_field(d, 1, PROTOBUF_C_TYPE_MESSAGE);
+		return f != NULL && write_array(o, m, f);
+	case WKT_VALUE:
+		return write_value(o, m);
+	case WKT_ANY:
+		return write_any(o, m);
+	default:
+		return write_object(o, m, NULL);
+	}
+}
+
+protobuf_c_boolean
+protobuf_c_json_write_ex(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+			 const ProtobufCJsonWriteOptions *options)
+{
+	ProtobufCJsonWriteOptions opt;
+	Out o;
+	int ok;
+
+	if (message == NULL || buffer == NULL || options == NULL)
+		return 0;
+	memset(&opt, 0, sizeof opt);
+	memcpy(&opt, options,
+	       options->struct_size < sizeof opt ? options->struct_size : sizeof opt);
+	o.buffer = buffer;
+	o.flags = opt.flags;
+	o.depth = 0;
+	o.resolve = opt.resolve;
+	o.resolve_data = opt.resolve_data;
+	o.n = 0;
+	ok = write_message(&o, message);
+	if (ok && (opt.flags & PROTOBUF_C_JSON_WRITE_NEWLINE))
+		out_put(&o, '\n');
+	out_flush(&o);
+	return ok;
+}
+
 protobuf_c_boolean
 protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 		      unsigned flags)
 {
-	Out o;
-	int ok;
+	ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
 
-	if (message == NULL || buffer == NULL)
-		return 0;
-	o.buffer = buffer;
 	o.flags = flags;
-	o.depth = 0;
-	o.n = 0;
-	ok = write_message(&o, message);
-	if (ok && (flags & PROTOBUF_C_JSON_WRITE_NEWLINE))
-		out_put(&o, '\n');
-	out_flush(&o);
-	return ok;
+	return protobuf_c_json_write_ex(message, buffer, &o);
 }

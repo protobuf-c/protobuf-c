@@ -44,7 +44,9 @@ global:
         protobuf_c_json_reader_finish;
         protobuf_c_json_reader_free;
         protobuf_c_json_reader_new;
+        protobuf_c_json_resolve_in_list;
         protobuf_c_json_write;
+        protobuf_c_json_write_ex;
         protobuf_c_message_validate_utf8;
         protobuf_c_pull_stream_alloc;
         protobuf_c_pull_stream_alloc_failed;
