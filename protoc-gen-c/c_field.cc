@@ -104,6 +104,25 @@ static bool is_packable_type(google::protobuf::FieldDescriptor::Type type)
     //TYPE_MESSAGE
 }
 
+// protoc's default json_name: underscores removed, the letter after each
+// capitalized.
+static std::string DefaultJsonName(const std::string &name) {
+  std::string out;
+  bool up = false;
+  for (char c : name) {
+    if (c == '_') {
+      up = true;
+    } else if (up && c >= 'a' && c <= 'z') {
+      out += (char)(c - 'a' + 'A');
+      up = false;
+    } else {
+      out += c;
+      up = false;
+    }
+  }
+  return out;
+}
+
 void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::Printer* printer,
 							  bool optional_uses_has,
 							  const std::string &type_macro,
@@ -160,6 +179,16 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   if (oneof != NULL)
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_ONEOF";
 
+  if (descriptor_->is_map())
+    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_MAP";
+
+  // Only a json_name that differs from the default (the name in lowerCamelCase,
+  // which the reader derives itself) is recorded.
+  if (descriptor_->json_name() != DefaultJsonName(descriptor_->name()))
+    variables["json_name"] = "\"" + CEscape(descriptor_->json_name()) + "\"";
+  else
+    variables["json_name"] = "NULL";
+
   // Eliminate codesmell "or with 0"
   if (variables["flags"].find("0 | ") == 0) {
    variables["flags"].erase(0, 4);
@@ -198,7 +227,7 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   printer->Print(variables, "  $descriptor_addr$,\n");
   printer->Print(variables, "  $default_value$,\n");
   printer->Print(variables, "  $flags$,             /* flags */\n");
-  printer->Print(variables, "  0,$features$,NULL    /* reserved_flags,features,reserved3 */\n");
+  printer->Print(variables, "  0,$features$,$json_name$    /* reserved_flags,features,json_name */\n");
   printer->Print("},\n");
 }
 
