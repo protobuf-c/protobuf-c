@@ -79,6 +79,17 @@ extend google.protobuf.MessageOptions {
 message ProtobufCFieldOptions {
     // Treat string as bytes in generated code
     optional bool string_as_bytes = 1 [default = false];
+
+    // Keep the field's real type in the descriptor (string, bytes or message),
+    // but store its contents in the generated struct as a ProtobufCBinaryData
+    // (a length and a pointer) instead of as a char * or a message pointer.
+    // Works for any field whose wire type is length-delimited: string, bytes
+    // and (non-group) message fields. Unlike string_as_bytes, which makes the
+    // field a bytes field everywhere, readers and writers of other formats
+    // (JSON, text) still know it is a string or message, and strings are
+    // still checked for UTF-8 when unpacked where the edition requires it.
+    // The contents of a message field are not parsed or checked.
+    optional bool represented_as_binary_data = 2 [default = false];
 }
 
 extend google.protobuf.FieldOptions {

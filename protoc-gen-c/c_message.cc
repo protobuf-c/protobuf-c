@@ -534,7 +534,8 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
         GOOGLE_LOG(FATAL) << "Messages can't have default values!";
         break;
       case google::protobuf::FieldDescriptor::CPPTYPE_STRING:
-        if (fd->type() == google::protobuf::FieldDescriptor::TYPE_BYTES || opt.string_as_bytes()) {
+        if (fd->type() == google::protobuf::FieldDescriptor::TYPE_BYTES || opt.string_as_bytes() ||
+            opt.represented_as_binary_data()) {
           vars["field_dv_ctype"] = "ProtobufCBinaryData";
         } else {
           /* STRING type */

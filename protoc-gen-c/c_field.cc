@@ -156,7 +156,9 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
                                + FullNameToLower(descriptor_->full_name(), descriptor_->file())
 			       + "__default_value";
   } else if (FieldHasImplicitPresence(descriptor_) &&
-    descriptor_->type() == google::protobuf::FieldDescriptor::TYPE_STRING) {
+    descriptor_->type() == google::protobuf::FieldDescriptor::TYPE_STRING &&
+    !descriptor_->options().GetExtension(pb_c_field).represented_as_binary_data()) {
+    // (a char *; a string kept as binary data has no default, like bytes)
     variables["default_value"] = "&protobuf_c_empty_string";
   } else {
     variables["default_value"] = "NULL";
@@ -181,6 +183,9 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
 
   if (descriptor_->is_map())
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_MAP";
+
+  if (descriptor_->options().GetExtension(pb_c_field).represented_as_binary_data())
+    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA";
 
   // Only a json_name that differs from the default (the name in lowerCamelCase,
   // which the reader derives itself) is recorded.
@@ -243,6 +248,20 @@ FieldGeneratorMap::FieldGeneratorMap(const google::protobuf::Descriptor* descrip
 
 FieldGenerator* FieldGeneratorMap::MakeGenerator(const google::protobuf::FieldDescriptor* field) {
   const ProtobufCFieldOptions opt = field->options().GetExtension(pb_c_field);
+  if (opt.represented_as_binary_data()) {
+    // Any field that is a length-delimited string of bytes on the wire.
+    // (A group is not: it is delimited by a start and an end tag.)
+    switch (field->type()) {
+      case google::protobuf::FieldDescriptor::TYPE_STRING:
+      case google::protobuf::FieldDescriptor::TYPE_BYTES:
+      case google::protobuf::FieldDescriptor::TYPE_MESSAGE:
+        return new BytesFieldGenerator(field);
+      default:
+        GOOGLE_LOG(FATAL) << field->full_name()
+          << ": represented_as_binary_data is only for string, bytes and"
+             " message fields";
+    }
+  }
   switch (field->type()) {
     case google::protobuf::FieldDescriptor::TYPE_MESSAGE:
       return new MessageFieldGenerator(field);
