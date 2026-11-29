@@ -93,6 +93,8 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c)
+add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
+                      ${MAIN_DIR}/protobuf-c/protobuf-c-json.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -473,6 +475,16 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-sync-service protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/json/json.proto t/json/json.pb-c.c
+                          t/json/json.pb-c.h)
+    generate_test_sources(${TEST_DIR}/json/json-proto2.proto
+                          t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
+    add_executable(test-json ${TEST_DIR}/json/json.c t/json/json.pb-c.c
+                             t/json/json.pb-c.h t/json/json-proto2.pb-c.c
+                             t/json/json-proto2.pb-c.h)
+    target_include_directories(test-json PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-json protobuf-c)
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -510,6 +522,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-error.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-json.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
@@ -590,6 +603,7 @@ if(BUILD_TESTS)
   endif()
   add_test(test-streaming test-streaming)
   add_test(test-sync-service test-sync-service)
+  add_test(test-json test-json)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -601,6 +615,7 @@ if(BUILD_TESTS)
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
       test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
+      test-issue220 test-issue251 test-json test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

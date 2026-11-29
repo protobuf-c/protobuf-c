@@ -49,6 +49,7 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c-error.h \
 	protobuf-c/protobuf-c-streams.h \
 	protobuf-c/protobuf-c-svc.h \
+	protobuf-c/protobuf-c-json.h \
 	protobuf-c/protobuf-c.proto
 
 # google/protobuf/descriptor.proto, compiled into the library, so that the
@@ -76,7 +77,9 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/google/protobuf/descriptor.pb-c.c \
 	protobuf-c/google/protobuf/descriptor.pb-c.h \
 	protobuf-c/protobuf-c-svc.c \
-	protobuf-c/protobuf-c-svc.h
+	protobuf-c/protobuf-c-svc.h \
+	protobuf-c/protobuf-c-json.c \
+	protobuf-c/protobuf-c-json.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
@@ -628,6 +631,27 @@ EXTRA_DIST += \
 	t/defaults/nonfinite.proto \
 	t/defaults/optional3.proto
 
+# JSON reader
+check_PROGRAMS += \
+	t/json/json
+TESTS += \
+	t/json/json
+t_json_json_SOURCES = \
+	t/json/json.c \
+	t/json/json.pb-c.c \
+	t/json/json-proto2.pb-c.c
+t_json_json_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/json/json.pb-c.c t/json/json.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/json/json.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/json/json.proto
+t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/json/json-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/json/json-proto2.proto
+BUILT_SOURCES += \
+	t/json/json.pb-c.c t/json/json.pb-c.h \
+	t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h
+EXTRA_DIST += \
+	t/json/json.proto \
+	t/json/json-proto2.proto
 if TEST_EDITIONS
 # Editions (requires a protoc that understands "edition = 2023")
 check_PROGRAMS += \
