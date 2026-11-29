@@ -619,6 +619,12 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
       "#define $lcclassname$__number_ranges NULL\n");
   }
 
+  // The message in its initial state, which protobuf_c_message_init() copies.
+  vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
+  vars["default_instance"] = vars["lcclassname"] + "__default_instance";
+  printer->Print(vars,
+    "static const $classname$ $default_instance$ = $ucclassname$__INIT;\n");
+
   printer->Print(vars,
     "const ProtobufCMessageDescriptor $lcclassname$__descriptor =\n"
     "{\n"
@@ -651,7 +657,8 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   }
   printer->Print(vars,
     "  $features$,\n"
-    "  NULL,NULL    /* reserved[23] */\n"
+    "  &$default_instance$,\n"
+    "  NULL    /* reserved3 */\n"
     "};\n");
 }
 

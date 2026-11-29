@@ -3243,15 +3243,11 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 	memset(required_fields_bitmap, 0, required_fields_bitmap_len);
 
 	/*
-	 * Generated code always defines "message_init". However, we provide a
-	 * fallback for (1) users of old protobuf-c generated-code that do not
-	 * provide the function, and (2) descriptors constructed from some other
-	 * source (most likely, direct construction from the .proto file).
+	 * Generated code defines "message_init"; descriptors made at run time
+	 * (the .proto parser) have a "default_instance"; for anything else there
+	 * is a fallback from the defaults of the fields.
 	 */
-	if (desc->message_init != NULL)
-		protobuf_c_message_init(desc, rv);
-	else
-		message_init_generic(desc, rv);
+	protobuf_c_message_init(desc, rv);
 
 	while (rem > 0) {
 		uint32_t tag;
@@ -3684,7 +3680,12 @@ void
 protobuf_c_message_init(const ProtobufCMessageDescriptor * descriptor,
 			void *message)
 {
-	descriptor->message_init((ProtobufCMessage *) (message));
+	if (descriptor->default_instance != NULL)
+		memcpy(message, descriptor->default_instance, descriptor->sizeof_message);
+	else if (descriptor->message_init != NULL)
+		descriptor->message_init((ProtobufCMessage *) (message));
+	else	/* a descriptor made by hand, with neither */
+		message_init_generic(descriptor, (ProtobufCMessage *) message);
 }
 
 protobuf_c_boolean

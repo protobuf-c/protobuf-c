@@ -562,6 +562,35 @@ test_json_name_and_map(void)
 	assert(f != NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
 }
 
+/* Generated descriptors point at a default instance, which is what init and
+ * unpack start from; a descriptor with a default instance needs no message_init. */
+static void
+test_default_instance(void)
+{
+	ProtobufCMessageDescriptor d = editions__msg__descriptor;
+	Editions__Msg a, b;
+	uint8_t buf[2] = { 0x58, 1 };  /* required_int = 1 */
+	Editions__Msg *u;
+
+	assert(editions__msg__descriptor.default_instance != NULL);
+	assert(((const ProtobufCMessage *) editions__msg__descriptor.default_instance)->descriptor
+	       == &editions__msg__descriptor);
+
+	editions__msg__init(&a);
+	protobuf_c_message_init(&editions__msg__descriptor, &b);
+	assert(memcmp(&a, &b, sizeof a) == 0);
+	assert(b.with_default == 42);
+
+	/* the copy of the descriptor without message_init still starts at the defaults */
+	d.message_init = NULL;
+	memset(&b, 0xff, sizeof b);
+	protobuf_c_message_init(&d, &b);
+	assert(memcmp(&a, &b, sizeof a) == 0);
+	u = (Editions__Msg *) protobuf_c_message_unpack(&d, NULL, sizeof buf, buf);
+	assert(u != NULL && u->with_default == 42);
+	editions__msg__free_unpacked(u, NULL);
+}
+
 int
 main(void)
 {
@@ -577,6 +606,7 @@ main(void)
 	test_closed_enums();
 	test_closed_enums_proto2();
 	test_json_name_and_map();
+	test_default_instance();
 	puts("editions: ok");
 	return 0;
 }
