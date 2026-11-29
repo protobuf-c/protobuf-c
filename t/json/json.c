@@ -651,9 +651,11 @@ write_json(const ProtobufCMessage *m, unsigned flags)
 {
 	uint8_t pad[64];
 	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+	ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
 	char *rv = NULL;
 
-	if (protobuf_c_json_write(m, (ProtobufCBuffer *) &out, flags)) {
+	o.flags = flags;
+	if (protobuf_c_json_write(m, (ProtobufCBuffer *) &out, &o)) {
 		rv = malloc(out.len + 1);
 		memcpy(rv, out.data, out.len);
 		rv[out.len] = '\0';
@@ -845,7 +847,7 @@ test_write_proto2_and_errors(void)
 
 	/* what cannot be written */
 	all.str = "bad \xff utf8";
-	assert(!protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, 0));
+	assert(!protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
 	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	{
 		ProtobufCMessageDescriptor fake = json_test__inner__descriptor;
@@ -917,13 +919,13 @@ test_write_roundtrip(void)
 		JsonTest__Inner a = JSON_TEST__INNER__INIT, b = JSON_TEST__INNER__INIT;
 		uint8_t pad[64];
 		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+		ProtobufCJsonWriteOptions wo = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
 
 		a.name = "one"; a.value = 1;
 		b.name = "two"; b.value = 2;
-		assert(protobuf_c_json_write(&a.base, (ProtobufCBuffer *) &out,
-					     PROTOBUF_C_JSON_WRITE_NEWLINE));
-		assert(protobuf_c_json_write(&b.base, (ProtobufCBuffer *) &out,
-					     PROTOBUF_C_JSON_WRITE_NEWLINE));
+		wo.flags = PROTOBUF_C_JSON_WRITE_NEWLINE;
+		assert(protobuf_c_json_write(&a.base, (ProtobufCBuffer *) &out, &wo));
+		assert(protobuf_c_json_write(&b.base, (ProtobufCBuffer *) &out, &wo));
 		assert(read_text(&json_test__inner__descriptor, 0, (char *) out.data,
 				 out.len, 0, &c, NULL));
 		assert(c.n == 2 && strcmp(((JsonTest__Inner *) c.msgs[1])->name, "two") == 0);

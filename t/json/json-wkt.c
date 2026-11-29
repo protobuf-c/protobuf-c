@@ -124,7 +124,7 @@ write_with(const ProtobufCMessage *m, unsigned flags)
 	o.flags = flags;
 	o.resolve = protobuf_c_json_resolve_in_list;
 	o.resolve_data = (void *) &list;
-	if (protobuf_c_json_write_ex(m, (ProtobufCBuffer *) &out, &o)) {
+	if (protobuf_c_json_write(m, (ProtobufCBuffer *) &out, &o)) {
 		rv = malloc(out.len + 1);
 		memcpy(rv, out.data, out.len);
 		rv[out.len] = '\0';
@@ -476,7 +476,7 @@ test_any(void)
 
 		any.type_url = "t/json_wkt.Payload";
 		v.any = &any;
-		assert(!protobuf_c_json_write(&v.base, (ProtobufCBuffer *) &out, 0));
+		assert(!protobuf_c_json_write(&v.base, (ProtobufCBuffer *) &out, NULL));
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 		any.type_url = "t/nobody.Knows";
 		assert(write_with(&v.base, 0) == NULL);

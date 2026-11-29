@@ -936,18 +936,19 @@ write_message(Out *o, const ProtobufCMessage *m)
 }
 
 protobuf_c_boolean
-protobuf_c_json_write_ex(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-			 const ProtobufCJsonWriteOptions *options)
+protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCJsonWriteOptions *options)
 {
 	ProtobufCJsonWriteOptions opt;
 	Out o;
 	int ok;
 
-	if (message == NULL || buffer == NULL || options == NULL)
+	if (message == NULL || buffer == NULL)
 		return 0;
 	memset(&opt, 0, sizeof opt);
-	memcpy(&opt, options,
-	       options->struct_size < sizeof opt ? options->struct_size : sizeof opt);
+	if (options != NULL)
+		memcpy(&opt, options,
+		       options->struct_size < sizeof opt ? options->struct_size : sizeof opt);
 	o.buffer = buffer;
 	o.flags = opt.flags;
 	o.depth = 0;
@@ -959,14 +960,4 @@ protobuf_c_json_write_ex(const ProtobufCMessage *message, ProtobufCBuffer *buffe
 		out_put(&o, '\n');
 	out_flush(&o);
 	return ok;
-}
-
-protobuf_c_boolean
-protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      unsigned flags)
-{
-	ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
-
-	o.flags = flags;
-	return protobuf_c_json_write_ex(message, buffer, &o);
 }

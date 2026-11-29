@@ -328,8 +328,9 @@ protobuf_c_json_reader_free(ProtobufCJsonReader *reader);
 ~~~{.c}
 uint8_t pad[256];
 ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-if (protobuf_c_json_write(&msg.base, (ProtobufCBuffer *) &out,
-                          PROTOBUF_C_JSON_WRITE_PRETTY))
+ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
+o.flags = PROTOBUF_C_JSON_WRITE_PRETTY;
+if (protobuf_c_json_write(&msg.base, (ProtobufCBuffer *) &out, &o))
         fwrite(out.data, 1, out.len, stdout);
 PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 ~~~
@@ -355,26 +356,12 @@ typedef enum {
 	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 4)
 } ProtobufCJsonWriteFlag;
 
-/**
- * Append `message` as JSON to `buffer` (see ::ProtobufCJsonWriteFlag for
- * `flags`, which are or'd together). Returns false if the message cannot be
- * written: a string that is not valid UTF-8 (JSON has no way to hold it), a
- * `Timestamp` or `Duration` out of range, an `Any` whose type is not known (see
- * protobuf_c_json_write_ex()), a descriptor without field names, or nesting
- * deeper than 500. The buffer may then hold part of the output, so
- * write into a buffer you can discard, like a ProtobufCBufferSimple.
- */
-PROTOBUF_C__API
-protobuf_c_boolean
-protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      unsigned flags);
-
-/** Settings for protobuf_c_json_write_ex(). Set `struct_size` (the _INIT
- *  macro does) and leave the fields you do not use zero. */
+/** Settings for protobuf_c_json_write(). Set `struct_size` (the _INIT macro
+ *  does) and leave the fields you do not use zero. */
 typedef struct {
 	/** sizeof(ProtobufCJsonWriteOptions). */
 	size_t struct_size;
-	/** Zero or more ::ProtobufCJsonWriteFlag. */
+	/** Zero or more ::ProtobufCJsonWriteFlag, or'd together. */
 	unsigned flags;
 	/** Finds the types of `Any` messages (see ::ProtobufCJsonResolveFn);
 	 *  without it, an `Any` that holds something cannot be written. */
@@ -384,11 +371,19 @@ typedef struct {
 
 #define PROTOBUF_C_JSON_WRITE_OPTIONS_INIT { sizeof(ProtobufCJsonWriteOptions) }
 
-/** protobuf_c_json_write() with all the options. */
+/**
+ * Append `message` as JSON to `buffer`. `options` may be NULL, for compact
+ * output with no `Any` resolver. Returns false if the message cannot be
+ * written: a string that is not valid UTF-8 (JSON has no way to hold it), a
+ * `Timestamp` or `Duration` out of range, an `Any` whose type is not known (see
+ * ::ProtobufCJsonWriteOptions::resolve), a descriptor without field names, or
+ * nesting deeper than 500. The buffer may then hold part of the output, so
+ * write into a buffer you can discard, like a ProtobufCBufferSimple.
+ */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_json_write_ex(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-			 const ProtobufCJsonWriteOptions *options);
+protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCJsonWriteOptions *options);
 
 /** @} */
 
