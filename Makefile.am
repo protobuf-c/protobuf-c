@@ -50,6 +50,7 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c-streams.h \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.h \
+	protobuf-c/protobuf-c-text.h \
 	protobuf-c/protobuf-c.proto
 
 # google/protobuf/descriptor.proto, compiled into the library, so that the
@@ -80,6 +81,9 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.c \
 	protobuf-c/protobuf-c-json-write.c \
+	protobuf-c/protobuf-c-text.c \
+	protobuf-c/protobuf-c-text.h \
+	protobuf-c/protobuf-c-text-write.c \
 	protobuf-c/protobuf-c-json-internal.h \
 	protobuf-c/protobuf-c-json.h
 
@@ -633,6 +637,17 @@ EXTRA_DIST += \
 	t/defaults/nonfinite.proto \
 	t/defaults/optional3.proto
 
+# Text format
+check_PROGRAMS += \
+	t/text/text
+TESTS += \
+	t/text/text
+t_text_text_SOURCES = \
+	t/text/text.c \
+	t/json/json.pb-c.c \
+	t/json/json-proto2.pb-c.c
+t_text_text_LDADD = \
+	protobuf-c/libprotobuf-c.la
 # JSON reader
 check_PROGRAMS += \
 	t/json/json
@@ -657,9 +672,11 @@ EXTRA_DIST += \
 # JSON well-known types (needs the .proto files that come with protoc)
 if TEST_JSON_WKT
 check_PROGRAMS += \
-	t/json/json-wkt
+	t/json/json-wkt \
+	t/text/text-any
 TESTS += \
-	t/json/json-wkt
+	t/json/json-wkt \
+	t/text/text-any
 t_json_json_wkt_SOURCES = \
 	t/json/json-wkt.c \
 	t/json/json-wkt.pb-c.c \
@@ -672,6 +689,19 @@ t_json_json_wkt_SOURCES = \
 	google/protobuf/timestamp.pb-c.c \
 	google/protobuf/wrappers.pb-c.c
 t_json_json_wkt_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t_text_text_any_SOURCES = \
+	t/text/text-any.c \
+	t/json/json-wkt.pb-c.c \
+	t/json/json.pb-c.c \
+	google/protobuf/any.pb-c.c \
+	google/protobuf/duration.pb-c.c \
+	google/protobuf/empty.pb-c.c \
+	google/protobuf/field_mask.pb-c.c \
+	google/protobuf/struct.pb-c.c \
+	google/protobuf/timestamp.pb-c.c \
+	google/protobuf/wrappers.pb-c.c
+t_text_text_any_LDADD = \
 	protobuf-c/libprotobuf-c.la
 t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/json/json-wkt.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/json/json-wkt.proto

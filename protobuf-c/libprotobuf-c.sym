@@ -116,6 +116,13 @@ global:
         protobuf_c_sync_svc_invoke_internal;
         protobuf_c_secure_buffer_clear;
         protobuf_c_secure_buffer_init;
+        protobuf_c_text_read;
+        protobuf_c_text_reader_error;
+        protobuf_c_text_reader_feed;
+        protobuf_c_text_reader_finish;
+        protobuf_c_text_reader_free;
+        protobuf_c_text_reader_new;
+        protobuf_c_text_write;
         protobuf_c_validate_utf8;
         protobuf_c_validate_utf8_strict;
 } LIBPROTOBUF_C_1.3.0;

@@ -38,6 +38,8 @@ t/generated-code2/test-generated-code2
 t/generated-code3/test-generated-code3
 t/json/json
 t/json/json-wkt
+t/text/text
+t/text/text-any
 t/version/version
 t/manifest/manifest
 t/manifest/manifest.stamp

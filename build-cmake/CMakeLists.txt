@@ -96,7 +96,9 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
 add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                       ${MAIN_DIR}/protobuf-c/protobuf-c-json.c)
                       ${MAIN_DIR}/protobuf-c/protobuf-c-json.c
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c)
+                      ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
+                      ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
+                      ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -519,7 +521,19 @@ if(BUILD_PROTOC)
       target_include_directories(test-json-wkt PRIVATE ${MAIN_DIR}
                                  ${CMAKE_CURRENT_BINARY_DIR})
       target_link_libraries(test-json-wkt protobuf-c)
+      add_executable(test-text-any ${TEST_DIR}/text/text-any.c
+                     t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h
+                     t/json/json.pb-c.c t/json/json.pb-c.h ${WKT_SOURCES})
+      target_include_directories(test-text-any PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_link_libraries(test-text-any protobuf-c)
     endif()
+    add_executable(test-text ${TEST_DIR}/text/text.c t/json/json.pb-c.c
+                   t/json/json.pb-c.h t/json/json-proto2.pb-c.c
+                   t/json/json-proto2.pb-c.h)
+    target_include_directories(test-text PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-text protobuf-c)
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -558,6 +572,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-json.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-text.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
@@ -639,8 +654,10 @@ if(BUILD_TESTS)
   add_test(test-streaming test-streaming)
   add_test(test-sync-service test-sync-service)
   add_test(test-json test-json)
+  add_test(test-text test-text)
   if(TEST_JSON_WKT)
     add_test(test-json-wkt test-json-wkt)
+    add_test(test-text-any test-text-any)
   endif()
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
@@ -654,6 +671,7 @@ if(BUILD_TESTS)
       test-generated-code test-generated-code2 test-generated-code3
       test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
       test-issue220 test-issue251 test-json test-version
+      test-issue220 test-issue251 test-json test-text test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")
