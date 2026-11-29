@@ -73,6 +73,7 @@
 
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/descriptor.pb.h>
+#include <google/protobuf/compiler/code_generator.h>
 #include <google/protobuf/stubs/common.h>
 
 #include "c_helpers.h"
@@ -503,12 +504,20 @@ namespace {
 
 using google::protobuf::FeatureSet;
 
+// The resolved features are offered to code generators as a protected static
+// member of CodeGenerator (since protobuf 26): this subclass, which is never
+// instantiated, makes it callable from here.
+class ResolvedFeatures : public google::protobuf::compiler::CodeGenerator {
+ public:
+  template <typename DescriptorT>
+  static const FeatureSet& Get(const DescriptorT& desc) {
+    return GetResolvedSourceFeatures(desc);
+  }
+};
+
 template <typename DescriptorT>
 FeatureValues GetFeatureValues(const DescriptorT* desc) {
-  // The resolved features are only exposed to code generators through this
-  // helper.
-  const FeatureSet& f =
-      google::protobuf::internal::InternalFeatureHelper::GetFeatures(*desc);
+  const FeatureSet& f = ResolvedFeatures::Get(*desc);
   FeatureValues v;
   v.field_presence = f.field_presence();
   v.enum_type = f.enum_type();
