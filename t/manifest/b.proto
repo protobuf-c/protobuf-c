@@ -1,0 +1,5 @@
+syntax = "proto3";
+package mf;
+
+// Only an enum: no messages, no services.
+enum OnlyEnum { ONLY_ZERO = 0; }
