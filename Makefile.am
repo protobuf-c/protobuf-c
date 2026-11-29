@@ -372,19 +372,24 @@ TESTS += \
 t_binary_data_binary_data_SOURCES = \
 	t/binary-data/binary-data.c \
 	t/binary-data/binary-data.pb-c.c \
-	t/binary-data/binary-data-proto2.pb-c.c
+	t/binary-data/binary-data-proto2.pb-c.c \
+	t/binary-data/no-default-instance.pb-c.c
 t_binary_data_binary_data_LDADD = \
 	protobuf-c/libprotobuf-c.la
 t/binary-data/binary-data.pb-c.c t/binary-data/binary-data.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/binary-data.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/binary-data.proto
+t/binary-data/no-default-instance.pb-c.c t/binary-data/no-default-instance.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/no-default-instance.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/no-default-instance.proto
 t/binary-data/binary-data-proto2.pb-c.c t/binary-data/binary-data-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/binary-data-proto2.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/binary-data-proto2.proto
 BUILT_SOURCES += \
 	t/binary-data/binary-data.pb-c.c t/binary-data/binary-data.pb-c.h \
-	t/binary-data/binary-data-proto2.pb-c.c t/binary-data/binary-data-proto2.pb-c.h
+	t/binary-data/binary-data-proto2.pb-c.c t/binary-data/binary-data-proto2.pb-c.h \
+	t/binary-data/no-default-instance.pb-c.c t/binary-data/no-default-instance.pb-c.h
 EXTRA_DIST += \
 	t/binary-data/binary-data.proto \
-	t/binary-data/binary-data-proto2.proto
+	t/binary-data/binary-data-proto2.proto \
+	t/binary-data/no-default-instance.proto
 
 endif # CROSS_COMPILING
 

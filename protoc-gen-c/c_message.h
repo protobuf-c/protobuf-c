@@ -114,7 +114,8 @@ class MessageGenerator {
 
   // Generate code that initializes the global variable storing the message's
   // descriptor.
-  void GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init);
+  void GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
+                                 bool gen_default_instance = true);
   void GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 					 bool is_pack_deep,
 					 bool gen_pack,
