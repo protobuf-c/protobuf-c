@@ -1,3 +1,7 @@
+# Unreleased
+
+* New `ProtobufCManifest` (`protobuf-c.h`): the messages, enums and services of one .proto file as lists, for code that has to enumerate types at run time (registries, reflection services). `protoc-gen-c` generates one for each file when given the generator option `manifest-tag=<tag>` (the tag names your source distribution, so that manifests of different libraries do not clash): `extern const ProtobufCManifest <tag>__<file as identifier>__manifest` in `<file>.pb-c.h`, plus `<tag>-manifests.pb-c.[ch]` with `<tag>__manifests[]` and `<tag>__n_manifests` for all the files of the run. Without the option the output is unchanged.
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed

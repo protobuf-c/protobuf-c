@@ -261,6 +261,22 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    add_custom_command(
+      OUTPUT t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c
+             t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h
+             mft-manifests.pb-c.c mft-manifests.pb-c.h
+      COMMAND
+        ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        -I${MAIN_DIR} ${TEST_DIR}/manifest/a.proto ${TEST_DIR}/manifest/b.proto
+        ${TEST_DIR}/manifest/c.proto --c_out=manifest-tag=mft:${CMAKE_CURRENT_BINARY_DIR}
+      DEPENDS protoc-gen-c)
+    add_executable(
+      test-manifest ${TEST_DIR}/manifest/manifest.c t/manifest/a.pb-c.c
+                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifests.pb-c.c)
+    target_include_directories(test-manifest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-manifest protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -344,12 +360,13 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-manifest test-manifest)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      test-issue220 test-issue251 test-manifest test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")
