@@ -79,6 +79,7 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-svc.c \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.c \
+	protobuf-c/protobuf-c-json-write.c \
 	protobuf-c/protobuf-c-json.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \

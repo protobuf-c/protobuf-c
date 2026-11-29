@@ -644,6 +644,294 @@ test_secure(void)
 	}
 }
 
+/* ---- writing ---- */
+
+static char *
+write_json(const ProtobufCMessage *m, unsigned flags)
+{
+	uint8_t pad[64];
+	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+	char *rv = NULL;
+
+	if (protobuf_c_json_write(m, (ProtobufCBuffer *) &out, flags)) {
+		rv = malloc(out.len + 1);
+		memcpy(rv, out.data, out.len);
+		rv[out.len] = '\0';
+	}
+	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+	return rv;
+}
+
+#define EXPECT_JSON(msg, flags, want) \
+	do { \
+		char *got_ = write_json((const ProtobufCMessage *) (msg), flags); \
+		if (got_ == NULL || strcmp(got_, want) != 0) { \
+			fprintf(stderr, "json write mismatch at line %d:\n got: %s\nwant: %s\n", \
+				__LINE__, got_ ? got_ : "(failed)", want); \
+			assert(0); \
+		} \
+		free(got_); \
+	} while (0)
+
+static void
+test_write_basics(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	JsonTest__Inner inner = JSON_TEST__INNER__INIT;
+	JsonTest__Secret sec = JSON_TEST__SECRET__INIT;
+
+	EXPECT_JSON(&all, 0, "{}");
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_PRETTY, "{}");
+
+	all.i32 = -5;
+	all.i64 = INT64_MIN;
+	all.u64 = UINT64_MAX;
+	all.u32 = 4000000000u;
+	all.flag = 1;
+	all.str = "a\"b\\c\n\t\x01\xc3\xa9";
+	all.color = JSON_TEST__COLOR__GREEN;
+	EXPECT_JSON(&all, 0,
+		"{\"i32\":-5,\"i64\":\"-9223372036854775808\",\"u32\":4000000000,"
+		"\"u64\":\"18446744073709551615\",\"flag\":true,"
+		"\"str\":\"a\\\"b\\\\c\\n\\t\\u0001\xc3\xa9\",\"color\":\"GREEN\"}");
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS,
+		"{\"i32\":-5,\"i64\":\"-9223372036854775808\",\"u32\":4000000000,"
+		"\"u64\":\"18446744073709551615\",\"flag\":true,"
+		"\"str\":\"a\\\"b\\\\c\\n\\t\\u0001\xc3\xa9\",\"color\":2}");
+	all.color = (JsonTest__Color) 77;		/* no name: the number */
+	all.str = NULL;
+	all.u32 = all.u64 = 0;
+	all.i64 = 0;
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_NEWLINE,
+		"{\"i32\":-5,\"flag\":true,\"color\":77}\n");
+
+	/* numbers: the shortest text that reads back */
+	memset(&all, 0, sizeof all);
+	all.base.descriptor = ALL_DESC;
+	all.dbl = 0.1;
+	all.flt = 0.1f;
+	EXPECT_JSON(&all, 0, "{\"flt\":0.1,\"dbl\":0.1}");
+	all.dbl = 1e20;
+	all.flt = 16777216.0f;
+	EXPECT_JSON(&all, 0, "{\"flt\":16777216,\"dbl\":1e+20}");
+	all.dbl = -2.5;
+	all.flt = 1.0f / 3.0f;
+	EXPECT_JSON(&all, 0, "{\"flt\":0.33333334,\"dbl\":-2.5}");
+	all.dbl = 1.0 / 3.0;
+	all.flt = INFINITY;
+	EXPECT_JSON(&all, 0, "{\"flt\":\"Infinity\",\"dbl\":0.3333333333333333}");
+	all.dbl = NAN;
+	all.flt = -INFINITY;
+	EXPECT_JSON(&all, 0, "{\"flt\":\"-Infinity\",\"dbl\":\"NaN\"}");
+
+	/* bytes, and a message field */
+	memset(&all, 0, sizeof all);
+	all.base.descriptor = ALL_DESC;
+	all.data.len = 4;
+	all.data.data = (uint8_t *) "\xff\xef\0\1";
+	inner.name = "in";
+	all.inner = &inner;
+	EXPECT_JSON(&all, 0, "{\"data\":\"/+8AAQ==\",\"inner\":{\"name\":\"in\"}}");
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_PRETTY,
+		"{\n  \"data\": \"/+8AAQ==\",\n  \"inner\": {\n    \"name\": \"in\"\n  }\n}");
+
+	/* names */
+	memset(&all, 0, sizeof all);
+	all.base.descriptor = ALL_DESC;
+	all.snake_case_name = "s";
+	all.renamed = "r";
+	EXPECT_JSON(&all, 0, "{\"snakeCaseName\":\"s\",\"customName\":\"r\"}");
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_PROTO_NAMES,
+		"{\"snake_case_name\":\"s\",\"renamed\":\"r\"}");
+
+	/* defaults */
+	memset(&sec, 0, sizeof sec);
+	sec.base.descriptor = &json_test__secret__descriptor;
+	EXPECT_JSON(&sec, 0, "{}");
+	EXPECT_JSON(&sec, PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS,
+		"{\"user\":\"\",\"password\":\"\",\"key\":\"\"}");
+	{
+		JsonTest__All e = JSON_TEST__ALL__INIT;
+
+		EXPECT_JSON(&e, PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS | PROTOBUF_C_JSON_WRITE_PROTO_NAMES,
+			"{\"i32\":0,\"i64\":\"0\",\"u32\":0,\"u64\":\"0\",\"s32\":0,"
+			"\"s64\":\"0\",\"f32\":0,\"f64\":\"0\",\"sf32\":0,\"sf64\":\"0\","
+			"\"flt\":0,\"dbl\":0,\"flag\":false,\"str\":\"\",\"data\":\"\","
+			"\"color\":\"COLOR_UNSPECIFIED\",\"ints\":[],\"strs\":[],"
+			"\"inners\":[],\"colors\":[],\"blobs\":[],"
+			"\"counts\":{},\"by_id\":{},\"flags\":{},"
+			"\"snake_case_name\":\"\",\"renamed\":\"\",\"dbls\":[]}");
+	}
+}
+
+static void
+test_write_containers(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	JsonTest__Inner i1 = JSON_TEST__INNER__INIT, i2 = JSON_TEST__INNER__INIT;
+	JsonTest__Inner *inners[2] = { &i1, &i2 };
+	int32_t ints[3] = { 1, -2, 3 };
+	char *strs[2] = { "a", "b" };
+	JsonTest__Color colors[2] = { JSON_TEST__COLOR__RED, (JsonTest__Color) 9 };
+	JsonTest__All__CountsEntry c1 = JSON_TEST__ALL__COUNTS_ENTRY__INIT;
+	JsonTest__All__CountsEntry *counts[1] = { &c1 };
+	JsonTest__All__ByIdEntry b1 = JSON_TEST__ALL__BY_ID_ENTRY__INIT;
+	JsonTest__All__ByIdEntry *by_id[1] = { &b1 };
+	JsonTest__All__FlagsEntry f1 = JSON_TEST__ALL__FLAGS_ENTRY__INIT,
+		f2 = JSON_TEST__ALL__FLAGS_ENTRY__INIT;
+	JsonTest__All__FlagsEntry *flags[2] = { &f1, &f2 };
+	JsonTest__Inner val = JSON_TEST__INNER__INIT;
+
+	i1.name = "x";
+	i1.value = 1;
+	all.n_ints = 3; all.ints = ints;
+	all.n_strs = 2; all.strs = strs;
+	all.n_inners = 2; all.inners = inners;
+	all.n_colors = 2; all.colors = colors;
+	c1.key = "k"; c1.value = 7;
+	all.n_counts = 1; all.counts = counts;
+	val.name = "v";
+	b1.key = -3; b1.value = &val;
+	all.n_by_id = 1; all.by_id = by_id;
+	f1.key = 1; f1.value = "y";
+	f2.key = 0; f2.value = "n";
+	all.n_flags = 2; all.flags = flags;
+	all.choice_case = JSON_TEST__ALL__CHOICE_BIG;
+	all.big = 1234567890123LL;
+
+	EXPECT_JSON(&all, 0,
+		"{\"ints\":[1,-2,3],\"strs\":[\"a\",\"b\"],"
+		"\"inners\":[{\"name\":\"x\",\"value\":1},{}],"
+		"\"colors\":[\"RED\",9],"
+		"\"counts\":{\"k\":7},\"byId\":{\"-3\":{\"name\":\"v\"}},"
+		"\"flags\":{\"true\":\"y\",\"false\":\"n\"},\"big\":\"1234567890123\"}");
+	EXPECT_JSON(&all, PROTOBUF_C_JSON_WRITE_PRETTY,
+		"{\n  \"ints\": [\n    1,\n    -2,\n    3\n  ],\n"
+		"  \"strs\": [\n    \"a\",\n    \"b\"\n  ],\n"
+		"  \"inners\": [\n    {\n      \"name\": \"x\",\n      \"value\": 1\n    },\n"
+		"    {}\n  ],\n"
+		"  \"colors\": [\n    \"RED\",\n    9\n  ],\n"
+		"  \"counts\": {\n    \"k\": 7\n  },\n"
+		"  \"byId\": {\n    \"-3\": {\n      \"name\": \"v\"\n    }\n  },\n"
+		"  \"flags\": {\n    \"true\": \"y\",\n    \"false\": \"n\"\n  },\n"
+		"  \"big\": \"1234567890123\"\n}");
+
+	/* a oneof member that is not the selected one is not written */
+	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
+	all.text = "t";
+	{
+		char *s = write_json(&all.base, 0);
+
+		assert(strstr(s, "\"text\":\"t\"") != NULL && strstr(s, "big") == NULL);
+		free(s);
+	}
+}
+
+static void
+test_write_proto2_and_errors(void)
+{
+	JsonTest2__Req r = JSON_TEST2__REQ__INIT;
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	uint8_t pad[64];
+	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+	r.a = 0;
+	EXPECT_JSON(&r, 0, "{\"a\":0}");		/* required: always */
+	r.has_mode = 1;
+	r.mode = JSON_TEST2__MODE__OFF;
+	EXPECT_JSON(&r, 0, "{\"a\":0,\"mode\":\"OFF\"}");
+	r.text = "t";
+	EXPECT_JSON(&r, 0, "{\"a\":0,\"mode\":\"OFF\",\"text\":\"t\"}");
+
+	/* what cannot be written */
+	all.str = "bad \xff utf8";
+	assert(!protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, 0));
+	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+	{
+		ProtobufCMessageDescriptor fake = json_test__inner__descriptor;
+		JsonTest__Inner in = JSON_TEST__INNER__INIT;
+
+		fake.name = "google.protobuf.Timestamp";
+		in.base.descriptor = &fake;
+		assert(write_json(&in.base, 0) == NULL);
+	}
+}
+
+/* Whatever we write, we can read back, whichever way it is written. */
+static void
+test_write_roundtrip(void)
+{
+	static const char text[] =
+		"{\"i32\":-7,\"i64\":\"9007199254740993\",\"u32\":4294967295,\"u64\":\"1\","
+		"\"s32\":-1,\"s64\":\"-1\",\"f32\":5,\"f64\":\"6\",\"sf32\":-5,\"sf64\":\"-6\","
+		"\"flt\":0.1,\"dbl\":-1.5e300,\"flag\":true,\"str\":\"h\\u00e9llo \\ud83d\\ude00\\n\","
+		"\"data\":\"AQID\",\"color\":\"RED\",\"inner\":{\"name\":\"n\",\"value\":3},"
+		"\"ints\":[1,2],\"strs\":[\"a\",\"\"],\"inners\":[{},{\"value\":9}],"
+		"\"colors\":[\"GREEN\",5],\"blobs\":[\"\",\"AA==\"],\"dbls\":[0.5,\"NaN\",\"-Infinity\"],"
+		"\"counts\":{\"a\":1,\"b\":2},\"byId\":{\"7\":{\"name\":\"s\"},\"-1\":{}},"
+		"\"flags\":{\"true\":\"y\",\"false\":\"n\"},\"nested\":{\"name\":\"z\"},"
+		"\"snakeCaseName\":\"sc\",\"customName\":\"cn\"}";
+	static const unsigned modes[] = {
+		0,
+		PROTOBUF_C_JSON_WRITE_PRETTY,
+		PROTOBUF_C_JSON_WRITE_PROTO_NAMES,
+		PROTOBUF_C_JSON_WRITE_PRETTY | PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS,
+		PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS | PROTOBUF_C_JSON_WRITE_NEWLINE
+	};
+	Collect c;
+	size_t k;
+
+	memset(&c, 0, sizeof c);
+	assert(read_text(ALL_DESC, 0, text, sizeof text - 1, 0, &c, NULL));
+	for (k = 0; k < sizeof modes / sizeof modes[0]; k++) {
+		char *written = write_json(c.msgs[0], modes[k]);
+		Collect back;
+		uint8_t *a, *b;
+		size_t la, lb;
+		char *again;
+
+		assert(written != NULL);
+		memset(&back, 0, sizeof back);
+		assert(read_text(ALL_DESC, 0, written, strlen(written), 3, &back, NULL));
+		assert(back.n == 1);
+		la = protobuf_c_message_get_packed_size(c.msgs[0]);
+		lb = protobuf_c_message_get_packed_size(back.msgs[0]);
+		a = malloc(la + 1);
+		b = malloc(lb + 1);
+		protobuf_c_message_pack(c.msgs[0], a);
+		protobuf_c_message_pack(back.msgs[0], b);
+		assert(la == lb && memcmp(a, b, la) == 0);
+		/* and writing the copy gives the same text */
+		again = write_json(back.msgs[0], modes[k]);
+		assert(strcmp(again, written) == 0);
+		free(again);
+		free(a);
+		free(b);
+		free(written);
+		collect_clear(&back);
+	}
+	collect_clear(&c);
+
+	/* with NEWLINE it is JSON lines: many writes, one read */
+	{
+		JsonTest__Inner a = JSON_TEST__INNER__INIT, b = JSON_TEST__INNER__INIT;
+		uint8_t pad[64];
+		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+		a.name = "one"; a.value = 1;
+		b.name = "two"; b.value = 2;
+		assert(protobuf_c_json_write(&a.base, (ProtobufCBuffer *) &out,
+					     PROTOBUF_C_JSON_WRITE_NEWLINE));
+		assert(protobuf_c_json_write(&b.base, (ProtobufCBuffer *) &out,
+					     PROTOBUF_C_JSON_WRITE_NEWLINE));
+		assert(read_text(&json_test__inner__descriptor, 0, (char *) out.data,
+				 out.len, 0, &c, NULL));
+		assert(c.n == 2 && strcmp(((JsonTest__Inner *) c.msgs[1])->name, "two") == 0);
+		collect_clear(&c);
+		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+	}
+}
+
 int
 main(void)
 {
@@ -654,6 +942,10 @@ main(void)
 	test_limits_and_abort();
 	test_proto2();
 	test_secure();
+	test_write_basics();
+	test_write_containers();
+	test_write_proto2_and_errors();
+	test_write_roundtrip();
 	puts("json: ok");
 	return 0;
 }

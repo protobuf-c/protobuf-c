@@ -105,8 +105,8 @@ protobuf_c_json_reader_free(r);
  * **Not (yet) supported**: the well-known types (`google.protobuf.Timestamp`,
  * `Any`, `Struct`, the wrappers...), which have a special JSON form: reading
  * a message that has such a field fails with
- * ::PROTOBUF_C_JSON_ERROR_UNSUPPORTED, and extensions. Writing messages as
- * JSON.
+ * ::PROTOBUF_C_JSON_ERROR_UNSUPPORTED (and writing one fails), and
+ * extensions.
  *
  * A reader is not thread safe, but separate readers are independent.
  *
@@ -267,6 +267,61 @@ protobuf_c_json_reader_error(const ProtobufCJsonReader *reader);
 PROTOBUF_C__API
 void
 protobuf_c_json_reader_free(ProtobufCJsonReader *reader);
+
+/** @} */
+
+/**
+ * \defgroup jsonwrite Writing messages as JSON
+ *
+ * protobuf_c_json_write() writes a message in the canonical JSON mapping, the
+ * inverse of the reader: field names in lowerCamelCase (or the `json_name`
+ * option), 64-bit integers as strings, enums by name, `bytes` as padded base64,
+ * `NaN`/`Infinity` as strings, maps as objects, and only the fields that are
+ * set. Floating point numbers are written with the fewest digits that read
+ * back as the same value. Unknown fields are not written.
+ *
+~~~{.c}
+uint8_t pad[256];
+ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+if (protobuf_c_json_write(&msg.base, (ProtobufCBuffer *) &out,
+                          PROTOBUF_C_JSON_WRITE_PRETTY))
+        fwrite(out.data, 1, out.len, stdout);
+PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+~~~
+ *
+ * @{
+ */
+
+typedef enum {
+	/** Indent with two spaces and put each member and element on a line.
+	 *  The default is compact: no white space at all. */
+	PROTOBUF_C_JSON_WRITE_PRETTY = (1 << 0),
+	/** Also write the fields that are not set and have no presence: the
+	 *  zero of a proto3 scalar, an empty string, and empty repeated fields
+	 *  and maps. Unset messages and optional fields are still left out. */
+	PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS = (1 << 1),
+	/** Use the field names of the .proto file (`snake_case`) instead of the
+	 *  JSON names. The reader takes either. */
+	PROTOBUF_C_JSON_WRITE_PROTO_NAMES = (1 << 2),
+	/** Write enums as numbers instead of names. */
+	PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS = (1 << 3),
+	/** End with a newline, which makes a sequence of writes JSON lines
+	 *  (use it without ::PROTOBUF_C_JSON_WRITE_PRETTY). */
+	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 4)
+} ProtobufCJsonWriteFlag;
+
+/**
+ * Append `message` as JSON to `buffer` (see ::ProtobufCJsonWriteFlag for
+ * `flags`, which are or'd together). Returns false if the message cannot be
+ * written: a string that is not valid UTF-8 (JSON has no way to hold it), a
+ * well-known type (not supported yet), a descriptor without field names, or
+ * nesting deeper than 500. The buffer may then hold part of the output, so
+ * write into a buffer you can discard, like a ProtobufCBufferSimple.
+ */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      unsigned flags);
 
 /** @} */
 
