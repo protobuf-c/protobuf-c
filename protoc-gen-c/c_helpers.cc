@@ -329,6 +329,11 @@ std::string FilenameIdentifier(compat::StringView filename) {
   return result;
 }
 
+std::string ManifestName(const std::string& tag,
+                         const google::protobuf::FileDescriptor* file) {
+  return tag + "__" + FilenameIdentifier(file->name()) + "__manifest";
+}
+
 std::string GetLabelName(google::protobuf::FieldDescriptor::Label label) {
   switch (label) {
     case google::protobuf::FieldDescriptor::LABEL_OPTIONAL: return "optional";

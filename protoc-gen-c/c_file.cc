@@ -61,6 +61,10 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -79,8 +83,10 @@ namespace protobuf_c {
 // ===================================================================
 
 FileGenerator::FileGenerator(const google::protobuf::FileDescriptor* file,
-                             const std::string& dllexport_decl)
+                             const std::string& dllexport_decl,
+                             const std::string& manifest_tag)
   : file_(file),
+    manifest_tag_(manifest_tag),
     message_generators_(
       new std::unique_ptr<MessageGenerator>[file->message_type_count()]),
     enum_generators_(
@@ -218,6 +224,13 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   for (int i = 0; i < file_->service_count(); i++) {
     service_generators_[i]->GenerateDescriptorDeclarations(printer);
   }
+  if (!manifest_tag_.empty()) {
+    printer->Print(
+      "\n"
+      "/* The descriptors of this file, as lists. */\n"
+      "extern const ProtobufCManifest $name$;\n",
+      "name", ManifestName(manifest_tag_, file_));
+  }
 
   printer->Print(
     "\n"
@@ -260,6 +273,86 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
     service_generators_[i]->GenerateCFile(printer);
   }
 
+  if (!manifest_tag_.empty())
+    GenerateManifest(printer);
+}
+
+namespace {
+
+// The message and its nested messages, each message before those nested in it.
+void CollectMessages(const google::protobuf::Descriptor* m,
+                     std::vector<const google::protobuf::Descriptor*>* out) {
+  out->push_back(m);
+  for (int i = 0; i < m->nested_type_count(); i++)
+    CollectMessages(m->nested_type(i), out);
+}
+
+std::string DescriptorSymbol(compat::StringView full_name,
+                             const google::protobuf::FileDescriptor* file) {
+  return "&" + FullNameToLower(full_name, file) + "__descriptor";
+}
+
+// `static const <type> *const <manifest>__<what>[] = { &a, &b };`, unless there
+// are none (an array may not be empty).
+void PrintList(google::protobuf::io::Printer* printer, const std::string& manifest,
+               const char* what, const char* type,
+               const std::vector<std::string>& symbols) {
+  std::map<std::string, std::string> vars;
+
+  vars["manifest"] = manifest;
+  vars["what"] = what;
+  vars["type"] = type;
+  if (symbols.empty())
+    return;
+  printer->Print(vars, "static const $type$ *const $manifest$__$what$[] =\n{\n");
+  for (size_t i = 0; i < symbols.size(); i++)
+    printer->Print("  $symbol$,\n", "symbol", symbols[i]);
+  printer->Print("};\n");
+}
+
+void PrintMembers(google::protobuf::io::Printer* printer, const std::string& manifest,
+                  const char* what, size_t n) {
+  std::map<std::string, std::string> vars;
+
+  vars["manifest"] = manifest;
+  vars["what"] = what;
+  vars["n"] = SimpleItoa(static_cast<int>(n));
+  if (n == 0)
+    printer->Print("  0, NULL,\n");
+  else
+    printer->Print(vars, "  $n$, $manifest$__$what$,\n");
+}
+
+}  // namespace
+
+void FileGenerator::GenerateManifest(google::protobuf::io::Printer* printer) {
+  std::string name = ManifestName(manifest_tag_, file_);
+  std::vector<const google::protobuf::Descriptor*> messages;
+  std::vector<std::string> message_symbols, enum_symbols, service_symbols;
+
+  for (int i = 0; i < file_->message_type_count(); i++)
+    CollectMessages(file_->message_type(i), &messages);
+  for (size_t i = 0; i < messages.size(); i++)
+    message_symbols.push_back(DescriptorSymbol(messages[i]->full_name(), file_));
+  for (int i = 0; i < file_->enum_type_count(); i++)
+    enum_symbols.push_back(DescriptorSymbol(file_->enum_type(i)->full_name(), file_));
+  for (size_t m = 0; m < messages.size(); m++)
+    for (int i = 0; i < messages[m]->enum_type_count(); i++)
+      enum_symbols.push_back(
+        DescriptorSymbol(messages[m]->enum_type(i)->full_name(), file_));
+  for (int i = 0; i < file_->service_count(); i++)
+    service_symbols.push_back(DescriptorSymbol(file_->service(i)->full_name(), file_));
+
+  printer->Print("\n/* The descriptors of this file. */\n");
+  PrintList(printer, name, "messages", "ProtobufCMessageDescriptor", message_symbols);
+  PrintList(printer, name, "enums", "ProtobufCEnumDescriptor", enum_symbols);
+  PrintList(printer, name, "services", "ProtobufCServiceDescriptor", service_symbols);
+  printer->Print("const ProtobufCManifest $name$ =\n{\n  sizeof(ProtobufCManifest),\n",
+                 "name", name);
+  PrintMembers(printer, name, "messages", message_symbols.size());
+  PrintMembers(printer, name, "enums", enum_symbols.size());
+  PrintMembers(printer, name, "services", service_symbols.size());
+  printer->Print("};\n");
 }
 
 }  // namespace protobuf_c
