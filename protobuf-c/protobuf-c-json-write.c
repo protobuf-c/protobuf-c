@@ -46,6 +46,68 @@
 
 #define MAX_WRITE_DEPTH 500
 
+/* Zero memory so that the compiler cannot drop the stores. */
+static void
+wipe(void *p, size_t n)
+{
+	volatile unsigned char *v = p;
+
+	while (n-- > 0)
+		*v++ = 0;
+#if defined(__GNUC__)
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+#endif
+}
+
+static void *
+sys_alloc(void *data, size_t size)
+{
+	(void) data;
+	return malloc(size);
+}
+
+static void
+sys_free(void *data, void *p)
+{
+	(void) data;
+	free(p);
+}
+
+static ProtobufCAllocator sys_allocator = { sys_alloc, sys_free, NULL };
+
+/* An allocator that zeroes what it frees. */
+typedef struct {
+	size_t size;
+	size_t pad;
+} WipeHeader;
+
+static void *
+wipe_alloc(void *data, size_t size)
+{
+	WipeHeader *h = malloc(sizeof *h + size);
+
+	(void) data;
+	if (h == NULL)
+		return NULL;
+	h->size = size;
+	return h + 1;
+}
+
+static void
+wipe_free(void *data, void *p)
+{
+	WipeHeader *h;
+
+	(void) data;
+	if (p == NULL)
+		return;
+	h = (WipeHeader *) p - 1;
+	wipe(h, sizeof *h + h->size);
+	free(h);
+}
+
+static ProtobufCAllocator wiping_allocator = { wipe_alloc, wipe_free, NULL };
+
 typedef struct {
 	ProtobufCBuffer *buffer;
 	unsigned flags;
@@ -200,6 +262,8 @@ write_signed(Out *o, int64_t v, int quoted)
 	out_write(o, t, (size_t) n);
 	if (quoted)
 		out_put(o, '"');
+	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		wipe(t, sizeof t);
 }
 
 static void
@@ -213,6 +277,8 @@ write_unsigned(Out *o, uint64_t v, int quoted)
 	out_write(o, t, (size_t) n);
 	if (quoted)
 		out_put(o, '"');
+	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		wipe(t, sizeof t);
 }
 
 /* The shortest text that reads back as the same number. */
@@ -248,6 +314,8 @@ write_floating(Out *o, double d, int is_float)
 		}
 	}
 	out_write(o, t, n);
+	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		wipe(t, sizeof t);
 }
 
 /* ---- messages ---- */
@@ -847,6 +915,7 @@ write_any(Out *o, const ProtobufCMessage *m)
 	const ProtobufCMessageDescriptor *ed;
 	ProtobufCMessage *inner;
 	JsonWkt kind;
+	ProtobufCAllocator *alloc;
 	int ok;
 
 	if (uf == NULL || vf == NULL)
@@ -863,7 +932,8 @@ write_any(Out *o, const ProtobufCMessage *m)
 	ed = o->resolve(o->resolve_data, slash + 1);
 	if (ed == NULL)
 		return 0;
-	inner = protobuf_c_message_unpack(ed, NULL, bd->len, bd->data);
+	alloc = (o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
+	inner = protobuf_c_message_unpack(ed, alloc, bd->len, bd->data);
 	if (inner == NULL)
 		return 0;
 	kind = json_wkt_kind(ed);
@@ -889,7 +959,7 @@ write_any(Out *o, const ProtobufCMessage *m)
 		if (ok)
 			end_container(o, 0, '}');
 	}
-	protobuf_c_message_free_unpacked(inner, NULL);
+	protobuf_c_message_free_unpacked(inner, alloc);
 	return ok;
 }
 
@@ -959,5 +1029,63 @@ protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 	if (ok && (opt.flags & PROTOBUF_C_JSON_WRITE_NEWLINE))
 		out_put(&o, '\n');
 	out_flush(&o);
+	if (opt.flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		wipe(o.buf, sizeof o.buf);
 	return ok;
+}
+
+/* ---- a buffer that wipes ---- */
+
+static void
+secure_append(ProtobufCBuffer *base, size_t len, const uint8_t *data)
+{
+	ProtobufCSecureBuffer *b = (ProtobufCSecureBuffer *) base;
+	ProtobufCAllocator *a = b->allocator != NULL ? b->allocator : &sys_allocator;
+
+	if (b->failed || len == 0)
+		return;
+	if (b->len + len > b->alloced) {
+		size_t cap = b->alloced != 0 ? b->alloced : 256;
+		uint8_t *nd;
+
+		while (cap < b->len + len)
+			cap *= 2;
+		nd = a->alloc(a->allocator_data, cap);
+		if (nd == NULL) {
+			b->failed = 1;
+			return;
+		}
+		if (b->len > 0)
+			memcpy(nd, b->data, b->len);
+		if (b->data != NULL) {
+			wipe(b->data, b->alloced);
+			a->free(a->allocator_data, b->data);
+		}
+		b->data = nd;
+		b->alloced = cap;
+	}
+	memcpy(b->data + b->len, data, len);
+	b->len += len;
+}
+
+void
+protobuf_c_secure_buffer_init(ProtobufCSecureBuffer *b, ProtobufCAllocator *allocator)
+{
+	memset(b, 0, sizeof *b);
+	b->base.append = secure_append;
+	b->allocator = allocator;
+}
+
+void
+protobuf_c_secure_buffer_clear(ProtobufCSecureBuffer *b)
+{
+	ProtobufCAllocator *a = b->allocator != NULL ? b->allocator : &sys_allocator;
+
+	if (b->data != NULL) {
+		wipe(b->data, b->alloced);
+		a->free(a->allocator_data, b->data);
+	}
+	b->data = NULL;
+	b->len = b->alloced = 0;
+	b->failed = 0;
 }

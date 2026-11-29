@@ -934,6 +934,55 @@ test_write_roundtrip(void)
 	}
 }
 
+static void
+test_write_secure(void)
+{
+	Checker k;
+	ProtobufCAllocator a = { chk_alloc, chk_free, &k };
+	ProtobufCSecureBuffer sb;
+	ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	char *strs[400];
+	char text[400][16];
+	char *plain;
+	int i;
+
+	for (i = 0; i < 400; i++) {
+		snprintf(text[i], sizeof text[i], "secret-%d", i);
+		strs[i] = text[i];
+	}
+	all.n_strs = 400;
+	all.strs = strs;
+	all.i64 = 123456789012345LL;
+	all.dbl = 0.1;
+	plain = write_json(&all.base, 0);
+	assert(plain != NULL);
+
+	/* the flag changes nothing about the output */
+	{
+		char *sec = write_json(&all.base, PROTOBUF_C_JSON_WRITE_SECURE);
+
+		assert(sec != NULL && strcmp(sec, plain) == 0);
+		free(sec);
+	}
+
+	/* a buffer that grows several times gives back only zeroes */
+	memset(&k, 0, sizeof k);
+	protobuf_c_secure_buffer_init(&sb, &a);
+	o.flags = PROTOBUF_C_JSON_WRITE_SECURE;
+	assert(protobuf_c_json_write(&all.base, &sb.base, &o));
+	assert(!sb.failed && sb.len == strlen(plain) && memcmp(sb.data, plain, sb.len) == 0);
+	assert(k.live == 1 && k.freed_blocks >= 2 && k.freed_nonzero == 0);
+	protobuf_c_secure_buffer_clear(&sb);
+	assert(k.live == 0 && k.freed_nonzero == 0 && sb.data == NULL && sb.len == 0);
+	/* and can be used again, with the system allocator too */
+	protobuf_c_secure_buffer_init(&sb, NULL);
+	assert(protobuf_c_json_write(&all.base, &sb.base, &o));
+	assert(sb.len == strlen(plain));
+	protobuf_c_secure_buffer_clear(&sb);
+	free(plain);
+}
+
 int
 main(void)
 {
@@ -948,6 +997,7 @@ main(void)
 	test_write_containers();
 	test_write_proto2_and_errors();
 	test_write_roundtrip();
+	test_write_secure();
 	puts("json: ok");
 	return 0;
 }

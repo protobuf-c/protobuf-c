@@ -353,8 +353,43 @@ typedef enum {
 	PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS = (1 << 3),
 	/** End with a newline, which makes a sequence of writes JSON lines
 	 *  (use it without ::PROTOBUF_C_JSON_WRITE_PRETTY). */
-	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 4)
+	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 4),
+	/** Overwrite with zeros, before returning, the memory the writer used
+	 *  besides the output: its staging buffer, the scratch it formats
+	 *  numbers in, and the copies it makes of the messages inside an `Any`.
+	 *  The output goes to your buffer, which is yours to protect: see
+	 *  ::ProtobufCSecureBuffer. The C library's own internals (what
+	 *  snprintf() used) and the registers are out of reach. */
+	PROTOBUF_C_JSON_WRITE_SECURE = (1 << 5)
 } ProtobufCJsonWriteFlag;
+
+/**
+ * A ProtobufCBuffer for output that must not be left behind: it grows like a
+ * ProtobufCBufferSimple, but zeroes every block it gives up (the old one when
+ * it grows, and all of it in protobuf_c_secure_buffer_clear()), in a way the
+ * compiler cannot optimize away. The data are `data[0..len)`. If memory runs
+ * out, appending stops and `failed` is set: check it before using the data.
+ */
+typedef struct ProtobufCSecureBuffer {
+	/** "Base class": pass `&buffer.base` or a cast to ProtobufCBuffer. */
+	ProtobufCBuffer base;
+	size_t len, alloced;
+	uint8_t *data;
+	protobuf_c_boolean failed;
+	/** NULL means malloc and free. */
+	ProtobufCAllocator *allocator;
+} ProtobufCSecureBuffer;
+
+/** Make an empty buffer. `allocator` may be NULL. */
+PROTOBUF_C__API
+void
+protobuf_c_secure_buffer_init(ProtobufCSecureBuffer *buffer,
+			      ProtobufCAllocator *allocator);
+
+/** Zero and free the memory of the buffer; it is empty again. */
+PROTOBUF_C__API
+void
+protobuf_c_secure_buffer_clear(ProtobufCSecureBuffer *buffer);
 
 /** Settings for protobuf_c_json_write(). Set `struct_size` (the _INIT macro
  *  does) and leave the fields you do not use zero. */

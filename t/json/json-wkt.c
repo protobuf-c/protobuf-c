@@ -406,6 +406,11 @@ test_any(void)
 	expect_written(&w->base, PROTOBUF_C_JSON_WRITE_PRETTY,
 		"{\n  \"any\": {\n    \"@type\": \"type.googleapis.com/json_wkt.Payload\",\n"
 		"    \"name\": \"nm\",\n    \"n\": 7\n  }\n}");
+	/* the secure flag (the copy of the embedded message is wiped) changes
+	 * nothing about the output */
+	expect_written(&w->base, PROTOBUF_C_JSON_WRITE_SECURE,
+		"{\"any\":{\"@type\":\"type.googleapis.com/json_wkt.Payload\","
+		"\"name\":\"nm\",\"n\":7}}");
 	protobuf_c_message_free_unpacked(g.msg, NULL);
 
 	/* "@type" anywhere, and an empty Any */
