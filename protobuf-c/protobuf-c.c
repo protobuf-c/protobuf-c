@@ -3944,6 +3944,56 @@ protobuf_c_message_descriptor_get_field_by_name(const ProtobufCMessageDescriptor
 	return NULL;
 }
 
+/* strcmp() of the NUL terminated `a` and the `n` bytes of `b`, which may
+ * hold NULs. */
+static int
+json_name_compare(const char *a, const char *b, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		unsigned char ca = (unsigned char) a[i], cb = (unsigned char) b[i];
+
+		if (ca == 0)
+			return -1;
+		if (ca != cb)
+			return ca < cb ? -1 : 1;
+	}
+	return a[n] == '\0' ? 0 : 1;
+}
+
+const ProtobufCFieldDescriptor *
+protobuf_c_message_descriptor_get_field_by_json_name(const ProtobufCMessageDescriptor *desc,
+						     const char *name,
+						     size_t len)
+{
+	const ProtobufCMessageDescriptorAux *aux;
+	unsigned lo = 0, hi;
+
+	if (desc == NULL || (aux = desc->aux) == NULL ||
+	    aux->struct_size < offsetof(ProtobufCMessageDescriptorAux, fields_sorted_by_json_name) +
+			       sizeof aux->fields_sorted_by_json_name ||
+	    aux->fields_sorted_by_json_name == NULL)
+		return NULL;
+	hi = desc->n_fields;
+	while (lo < hi) {
+		unsigned mid = lo + (hi - lo) / 2;
+		const ProtobufCFieldDescriptor *f = desc->fields + aux->fields_sorted_by_json_name[mid];
+		int c;
+
+		if (f->json_name == NULL)	/* not what the generator makes */
+			return NULL;
+		c = json_name_compare(f->json_name, name, len);
+		if (c == 0)
+			return f;
+		if (c < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return NULL;
+}
+
 const ProtobufCFieldDescriptor *
 protobuf_c_message_descriptor_get_field(const ProtobufCMessageDescriptor *desc,
 					unsigned value)
