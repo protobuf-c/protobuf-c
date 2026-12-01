@@ -601,6 +601,24 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
         printer->Print(vars, "  $index$,   /* field[$index$] = $name$ */\n");
       }
       printer->Print("};\n");
+
+      // the same, sorted by the JSON name (what a field is called in JSON), which every
+      // field has in the descriptors that are made here
+      std::vector<NameIndex> json_indices;
+      for (unsigned i = 0; i < descriptor_->field_count(); i++) {
+        json_indices.push_back({ i, sorted_fields[i]->json_name() });
+      }
+      qsort(&json_indices[0],
+            json_indices.size(),
+            sizeof(NameIndex),
+            compare_name_indices_by_name);
+      printer->Print(vars, "static const unsigned $lcclassname$__field_indices_by_json_name[] = {\n");
+      for (int i = 0; i < descriptor_->field_count(); i++) {
+        vars["index"] = SimpleItoa(json_indices[i].index);
+        vars["name"] = std::string(json_indices[i].name);
+        printer->Print(vars, "  $index$,   /* field[$index$] = $name$ */\n");
+      }
+      printer->Print("};\n");
     }
 
     // create range initializers
@@ -622,6 +640,7 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
     printer->Print(vars,
       "#define $lcclassname$__field_descriptors NULL\n"
       "#define $lcclassname$__field_indices_by_name NULL\n"
+      "#define $lcclassname$__field_indices_by_json_name NULL\n"
       "#define $lcclassname$__number_ranges NULL\n");
   }
 
@@ -633,6 +652,14 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
       "static const $classname$ $default_instance$ = $ucclassname$__INIT;\n");
   }
 
+  if (!optimize_code_size) {
+    printer->Print(vars,
+      "static const ProtobufCMessageDescriptorAux $lcclassname$__descriptor_aux =\n"
+      "{\n"
+      "  sizeof(ProtobufCMessageDescriptorAux),\n"
+      "  $lcclassname$__field_indices_by_json_name\n"
+      "};\n");
+  }
   printer->Print(vars,
     "const ProtobufCMessageDescriptor $lcclassname$__descriptor =\n"
     "{\n"
@@ -669,8 +696,13 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
   } else {
     printer->Print("  NULL, /* gen_default_instance = false */\n");
   }
-  printer->Print("  NULL    /* reserved3 */\n"
-                 "};\n");
+  if (optimize_code_size) {
+    printer->Print("  NULL    /* CODE_SIZE: aux */\n"
+                   "};\n");
+  } else {
+    printer->Print(vars, "  &$lcclassname$__descriptor_aux\n"
+                   "};\n");
+  }
 }
 
 int MessageGenerator::GetOneofUnionOrder(const google::protobuf::FieldDescriptor* fd)
