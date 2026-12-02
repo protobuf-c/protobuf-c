@@ -61,6 +61,7 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <cmath>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -113,6 +114,25 @@ FileGenerator::FileGenerator(const google::protobuf::FileDescriptor* file,
 
 FileGenerator::~FileGenerator() {}
 
+// Does a default value of the message, or of one nested in it, need <math.h>?
+static bool HasNonFiniteDefault(const google::protobuf::Descriptor* message) {
+  for (int i = 0; i < message->field_count(); i++) {
+    const google::protobuf::FieldDescriptor* field = message->field(i);
+    if (!field->has_default_value())
+      continue;
+    if (field->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_FLOAT &&
+        !std::isfinite(field->default_value_float()))
+      return true;
+    if (field->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_DOUBLE &&
+        !std::isfinite(field->default_value_double()))
+      return true;
+  }
+  for (int i = 0; i < message->nested_type_count(); i++)
+    if (HasNonFiniteDefault(message->nested_type(i)))
+      return true;
+  return false;
+}
+
 void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   std::string filename_identifier = FilenameIdentifier(file_->name());
 
@@ -132,6 +152,14 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "\n",
     "filename", file_->name(),
     "filename_identifier", filename_identifier);
+
+  // for INFINITY and NAN
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (HasNonFiniteDefault(file_->message_type(i))) {
+      printer->Print("#include <math.h>\n\n");
+      break;
+    }
+  }
 
   // Verify the protobuf-c library header version is compatible with the
   // protoc-gen-c version before going any further.
