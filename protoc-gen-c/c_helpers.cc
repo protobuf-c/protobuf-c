@@ -496,9 +496,6 @@ std::string CEscape(compat::StringView src) {
 }
 
 #if GOOGLE_PROTOBUF_VERSION >= 5026000
-// Edition features are only available from protobuf 26 on.  Older
-// descriptors have no ProtobufCFeatures emitted.
-#define PROTOBUF_C_HAVE_FEATURES 1
 
 namespace {
 
@@ -527,6 +524,58 @@ FeatureValues GetFeatureValues(const DescriptorT* desc) {
   v.json_format = f.json_format();
   return v;
 }
+
+#else  // GOOGLE_PROTOBUF_VERSION < 5026000
+
+namespace {
+
+// What a field says for itself, over what its file's syntax says.
+inline void AdjustFeatures(const google::protobuf::FieldDescriptor* field,
+                           FeatureValues* v) {
+  if (field->is_required())
+    v->field_presence = 3;  // LEGACY_REQUIRED
+  if (field->options().has_packed())
+    v->repeated_field_encoding = field->options().packed() ? 1 : 2;
+}
+inline void AdjustFeatures(const google::protobuf::Descriptor*, FeatureValues*) {}
+inline void AdjustFeatures(const google::protobuf::EnumDescriptor*,
+                           FeatureValues*) {}
+
+// Older protobuf does not resolve features, but it has no editions to offer
+// us either: proto2 and proto3 each stand for a fixed set of values (those of
+// FeatureSet in descriptor.proto).
+template <typename DescriptorT>
+FeatureValues GetFeatureValues(const DescriptorT* desc) {
+  // (copying a whole file to learn its syntax is done once per file)
+  static std::map<const google::protobuf::FileDescriptor*, bool> is_proto3;
+  auto found = is_proto3.find(desc->file());
+  if (found == is_proto3.end()) {
+    google::protobuf::FileDescriptorProto proto;
+    desc->file()->CopyTo(&proto);
+    found = is_proto3.emplace(desc->file(), proto.syntax() == "proto3").first;
+  }
+  const FeatureValues proto2 = {
+    1,  // field_presence: EXPLICIT
+    2,  // enum_type: CLOSED
+    2,  // repeated_field_encoding: EXPANDED
+    3,  // utf8_validation: NONE
+    1,  // message_encoding: LENGTH_PREFIXED
+    2,  // json_format: LEGACY_BEST_EFFORT
+  };
+  const FeatureValues proto3 = {
+    2,  // field_presence: IMPLICIT
+    1,  // enum_type: OPEN
+    1,  // repeated_field_encoding: PACKED
+    2,  // utf8_validation: VERIFY
+    1,  // message_encoding: LENGTH_PREFIXED
+    1,  // json_format: ALLOW
+  };
+  FeatureValues v = found->second ? proto3 : proto2;
+  AdjustFeatures(desc, &v);
+  return v;
+}
+
+#endif
 
 std::string FeaturesName(const google::protobuf::FileDescriptor* file,
                          const FeatureValues& v) {
@@ -617,15 +666,5 @@ void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
   }
   printer->Print("\n");
 }
-
-#else  // GOOGLE_PROTOBUF_VERSION < 5026000
-
-std::string FeaturesReference(const google::protobuf::Descriptor*) { return "NULL"; }
-std::string FeaturesReference(const google::protobuf::FieldDescriptor*) { return "NULL"; }
-std::string FeaturesReference(const google::protobuf::EnumDescriptor*) { return "NULL"; }
-void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor*,
-                              google::protobuf::io::Printer*) {}
-
-#endif
 
 }  // namespace protobuf_c
