@@ -61,6 +61,8 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <cmath>
+
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 #include <google/protobuf/wire_format.h>
@@ -114,7 +116,7 @@ void PrimitiveFieldGenerator::GenerateStructMembers(google::protobuf::io::Printe
       printer->Print(vars, "$c_type$ $name$$deprecated$;\n");
       break;
     case google::protobuf::FieldDescriptor::LABEL_OPTIONAL:
-      if (descriptor_->containing_oneof() == NULL && !FieldHasImplicitPresence(descriptor_))
+      if (descriptor_->real_containing_oneof() == NULL && !FieldHasImplicitPresence(descriptor_))
         printer->Print(vars, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(vars, "$c_type$ $name$$deprecated$;\n");
       break;
@@ -124,6 +126,15 @@ void PrimitiveFieldGenerator::GenerateStructMembers(google::protobuf::io::Printe
       break;
   }
 }
+// The macros of <math.h> for the values that have no literal, else "".
+static std::string NonFiniteLiteral(double v) {
+  if (std::isnan(v))
+    return "NAN";
+  if (std::isinf(v))
+    return v > 0 ? "INFINITY" : "-INFINITY";
+  return "";
+}
+
 std::string PrimitiveFieldGenerator::GetDefaultValue() const
 {
   /* XXX: SimpleItoa seems woefully inadequate for anything but int32,
@@ -138,8 +149,12 @@ std::string PrimitiveFieldGenerator::GetDefaultValue() const
     case google::protobuf::FieldDescriptor::CPPTYPE_UINT64:
       return SimpleItoa(descriptor_->default_value_uint64()) + "ull";
     case google::protobuf::FieldDescriptor::CPPTYPE_FLOAT:
+      if (!std::isfinite(descriptor_->default_value_float()))
+        return NonFiniteLiteral(descriptor_->default_value_float());
       return SimpleFtoa(descriptor_->default_value_float());
     case google::protobuf::FieldDescriptor::CPPTYPE_DOUBLE:
+      if (!std::isfinite(descriptor_->default_value_double()))
+        return NonFiniteLiteral(descriptor_->default_value_double());
       return SimpleDtoa(descriptor_->default_value_double());
     case google::protobuf::FieldDescriptor::CPPTYPE_BOOL:
       return descriptor_->default_value_bool() ? "1" : "0";
