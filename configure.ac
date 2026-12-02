@@ -70,7 +70,7 @@ AC_ARG_ENABLE([protoc],
 if test "x$enable_protoc" != "xno"; then
   AC_LANG_PUSH([C++])
   AX_CXX_COMPILE_STDCXX(17, noext, mandatory)
-  PKG_CHECK_MODULES([protobuf], [protobuf >= 3.0.0])
+  PKG_CHECK_MODULES([protobuf], [protobuf >= 3.12.0])
 
   save_CPPFLAGS="$CPPFLAGS"
   CPPFLAGS="$save_CPPFLAGS $protobuf_CFLAGS"

@@ -321,6 +321,19 @@ if(BUILD_PROTOC)
       target_link_libraries(test-editions protobuf-c)
     endif()
 
+    generate_test_sources(${TEST_DIR}/defaults/nonfinite.proto
+                          t/defaults/nonfinite.pb-c.c
+                          t/defaults/nonfinite.pb-c.h)
+    generate_test_sources(${TEST_DIR}/defaults/optional3.proto
+                          t/defaults/optional3.pb-c.c
+                          t/defaults/optional3.pb-c.h)
+    add_executable(
+      test-defaults ${TEST_DIR}/defaults/defaults.c
+                    t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h
+                    t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h)
+    target_include_directories(test-defaults PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-defaults protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -409,6 +422,7 @@ if(BUILD_TESTS)
     add_test(test-editions test-editions)
   endif()
   add_test(test-version test-version)
+  add_test(test-defaults test-defaults)
 
   if(TEST_EDITIONS)
     set(TEST_EDITIONS_NAME test-editions)

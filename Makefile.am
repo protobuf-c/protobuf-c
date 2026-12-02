@@ -406,8 +406,29 @@ EXTRA_DIST += \
 #
 #
 
-# Editions (requires a protoc that understands "edition = 2023")
+check_PROGRAMS += \
+	t/defaults/defaults
+TESTS += \
+	t/defaults/defaults
+t_defaults_defaults_SOURCES = \
+	t/defaults/defaults.c \
+	t/defaults/nonfinite.pb-c.c \
+	t/defaults/optional3.pb-c.c
+t_defaults_defaults_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/defaults/nonfinite.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/defaults/nonfinite.proto
+t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/defaults/optional3.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/defaults/optional3.proto
+BUILT_SOURCES += \
+	t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h \
+	t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h
+EXTRA_DIST += \
+	t/defaults/nonfinite.proto \
+	t/defaults/optional3.proto
+
 if TEST_EDITIONS
+# Editions (requires a protoc that understands "edition = 2023")
 check_PROGRAMS += \
 	t/editions/editions
 TESTS += \
