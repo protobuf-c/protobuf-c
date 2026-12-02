@@ -1,0 +1,14 @@
+// Defaults that have no C literal.
+syntax = "proto2";
+package nonfinite;
+message M {
+  optional float f_inf = 1 [default = inf];
+  optional float f_neg = 2 [default = -inf];
+  optional float f_nan = 3 [default = nan];
+  optional double d_inf = 4 [default = inf];
+  optional double d_neg = 5 [default = -inf];
+  optional double d_nan = 6 [default = nan];
+  message Nested {
+    required double d = 1 [default = -inf];
+  }
+}

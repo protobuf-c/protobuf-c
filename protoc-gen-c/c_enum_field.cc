@@ -100,7 +100,7 @@ void EnumFieldGenerator::GenerateStructMembers(google::protobuf::io::Printer* pr
       printer->Print(variables_, "$type$ $name$$deprecated$;\n");
       break;
     case LABEL_OPTIONAL:
-      if (descriptor_->containing_oneof() == NULL && !FieldHasImplicitPresence(descriptor_))
+      if (descriptor_->real_containing_oneof() == NULL && !FieldHasImplicitPresence(descriptor_))
         printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(variables_, "$type$ $name$$deprecated$;\n");
       break;

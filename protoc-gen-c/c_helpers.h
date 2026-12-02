@@ -178,9 +178,10 @@ int compare_name_indices_by_name(const void*, const void*);
 // without a has_ flag, whose zero value is simply not serialized.
 //
 // proto2 fields (and editions fields with features.field_presence = EXPLICIT
-// or LEGACY_REQUIRED) have explicit presence.  Every proto3 field is treated
-// as implicit here, as protobuf-c always has (including proto3 "optional"
-// and oneof members); editions files follow features.field_presence.
+// or LEGACY_REQUIRED) have explicit presence, as do proto3 "optional" fields.
+// Every other proto3 field is treated as implicit here, as protobuf-c always
+// has (including oneof members); editions files follow
+// features.field_presence.
 inline bool FieldHasImplicitPresence(const google::protobuf::FieldDescriptor* field) {
   auto proto = google::protobuf::FileDescriptorProto();
   field->file()->CopyTo(&proto);
@@ -188,7 +189,9 @@ inline bool FieldHasImplicitPresence(const google::protobuf::FieldDescriptor* fi
   if (proto.has_syntax()) {
     const std::string& syntax = proto.syntax();
     if (syntax == "proto3")
-      return true;
+      // "optional" puts a field in a synthetic oneof, which is not a real one
+      return field->containing_oneof() == nullptr ||
+             field->real_containing_oneof() != nullptr;
     if (syntax == "editions")
       return !field->has_presence();
   }
