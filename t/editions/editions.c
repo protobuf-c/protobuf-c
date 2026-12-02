@@ -541,8 +541,7 @@ test_closed_enums_proto2(void)
 	editions__proto2_enums__free_unpacked(m, NULL);
 }
 
-/* The descriptors record a json_name that is not the one derived from the name,
- * and mark the fields that are maps. */
+/* The descriptors record the json_name of every field, and mark the fields that are maps. */
 static void
 test_json_name_and_map(void)
 {
@@ -550,9 +549,11 @@ test_json_name_and_map(void)
 	const ProtobufCFieldDescriptor *f;
 
 	f = protobuf_c_message_descriptor_get_field_by_name(d, "plain");
-	assert(f != NULL && f->json_name == NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
+	assert(f != NULL && f->json_name != NULL && strcmp(f->json_name, "plain") == 0 &&
+	       !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
 	f = protobuf_c_message_descriptor_get_field_by_name(d, "snake_case_name");
-	assert(f != NULL && f->json_name == NULL);
+	assert(f != NULL && f->json_name != NULL &&
+	       strcmp(f->json_name, "snakeCaseName") == 0);
 	f = protobuf_c_message_descriptor_get_field_by_name(d, "renamed");
 	assert(f != NULL && f->json_name != NULL && strcmp(f->json_name, "customName") == 0);
 	f = protobuf_c_message_descriptor_get_field_by_name(d, "tally");
