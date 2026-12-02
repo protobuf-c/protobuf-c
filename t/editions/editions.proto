@@ -37,8 +37,8 @@ message Msg {
 // the file gives one that is not the default, and the flag on map fields.
 message Names {
   string plain = 1;
-  string snake_case_name = 2;                       // json_name is snakeCaseName: not recorded
-  string renamed = 3 [json_name = "customName"];    // recorded
+  string snake_case_name = 2;                       // json_name is snakeCaseName
+  string renamed = 3 [json_name = "customName"];
   map<string, int32> tally = 4;
   repeated Names children = 5;                      // repeated messages are not maps
 }
