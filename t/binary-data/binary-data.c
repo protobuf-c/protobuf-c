@@ -176,7 +176,19 @@ test_wire_and_roundtrip(void)
 		bd__inner__free_unpacked(i, NULL);
 	}
 	assert(protobuf_c_message_validate_utf8(&back->base, NULL));
-	bd__msg__free_unpacked(back, NULL);
+	/* a contiguous copy, used after the original is gone */
+	{
+		ProtobufCMessage *copy = protobuf_c_message_copy_contiguous(&back->base, NULL);
+		uint8_t *again = malloc(blen);
+
+		assert(copy != NULL && again != NULL);
+		bd__msg__free_unpacked(back, NULL);
+		assert(protobuf_c_message_get_packed_size(copy) == blen);
+		assert(protobuf_c_message_pack(copy, again) == blen);
+		check_same_wire(again, blen, b, blen);
+		free(again);
+		free(copy);
+	}
 
 	/* and the other way round */
 	{
