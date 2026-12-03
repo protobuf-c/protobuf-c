@@ -29,6 +29,7 @@ global:
 
 LIBPROTOBUF_C_1.6.0 {
 global:
+        protobuf_c_message_copy_contiguous;
         protobuf_c_message_validate_utf8;
         protobuf_c_validate_utf8;
         protobuf_c_validate_utf8_strict;

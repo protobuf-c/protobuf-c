@@ -1156,6 +1156,33 @@ protobuf_c_message_free_unpacked(
 	ProtobufCAllocator *allocator);
 
 /**
+ * Copy a message, with all that it holds, into a single allocation.
+ *
+ * The whole copy is freed by one call of the allocator's `free` on the
+ * returned pointer. Do not pass it, or any part of it, to
+ * protobuf_c_message_free_unpacked(), and do not free or reallocate what its
+ * fields point to. As with an unpacked message, fields that hold their default
+ * value may point to the static default, which is not part of the copy; so the
+ * descriptors must outlive it.
+ *
+ * The message is not modified. What it holds more than once is copied more
+ * than once.
+ *
+ * \param message
+ *      The message to copy.
+ * \param allocator
+ *      `ProtobufCAllocator` to use for memory allocation. May be NULL to
+ *      specify the default allocator.
+ * \return
+ *      The copy, or NULL if `message` is NULL or memory runs out.
+ */
+PROTOBUF_C__API
+ProtobufCMessage *
+protobuf_c_message_copy_contiguous(
+	const ProtobufCMessage *message,
+	ProtobufCAllocator *allocator);
+
+/**
  * Check the validity of a message object.
  *
  * Makes sure all required fields (`PROTOBUF_C_LABEL_REQUIRED`) are present.

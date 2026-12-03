@@ -3721,6 +3721,239 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 	do_free(allocator, message);
 }
 
+/*
+ * Contiguous copies. A message and everything it owns (what
+ * protobuf_c_message_free_unpacked() would free) are laid out in one block:
+ * the message first, then its pieces, each followed by what it owns in turn.
+ * Every piece is rounded up to CONTIGUOUS_ALIGN, so each begins aligned and
+ * the size is the sum of the pieces, in any order. What is not owned (static
+ * defaults and protobuf_c_empty_string) is pointed to, not copied.
+ *
+ * get_contiguous_message_size() and pack_contiguous() must visit the same
+ * pieces.
+ */
+typedef union {
+	void *p;
+	size_t z;
+	uint64_t u;
+	double d;
+} ContiguousAlign;
+
+#define CONTIGUOUS_ALIGN	sizeof(ContiguousAlign)
+
+static inline size_t
+contiguous_round(size_t n)
+{
+	return (n + CONTIGUOUS_ALIGN - 1) / CONTIGUOUS_ALIGN * CONTIGUOUS_ALIGN;
+}
+
+/* Is the string, or the data of the bytes, of a singular field one that the
+ * message owns? (An element of a repeated field is, unless NULL.) */
+static inline protobuf_c_boolean
+string_is_owned(const char *s, const void *default_value)
+{
+	return s != NULL && s != default_value && s != protobuf_c_empty_string;
+}
+
+static inline protobuf_c_boolean
+bytes_are_owned(const ProtobufCBinaryData *bd, const void *default_value)
+{
+	const ProtobufCBinaryData *def = default_value;
+
+	return bd->data != NULL && (def == NULL || bd->data != def->data);
+}
+
+static size_t
+get_contiguous_message_size(const ProtobufCMessage *message)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	size_t size = contiguous_round(desc->sizeof_message);
+	unsigned f, i;
+
+	ASSERT_IS_MESSAGE(message);
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+		ProtobufCType type = field_type(field);
+		const void *member = STRUCT_MEMBER_P(message, field->offset);
+
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, message, field->quantifier_offset))
+			continue;	/* not the selected member of its oneof */
+
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, message, field->quantifier_offset);
+			const void *arr = *(void *const *) member;
+
+			if (n == 0 || arr == NULL)
+				continue;
+			size += contiguous_round(n * sizeof_elt_in_repeated_array(type));
+			for (i = 0; i < n; i++) {
+				if (type == PROTOBUF_C_TYPE_STRING) {
+					const char *s = ((char *const *) arr)[i];
+
+					if (string_is_owned(s, NULL))
+						size += contiguous_round(strlen(s) + 1);
+				} else if (type == PROTOBUF_C_TYPE_BYTES) {
+					size += contiguous_round(((const ProtobufCBinaryData *) arr)[i].len);
+				} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+					const ProtobufCMessage *sub = ((ProtobufCMessage *const *) arr)[i];
+
+					if (sub != NULL)
+						size += get_contiguous_message_size(sub);
+				}
+			}
+		} else if (type == PROTOBUF_C_TYPE_STRING) {
+			const char *s = *(char *const *) member;
+
+			if (string_is_owned(s, field->default_value))
+				size += contiguous_round(strlen(s) + 1);
+		} else if (type == PROTOBUF_C_TYPE_BYTES) {
+			const ProtobufCBinaryData *bd = member;
+
+			if (bytes_are_owned(bd, field->default_value))
+				size += contiguous_round(bd->len);
+		} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+			const ProtobufCMessage *sub = *(ProtobufCMessage *const *) member;
+
+			if (sub != NULL && sub != field->default_value)
+				size += get_contiguous_message_size(sub);
+		}
+	}
+
+	if (message->n_unknown_fields > 0) {
+		size += contiguous_round(message->n_unknown_fields *
+					 sizeof(ProtobufCMessageUnknownField));
+		for (i = 0; i < message->n_unknown_fields; i++)
+			size += contiguous_round(message->unknown_fields[i].len);
+	}
+	return size;
+}
+
+/* Take the next piece of the block: `len` bytes, copied from `data`. */
+static void *
+contiguous_append(uint8_t *output_buffer, size_t *used, const void *data, size_t len)
+{
+	void *rv;
+
+	if (len == 0)
+		return NULL;
+	rv = output_buffer + *used;
+	memcpy(rv, data, len);
+	*used += contiguous_round(len);
+	return rv;
+}
+
+/*
+ * Copy the message into `output_buffer`, which is aligned as an allocation is
+ * and has the get_contiguous_message_size() bytes; the copy is at its start.
+ * Returns the number of bytes used.
+ */
+static size_t
+pack_contiguous(const ProtobufCMessage *message, uint8_t *output_buffer)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	ProtobufCMessage *copy = (ProtobufCMessage *) output_buffer;
+	size_t used = 0;
+	unsigned f, i;
+
+	/* everything that is not a pointer is right already */
+	contiguous_append(output_buffer, &used, message, desc->sizeof_message);
+
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+		ProtobufCType type = field_type(field);
+		void *member = STRUCT_MEMBER_P(copy, field->offset);
+
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, copy, field->quantifier_offset))
+			continue;
+
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, copy, field->quantifier_offset);
+			void *arr = *(void **) member;
+
+			if (n == 0 || arr == NULL) {
+				*(void **) member = NULL;
+				continue;
+			}
+			arr = contiguous_append(output_buffer, &used, arr,
+						n * sizeof_elt_in_repeated_array(type));
+			*(void **) member = arr;
+			for (i = 0; i < n; i++) {
+				if (type == PROTOBUF_C_TYPE_STRING) {
+					char **s = (char **) arr + i;
+
+					if (string_is_owned(*s, NULL))
+						*s = contiguous_append(output_buffer, &used,
+								       *s, strlen(*s) + 1);
+				} else if (type == PROTOBUF_C_TYPE_BYTES) {
+					ProtobufCBinaryData *bd = (ProtobufCBinaryData *) arr + i;
+
+					bd->data = contiguous_append(output_buffer, &used,
+								     bd->data, bd->len);
+				} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+					ProtobufCMessage **sub = (ProtobufCMessage **) arr + i;
+
+					if (*sub != NULL) {
+						uint8_t *at = output_buffer + used;
+
+						used += pack_contiguous(*sub, at);
+						*sub = (ProtobufCMessage *) at;
+					}
+				}
+			}
+		} else if (type == PROTOBUF_C_TYPE_STRING) {
+			char **s = member;
+
+			if (string_is_owned(*s, field->default_value))
+				*s = contiguous_append(output_buffer, &used, *s, strlen(*s) + 1);
+		} else if (type == PROTOBUF_C_TYPE_BYTES) {
+			ProtobufCBinaryData *bd = member;
+
+			if (bytes_are_owned(bd, field->default_value))
+				bd->data = contiguous_append(output_buffer, &used, bd->data, bd->len);
+		} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+			ProtobufCMessage **sub = member;
+
+			if (*sub != NULL && *sub != field->default_value) {
+				uint8_t *at = output_buffer + used;
+
+				used += pack_contiguous(*sub, at);
+				*sub = (ProtobufCMessage *) at;
+			}
+		}
+	}
+
+	copy->unknown_fields = contiguous_append(output_buffer, &used, message->unknown_fields,
+		message->n_unknown_fields * sizeof(ProtobufCMessageUnknownField));
+	for (i = 0; i < copy->n_unknown_fields; i++)
+		copy->unknown_fields[i].data =
+			contiguous_append(output_buffer, &used, copy->unknown_fields[i].data,
+					  copy->unknown_fields[i].len);
+	return used;
+}
+
+ProtobufCMessage *
+protobuf_c_message_copy_contiguous(const ProtobufCMessage *message,
+				   ProtobufCAllocator *allocator)
+{
+	uint8_t *rv;
+	size_t size, used;
+
+	if (message == NULL)
+		return NULL;
+	if (allocator == NULL)
+		allocator = &protobuf_c__allocator;
+	size = get_contiguous_message_size(message);
+	rv = do_alloc(allocator, size);
+	if (rv == NULL)
+		return NULL;
+	used = pack_contiguous(message, rv);
+	assert(used == size);
+	(void) used;
+	return (ProtobufCMessage *) rv;
+}
+
 void
 protobuf_c_message_init(const ProtobufCMessageDescriptor * descriptor,
 			void *message)

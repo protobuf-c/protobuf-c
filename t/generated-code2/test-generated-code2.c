@@ -59,6 +59,65 @@ test_versus_static_array(unsigned actual_len,
   test_versus_static_array(actual_len,actual_data, \
                            sizeof(buf), buf, #buf, __FILE__, __LINE__)
 
+/* Counts what is allocated and not freed; can be told to fail. */
+typedef struct
+{
+  unsigned n_allocs, n_frees;
+  protobuf_c_boolean fail;
+} CountingData;
+
+static void *
+counting_alloc (void *data, size_t size)
+{
+  CountingData *c = data;
+  if (c->fail)
+    return NULL;
+  c->n_allocs++;
+  return malloc (size);
+}
+
+static void
+counting_free (void *data, void *ptr)
+{
+  CountingData *c = data;
+  c->n_frees++;
+  free (ptr);
+}
+
+/* A contiguous copy of the message that `packed` holds is made and the
+ * original freed: the copy must still pack the same, and be one block. */
+static void
+test_copy_contiguous (const ProtobufCMessageDescriptor *desc,
+                      size_t len, const uint8_t *packed)
+{
+  CountingData count = { 0, 0, 0 };
+  ProtobufCAllocator allocator = { counting_alloc, counting_free, &count };
+  ProtobufCMessage *original, *copy, *copy2;
+  uint8_t *again = malloc (len + 1);
+
+  original = protobuf_c_message_unpack (desc, NULL, len, packed);
+  assert (original != NULL && again != NULL);
+  copy = protobuf_c_message_copy_contiguous (original, &allocator);
+  assert (copy != NULL && count.n_allocs == 1 && count.n_frees == 0);
+  protobuf_c_message_free_unpacked (original, NULL);
+  assert (protobuf_c_message_get_packed_size (copy) == len);
+  assert (protobuf_c_message_pack (copy, again) == len);
+  assert (memcmp (again, packed, len) == 0);
+
+  /* a copy of a copy */
+  copy2 = protobuf_c_message_copy_contiguous (copy, &allocator);
+  assert (copy2 != NULL && count.n_allocs == 2);
+  allocator.free (allocator.allocator_data, copy);
+  assert (protobuf_c_message_pack (copy2, again) == len);
+  assert (memcmp (again, packed, len) == 0);
+
+  count.fail = 1;
+  assert (protobuf_c_message_copy_contiguous (copy2, &allocator) == NULL);
+  allocator.free (allocator.allocator_data, copy2);
+  assert (count.n_frees == 2);
+  free (again);
+}
+
 /* rv is unpacked message */
 static void *
 test_compare_pack_methods (ProtobufCMessage *message,
@@ -80,6 +139,7 @@ test_compare_pack_methods (ProtobufCMessage *message,
   assert (memcmp (bs.data, packed1, siz1) == 0);
   rv = protobuf_c_message_unpack (message->descriptor, NULL, siz1, packed1);
   assert (rv != NULL);
+  test_copy_contiguous (message->descriptor, siz1, packed1);
   PROTOBUF_C_BUFFER_SIMPLE_CLEAR (&bs);
   *packed_len_out = siz1;
   *packed_out = packed1;
@@ -1800,6 +1860,17 @@ test_optional_default_values (void)
   Foo__DefaultOptionalValues *mess2;
   size_t len; uint8_t *data;
   assert_optional_default_values_are_default (&mess);
+  {
+    /* static defaults are pointed to, not copied */
+    ProtobufCMessage *copy = protobuf_c_message_copy_contiguous (&mess.base, NULL);
+    Foo__DefaultOptionalValues *c = (Foo__DefaultOptionalValues *) copy;
+    assert (c != NULL);
+    assert_optional_default_values_are_default (c);
+    assert (c->v_string == mess.v_string);
+    assert (c->v_bytes.data == mess.v_bytes.data);
+    free (copy);
+    assert (protobuf_c_message_copy_contiguous (NULL, NULL) == NULL);
+  }
   mess2 = test_compare_pack_methods (&mess.base, &len, &data);
   assert (len == 0);            /* no non-default values */
   free (data);
