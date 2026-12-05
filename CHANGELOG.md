@@ -28,6 +28,8 @@
   * `ProtobufCError` (a code, numbered as gRPC's, and a message). A unary
     call's closure now gets `(response, error, closure_data)`, exactly one of
     the first two non-NULL.
+  * Streams are declared in the new header `protobuf-c/protobuf-c-streams.h`,
+    which generated headers include if they have streaming methods.
   * `ProtobufCPushStream` joins a writer and a reader of a sequence of
     messages. It is allocated with `protobuf_c_push_stream_alloc()`; the writer
     calls `protobuf_c_push_stream_message()` any number of times, then
