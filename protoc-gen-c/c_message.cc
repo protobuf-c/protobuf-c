@@ -313,16 +313,6 @@ GenerateHelperFunctionDeclarations(google::protobuf::io::Printer* printer,
   std::map<std::string, std::string> vars;
   vars["classname"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
-  // A typed view of a ProtobufCInputStream that accepts this message type.
-  // It is only a cast of the stream: see protobuf_c_input_stream_send().
-  // A NULL message ends (and releases) the stream.
-  printer->Print(vars,
-		 "typedef struct {\n"
-		 "  ProtobufCInputStream base;\n"
-		 "} $classname$__InputStream;\n"
-		 "protobuf_c_boolean $lcclassname$__input_stream__send\n"
-		 "                     ($classname$__InputStream *stream,\n"
-		 "                      const $classname$ *message);\n");
   if (gen_init) {
     printer->Print(vars,
 		 "/* $classname$ methods */\n"
@@ -374,8 +364,9 @@ void MessageGenerator::GenerateClosureTypedef(google::protobuf::io::Printer* pri
   vars["name"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   printer->Print(vars,
                  "typedef void (*$name$_Closure)\n"
-		 "                 (const $name$ *message,\n"
-		 "                  void *closure_data);\n");
+                 "                 (const $name$ *message,\n"
+                 "                  const ProtobufCError *error,\n"
+                 "                  void *closure_data);\n");
 }
 
 static int
@@ -415,15 +406,6 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
   vars["base"] = opt.base_field_name();
-  printer->Print(vars,
-		 "protobuf_c_boolean $lcclassname$__input_stream__send\n"
-		 "                     ($classname$__InputStream *stream,\n"
-		 "                      const $classname$ *message)\n"
-		 "{\n"
-		 "  assert(stream->base.input_descriptor == &$lcclassname$__descriptor);\n"
-		 "  return stream->base.send(&stream->base,\n"
-		 "                           (const ProtobufCMessage *) message);\n"
-		 "}\n");
   if (gen_init) {
     printer->Print(vars,
 		 "void   $lcclassname$__init\n"
