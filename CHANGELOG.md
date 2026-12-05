@@ -35,6 +35,9 @@
     partial sequence is never mistaken for a whole one. Finishing frees the
     stream. A writer may set `pause()` and `cancel()`, through which the reader
     can reach it.
+  * `ProtobufCPullStream` is its counterpart, where the reader asks for each
+    message: for sources such as file readers. Generated services do not use
+    it.
   * Streaming methods are given their streams: requests, then responses.
     A method fills in the reader's part of the requests before returning.
   * `ProtobufCService::invoke` takes a `ProtobufCInvokeData` struct.

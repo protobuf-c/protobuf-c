@@ -373,6 +373,7 @@ typedef struct ProtobufCMessage ProtobufCMessage;
 typedef struct ProtobufCMessageDescriptor ProtobufCMessageDescriptor;
 typedef struct ProtobufCMessageUnknownField ProtobufCMessageUnknownField;
 typedef struct ProtobufCMethodDescriptor ProtobufCMethodDescriptor;
+typedef struct ProtobufCPullStream ProtobufCPullStream;
 typedef struct ProtobufCService ProtobufCService;
 typedef struct ProtobufCServiceDescriptor ProtobufCServiceDescriptor;
 typedef struct ProtobufCPushStream ProtobufCPushStream;
@@ -793,6 +794,10 @@ struct ProtobufCMethodDescriptor {
  * returned.
  *
  * Streams are for one thread, unless whoever provides one says otherwise.
+ *
+ * (Nothing to do with HTTP/2's "server push": the name says that the writer
+ * hands each message to the reader. In a ProtobufCPullStream, the reader asks
+ * for it.)
  */
 struct ProtobufCPushStream {
 	/* set by protobuf_c_push_stream_alloc() */
@@ -847,6 +852,82 @@ struct ProtobufCPushStream {
 	void *writer_data;
 	/** Called once, after `reader_destroy`; may be NULL. */
 	void (*writer_destroy)(ProtobufCPushStream *stream);
+};
+
+/** What ProtobufCPullStream::get_message() found. */
+typedef enum {
+	/** A message. */
+	PROTOBUF_C_PULL_MESSAGE,
+	/** Nothing yet: wait for ready(). */
+	PROTOBUF_C_PULL_BLOCKED,
+	/** Everything has been delivered. */
+	PROTOBUF_C_PULL_END,
+	/** It failed: what has been delivered may be only a part. */
+	PROTOBUF_C_PULL_ERROR
+} ProtobufCPullResult;
+
+/**
+ * A sequence of messages which a reader asks a writer for, one at a time. Get
+ * one from protobuf_c_pull_stream_alloc(); either side, or a third party, may
+ * do that. Then the writer fills in its part and the reader its own, before the
+ * first protobuf_c_pull_stream_get_message().
+ *
+ * The *reader* finishes the stream, with protobuf_c_pull_stream_close(), which
+ * calls `reader_destroy`, then `writer_destroy`, and frees the stream. Closing
+ * it before PROTOBUF_C_PULL_END or PROTOBUF_C_PULL_ERROR is how a reader
+ * cancels: the writer learns of it from `writer_destroy`, after which it must
+ * not use the stream.
+ *
+ * There is no flow control: a writer that finds messages piling up, because the
+ * reader is not asking for them, has to slow its own source.
+ *
+ * Generated services use ProtobufCPushStream, not this. Streams are for one
+ * thread, unless whoever provides one says otherwise.
+ */
+struct ProtobufCPullStream {
+	/* set by protobuf_c_pull_stream_alloc() */
+
+	/** The type of the messages. */
+	const ProtobufCMessageDescriptor *descriptor;
+	/** What the stream was allocated with, and is freed with. */
+	ProtobufCAllocator *allocator;
+
+	/* The writer's part: the two methods are required. */
+
+	/**
+	 * Take the next message. For PROTOBUF_C_PULL_MESSAGE, set
+	 * `*message_out`, which stays valid until given to free_message(). For
+	 * PROTOBUF_C_PULL_ERROR, set `*error_out`, whose text stays valid until
+	 * the stream is closed. Not to be called again after END or ERROR.
+	 */
+	ProtobufCPullResult (*get_message)(ProtobufCPullStream *stream,
+					   ProtobufCMessage **message_out,
+					   ProtobufCError *error_out);
+	/**
+	 * Release a message from get_message(). A reader may hold several, in
+	 * any order, but must release them all before closing the stream.
+	 */
+	void (*free_message)(ProtobufCPullStream *stream,
+			     ProtobufCMessage *message);
+	/** The writer's, for its methods. */
+	void *writer_data;
+	/** Called once, from protobuf_c_pull_stream_close(); may be NULL. */
+	void (*writer_destroy)(ProtobufCPullStream *stream);
+
+	/* The reader's part. */
+
+	/**
+	 * Called once after get_message() has returned BLOCKED, when it has
+	 * something else to say; never from inside get_message(). The reader
+	 * may get messages, or close the stream, from inside it, so the writer
+	 * must not use the stream afterwards without knowing that it is still
+	 * there. May be NULL only if the writer is known never to block.
+	 */
+	void (*ready)(ProtobufCPullStream *stream);
+	/** The reader's, for its methods. */
+	void *reader_data;
+	/** Called once, from protobuf_c_pull_stream_close(); may be NULL. */
+	void (*reader_destroy)(ProtobufCPullStream *stream);
 };
 
 /**
@@ -1301,6 +1382,47 @@ protobuf_c_push_stream_pause(ProtobufCPushStream *stream,
 PROTOBUF_C__API
 void
 protobuf_c_push_stream_cancel(ProtobufCPushStream *stream);
+
+/** Like protobuf_c_push_stream_alloc(). */
+PROTOBUF_C__API
+ProtobufCPullStream *
+protobuf_c_pull_stream_alloc(const ProtobufCMessageDescriptor *descriptor,
+			     ProtobufCAllocator *allocator);
+
+/**
+ * Free a stream's memory, calling nothing: only for one that never came to be
+ * used. Otherwise, close it.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_pull_stream_free(ProtobufCPullStream *stream);
+
+/**
+ * Call the stream's get_message(). `*message_out` is NULL unless the result is
+ * PROTOBUF_C_PULL_MESSAGE, and `*error_out` is cleared unless it is
+ * PROTOBUF_C_PULL_ERROR.
+ */
+PROTOBUF_C__API
+ProtobufCPullResult
+protobuf_c_pull_stream_get_message(ProtobufCPullStream *stream,
+				   ProtobufCMessage **message_out,
+				   ProtobufCError *error_out);
+
+/** Release a message got from the stream. */
+PROTOBUF_C__API
+void
+protobuf_c_pull_stream_free_message(ProtobufCPullStream *stream,
+				    ProtobufCMessage *message);
+
+/** For the writer: call the stream's ready(), if it has one. */
+PROTOBUF_C__API
+void
+protobuf_c_pull_stream_ready(ProtobufCPullStream *stream);
+
+/** For the reader: finish with the stream, which is freed. */
+PROTOBUF_C__API
+void
+protobuf_c_pull_stream_close(ProtobufCPullStream *stream);
 
 PROTOBUF_C__API
 void
