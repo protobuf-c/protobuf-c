@@ -1,0 +1,15 @@
+// proto3 "optional": explicit presence.
+syntax = "proto3";
+package optional3;
+enum Color { NONE = 0; RED = 1; }
+message Sub { int32 v = 1; }
+message M {
+  optional int32 i = 1;
+  int32 plain = 2;
+  optional string s = 3;
+  optional bytes b = 4;
+  optional Color color = 5;
+  optional Sub sub = 6;
+  oneof choice { int32 x = 7; string y = 8; }
+  optional double d = 9;
+}

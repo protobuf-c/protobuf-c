@@ -152,7 +152,7 @@ GenerateStructDefinition(google::protobuf::io::Printer* printer) {
   }
 
   // Generate the case enums for unions
-  for (int i = 0; i < descriptor_->oneof_decl_count(); i++) {
+  for (int i = 0; i < descriptor_->real_oneof_decl_count(); i++) {
     const google::protobuf::OneofDescriptor* oneof = descriptor_->oneof_decl(i);
     vars["opt_comma"] = ",";
 
@@ -194,7 +194,7 @@ GenerateStructDefinition(google::protobuf::io::Printer* printer) {
   printer->Indent();
   for (int i = 0; i < descriptor_->field_count(); i++) {
     const google::protobuf::FieldDescriptor* field = descriptor_->field(i);
-    if (field->containing_oneof() == NULL) {
+    if (field->real_containing_oneof() == NULL) {
       google::protobuf::SourceLocation fieldSourceLoc;
       field->GetSourceLocation(&fieldSourceLoc);
 
@@ -205,7 +205,7 @@ GenerateStructDefinition(google::protobuf::io::Printer* printer) {
   }
 
   // Generate unions from oneofs.
-  for (int i = 0; i < descriptor_->oneof_decl_count(); i++) {
+  for (int i = 0; i < descriptor_->real_oneof_decl_count(); i++) {
     const google::protobuf::OneofDescriptor* oneof = descriptor_->oneof_decl(i);
     vars["oneofname"] = CamelToLower(oneof->name());
     vars["foneofname"] = FullNameToC(oneof->full_name(), oneof->file());
@@ -255,13 +255,13 @@ GenerateStructDefinition(google::protobuf::io::Printer* printer) {
 
   for (int i = 0; i < descriptor_->field_count(); i++) {
     const google::protobuf::FieldDescriptor* field = descriptor_->field(i);
-    if (field->containing_oneof() == NULL) {
+    if (field->real_containing_oneof() == NULL) {
       printer->Print(", ");
       field_generators_.get(field).GenerateStaticInit(printer);
     }
   }
 
-  for (int i = 0; i < descriptor_->oneof_decl_count(); i++) {
+  for (int i = 0; i < descriptor_->real_oneof_decl_count(); i++) {
     const google::protobuf::OneofDescriptor* oneof = descriptor_->oneof_decl(i);
     vars["foneofname"] = FullNameToUpper(oneof->full_name(), oneof->file());
 
@@ -460,12 +460,14 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 }
 
 void MessageGenerator::
-GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init) {
+GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init,
+                          bool gen_default_instance) {
   std::map<std::string, std::string> vars;
   vars["fullname"] = std::string(descriptor_->full_name());
   vars["classname"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["shortname"] = ToCamel(descriptor_->name());
+  vars["features"] = FeaturesReference(descriptor_);
   vars["n_fields"] = SimpleItoa(descriptor_->field_count());
   vars["packagename"] = std::string(descriptor_->file()->package());
 
@@ -478,9 +480,13 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   if (opt.has_gen_init_helpers()) {
     gen_init = opt.gen_init_helpers();
   }
+  if (opt.has_gen_default_instance()) {
+    gen_default_instance = opt.gen_default_instance();
+  }
 
   for (int i = 0; i < descriptor_->nested_type_count(); i++) {
-    nested_generators_[i]->GenerateMessageDescriptor(printer, gen_init);
+    nested_generators_[i]->GenerateMessageDescriptor(printer, gen_init,
+                                                     gen_default_instance);
   }
 
   for (int i = 0; i < descriptor_->enum_type_count(); i++) {
@@ -533,7 +539,8 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
         GOOGLE_LOG(FATAL) << "Messages can't have default values!";
         break;
       case google::protobuf::FieldDescriptor::CPPTYPE_STRING:
-        if (fd->type() == google::protobuf::FieldDescriptor::TYPE_BYTES || opt.string_as_bytes()) {
+        if (fd->type() == google::protobuf::FieldDescriptor::TYPE_BYTES || opt.string_as_bytes() ||
+            opt.represented_as_binary_data()) {
           vars["field_dv_ctype"] = "ProtobufCBinaryData";
         } else {
           /* STRING type */
@@ -594,6 +601,24 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
         printer->Print(vars, "  $index$,   /* field[$index$] = $name$ */\n");
       }
       printer->Print("};\n");
+
+      // the same, sorted by the JSON name (what a field is called in JSON), which every
+      // field has in the descriptors that are made here
+      std::vector<NameIndex> json_indices;
+      for (unsigned i = 0; i < descriptor_->field_count(); i++) {
+        json_indices.push_back({ i, sorted_fields[i]->json_name() });
+      }
+      qsort(&json_indices[0],
+            json_indices.size(),
+            sizeof(NameIndex),
+            compare_name_indices_by_name);
+      printer->Print(vars, "static const unsigned $lcclassname$__field_indices_by_json_name[] = {\n");
+      for (int i = 0; i < descriptor_->field_count(); i++) {
+        vars["index"] = SimpleItoa(json_indices[i].index);
+        vars["name"] = std::string(json_indices[i].name);
+        printer->Print(vars, "  $index$,   /* field[$index$] = $name$ */\n");
+      }
+      printer->Print("};\n");
     }
 
     // create range initializers
@@ -615,9 +640,26 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
     printer->Print(vars,
       "#define $lcclassname$__field_descriptors NULL\n"
       "#define $lcclassname$__field_indices_by_name NULL\n"
+      "#define $lcclassname$__field_indices_by_json_name NULL\n"
       "#define $lcclassname$__number_ranges NULL\n");
   }
 
+  // The message in its initial state, which protobuf_c_message_init() copies.
+  vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
+  vars["default_instance"] = vars["lcclassname"] + "__default_instance";
+  if (gen_default_instance) {
+    printer->Print(vars,
+      "static const $classname$ $default_instance$ = $ucclassname$__INIT;\n");
+  }
+
+  if (!optimize_code_size) {
+    printer->Print(vars,
+      "static const ProtobufCMessageDescriptorAux $lcclassname$__descriptor_aux =\n"
+      "{\n"
+      "  sizeof(ProtobufCMessageDescriptorAux),\n"
+      "  $lcclassname$__field_indices_by_json_name\n"
+      "};\n");
+  }
   printer->Print(vars,
     "const ProtobufCMessageDescriptor $lcclassname$__descriptor =\n"
     "{\n"
@@ -648,9 +690,19 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   } else {
     printer->Print(vars, "  NULL, /* gen_init_helpers = false */\n");
   }
-  printer->Print(vars,
-    "  NULL,NULL,NULL    /* reserved[123] */\n"
-    "};\n");
+  printer->Print(vars, "  $features$,\n");
+  if (gen_default_instance) {
+    printer->Print(vars, "  &$default_instance$,\n");
+  } else {
+    printer->Print("  NULL, /* gen_default_instance = false */\n");
+  }
+  if (optimize_code_size) {
+    printer->Print("  NULL    /* CODE_SIZE: aux */\n"
+                   "};\n");
+  } else {
+    printer->Print(vars, "  &$lcclassname$__descriptor_aux\n"
+                   "};\n");
+  }
 }
 
 int MessageGenerator::GetOneofUnionOrder(const google::protobuf::FieldDescriptor* fd)

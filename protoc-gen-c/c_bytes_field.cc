@@ -74,8 +74,11 @@ namespace protobuf_c {
 void SetBytesVariables(const google::protobuf::FieldDescriptor* descriptor,
                         std::map<std::string, std::string>* variables) {
   (*variables)["name"] = FieldName(descriptor);
+  // (a message field has no default, and no default_value_string())
   (*variables)["default"] =
-    "\"" + CEscape(descriptor->default_value_string()) + "\"";
+    descriptor->type() == google::protobuf::FieldDescriptor::TYPE_MESSAGE
+      ? std::string("\"\"")
+      : "\"" + CEscape(descriptor->default_value_string()) + "\"";
   (*variables)["deprecated"] = FieldDeprecated(descriptor);
 }
 
@@ -99,7 +102,7 @@ void BytesFieldGenerator::GenerateStructMembers(google::protobuf::io::Printer* p
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;
     case google::protobuf::FieldDescriptor::LABEL_OPTIONAL:
-      if (descriptor_->containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
+      if (descriptor_->real_containing_oneof() == NULL && !FieldHasImplicitPresence(descriptor_))
         printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;
@@ -140,7 +143,7 @@ void BytesFieldGenerator::GenerateStaticInit(google::protobuf::io::Printer* prin
       printer->Print(variables_, "$default_value$");
       break;
     case google::protobuf::FieldDescriptor::LABEL_OPTIONAL:
-      if (FieldSyntax(descriptor_) == 2)
+      if (!FieldHasImplicitPresence(descriptor_))
         printer->Print(variables_, "0, ");
       printer->Print(variables_, "$default_value$");
       break;
@@ -152,7 +155,26 @@ void BytesFieldGenerator::GenerateStaticInit(google::protobuf::io::Printer* prin
 }
 void BytesFieldGenerator::GenerateDescriptorInitializer(google::protobuf::io::Printer* printer) const
 {
-  GenerateDescriptorInitializerGeneric(printer, true, "BYTES", "NULL");
+  // A string or message field kept as binary data says what it really is,
+  // and (in the flags) how it is stored.
+  // (A string_as_bytes field, on the other hand, is a bytes field to everyone.)
+  const bool keep_type =
+    descriptor_->options().GetExtension(pb_c_field).represented_as_binary_data();
+  switch (keep_type ? descriptor_->type() : google::protobuf::FieldDescriptor::TYPE_BYTES) {
+    case google::protobuf::FieldDescriptor::TYPE_STRING:
+      GenerateDescriptorInitializerGeneric(printer, true, "STRING", "NULL");
+      break;
+    case google::protobuf::FieldDescriptor::TYPE_MESSAGE: {
+      std::string addr = "&" + FullNameToLower(descriptor_->message_type()->full_name(),
+                                               descriptor_->message_type()->file())
+                       + "__descriptor";
+      GenerateDescriptorInitializerGeneric(printer, true, "MESSAGE", addr);
+      break;
+    }
+    default:
+      GenerateDescriptorInitializerGeneric(printer, true, "BYTES", "NULL");
+      break;
+  }
 }
 
 }  // namespace protobuf_c

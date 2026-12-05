@@ -62,7 +62,9 @@
 // Modified to implement C code by Dave Benson.
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <sstream>
 #include <set>
 #include <vector>
 
@@ -70,6 +72,8 @@
 #include <stdio.h>		// for snprintf
 
 #include <google/protobuf/descriptor.h>
+#include <google/protobuf/descriptor.pb.h>
+#include <google/protobuf/compiler/code_generator.h>
 #include <google/protobuf/stubs/common.h>
 
 #include "c_helpers.h"
@@ -489,6 +493,178 @@ std::string CEscape(compat::StringView src) {
                                   dest.get(), dest_length, false);
   GOOGLE_DCHECK_GE(len, 0);
   return std::string(dest.get(), len);
+}
+
+#if GOOGLE_PROTOBUF_VERSION >= 5026000
+
+namespace {
+
+using google::protobuf::FeatureSet;
+
+// The resolved features are offered to code generators as a protected static
+// member of CodeGenerator (since protobuf 26): this subclass, which is never
+// instantiated, makes it callable from here.
+class ResolvedFeatures : public google::protobuf::compiler::CodeGenerator {
+ public:
+  template <typename DescriptorT>
+  static const FeatureSet& Get(const DescriptorT& desc) {
+    return GetResolvedSourceFeatures(desc);
+  }
+};
+
+template <typename DescriptorT>
+FeatureValues GetFeatureValues(const DescriptorT* desc) {
+  const FeatureSet& f = ResolvedFeatures::Get(*desc);
+  FeatureValues v;
+  v.field_presence = f.field_presence();
+  v.enum_type = f.enum_type();
+  v.repeated_field_encoding = f.repeated_field_encoding();
+  v.utf8_validation = f.utf8_validation();
+  v.message_encoding = f.message_encoding();
+  v.json_format = f.json_format();
+  return v;
+}
+
+#else  // GOOGLE_PROTOBUF_VERSION < 5026000
+
+namespace {
+
+// What a field says for itself, over what its file's syntax says.
+inline void AdjustFeatures(const google::protobuf::FieldDescriptor* field,
+                           FeatureValues* v) {
+  if (field->label() == google::protobuf::FieldDescriptor::LABEL_REQUIRED)
+    v->field_presence = 3;  // LEGACY_REQUIRED
+  if (field->options().has_packed())
+    v->repeated_field_encoding = field->options().packed() ? 1 : 2;
+}
+inline void AdjustFeatures(const google::protobuf::Descriptor*, FeatureValues*) {}
+inline void AdjustFeatures(const google::protobuf::EnumDescriptor*,
+                           FeatureValues*) {}
+
+// Older protobuf does not resolve features, but it has no editions to offer
+// us either: proto2 and proto3 each stand for a fixed set of values (those of
+// FeatureSet in descriptor.proto).
+template <typename DescriptorT>
+FeatureValues GetFeatureValues(const DescriptorT* desc) {
+  // (copying a whole file to learn its syntax is done once per file)
+  static std::map<const google::protobuf::FileDescriptor*, bool> is_proto3;
+  auto found = is_proto3.find(desc->file());
+  if (found == is_proto3.end()) {
+    google::protobuf::FileDescriptorProto proto;
+    desc->file()->CopyTo(&proto);
+    found = is_proto3.emplace(desc->file(), proto.syntax() == "proto3").first;
+  }
+  const FeatureValues proto2 = {
+    1,  // field_presence: EXPLICIT
+    2,  // enum_type: CLOSED
+    2,  // repeated_field_encoding: EXPANDED
+    3,  // utf8_validation: NONE
+    1,  // message_encoding: LENGTH_PREFIXED
+    2,  // json_format: LEGACY_BEST_EFFORT
+  };
+  const FeatureValues proto3 = {
+    2,  // field_presence: IMPLICIT
+    1,  // enum_type: OPEN
+    1,  // repeated_field_encoding: PACKED
+    2,  // utf8_validation: VERIFY
+    1,  // message_encoding: LENGTH_PREFIXED
+    1,  // json_format: ALLOW
+  };
+  FeatureValues v = found->second ? proto3 : proto2;
+  AdjustFeatures(desc, &v);
+  return v;
+}
+
+#endif
+
+std::string FeaturesName(const google::protobuf::FileDescriptor* file,
+                         const FeatureValues& v) {
+  std::ostringstream s;
+  s << FilenameIdentifier(file->name()) << "__features_"
+    << v.field_presence << '_' << v.enum_type << '_'
+    << v.repeated_field_encoding << '_' << v.utf8_validation << '_'
+    << v.message_encoding << '_' << v.json_format;
+  return s.str();
+}
+
+template <typename DescriptorT>
+std::string FeaturesRef(const DescriptorT* desc) {
+  return "&" + FeaturesName(desc->file(), GetFeatureValues(desc));
+}
+
+typedef std::set<std::string> NameSet;
+
+void CollectEnum(const google::protobuf::EnumDescriptor* e,
+                 std::map<std::string, FeatureValues>* out) {
+  FeatureValues v = GetFeatureValues(e);
+  (*out)[FeaturesName(e->file(), v)] = v;
+}
+
+void CollectField(const google::protobuf::FieldDescriptor* f,
+                  std::map<std::string, FeatureValues>* out) {
+  FeatureValues v = GetFeatureValues(f);
+  (*out)[FeaturesName(f->file(), v)] = v;
+}
+
+void CollectMessage(const google::protobuf::Descriptor* m,
+                    std::map<std::string, FeatureValues>* out) {
+  FeatureValues v = GetFeatureValues(m);
+  (*out)[FeaturesName(m->file(), v)] = v;
+  for (int i = 0; i < m->field_count(); i++)
+    CollectField(m->field(i), out);
+  for (int i = 0; i < m->enum_type_count(); i++)
+    CollectEnum(m->enum_type(i), out);
+  for (int i = 0; i < m->nested_type_count(); i++)
+    CollectMessage(m->nested_type(i), out);
+}
+
+}  // namespace
+
+std::string FeaturesReference(const google::protobuf::Descriptor* desc) {
+  return FeaturesRef(desc);
+}
+std::string FeaturesReference(const google::protobuf::FieldDescriptor* desc) {
+  return FeaturesRef(desc);
+}
+std::string FeaturesReference(const google::protobuf::EnumDescriptor* desc) {
+  return FeaturesRef(desc);
+}
+
+void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
+                              google::protobuf::io::Printer* printer) {
+  std::map<std::string, FeatureValues> all;
+  for (int i = 0; i < file->message_type_count(); i++)
+    CollectMessage(file->message_type(i), &all);
+  for (int i = 0; i < file->enum_type_count(); i++)
+    CollectEnum(file->enum_type(i), &all);
+  // Extensions get no descriptor in the generated code, so their features are
+  // not recorded.
+  if (all.empty())
+    return;
+
+  printer->Print("/* Resolved edition features, shared by the descriptors below. */\n");
+  for (const auto& kv : all) {
+    std::map<std::string, std::string> vars;
+    vars["name"] = kv.first;
+    vars["field_presence"] = SimpleItoa(kv.second.field_presence);
+    vars["enum_type"] = SimpleItoa(kv.second.enum_type);
+    vars["repeated_field_encoding"] = SimpleItoa(kv.second.repeated_field_encoding);
+    vars["utf8_validation"] = SimpleItoa(kv.second.utf8_validation);
+    vars["message_encoding"] = SimpleItoa(kv.second.message_encoding);
+    vars["json_format"] = SimpleItoa(kv.second.json_format);
+    printer->Print(vars,
+      "static const ProtobufCFeatures $name$ =\n"
+      "{\n"
+      "  sizeof(ProtobufCFeatures),\n"
+      "  $field_presence$, /* field_presence */\n"
+      "  $enum_type$, /* enum_type */\n"
+      "  $repeated_field_encoding$, /* repeated_field_encoding */\n"
+      "  $utf8_validation$, /* utf8_validation */\n"
+      "  $message_encoding$, /* message_encoding */\n"
+      "  $json_format$ /* json_format */\n"
+      "};\n");
+  }
+  printer->Print("\n");
 }
 
 }  // namespace protobuf_c
