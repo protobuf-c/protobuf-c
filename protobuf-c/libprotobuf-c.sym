@@ -29,5 +29,12 @@ global:
 
 LIBPROTOBUF_C_2.0.0 {
 global:
-        protobuf_c_input_stream_send;
+        protobuf_c_push_stream_alloc;
+        protobuf_c_push_stream_cancel;
+        protobuf_c_push_stream_discard;
+        protobuf_c_push_stream_end;
+        protobuf_c_push_stream_error;
+        protobuf_c_push_stream_free;
+        protobuf_c_push_stream_message;
+        protobuf_c_push_stream_pause;
 } LIBPROTOBUF_C_1.3.0;

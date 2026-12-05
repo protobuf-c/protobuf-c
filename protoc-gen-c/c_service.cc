@@ -61,6 +61,8 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <string>
+#include <vector>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -69,37 +71,48 @@
 
 namespace protobuf_c {
 
-// Flags expression with the given constant prefix: the descriptor uses
-// PROTOBUF_C_METHOD_*_STREAMING, and invoke() uses PROTOBUF_C_*_STREAMING.
-static std::string MethodFlagsWithPrefix(const google::protobuf::MethodDescriptor* method,
-                                         const char* prefix) {
+// ProtobufCMethodDescriptor::flags for a method.
+static std::string MethodFlags(const google::protobuf::MethodDescriptor* method) {
   std::string flags;
-  if (method->client_streaming()) flags = std::string(prefix) + "INPUT_STREAMING";
+  if (method->client_streaming()) flags = "PROTOBUF_C_METHOD_INPUT_STREAMING";
   if (method->server_streaming()) {
     if (!flags.empty()) flags += " | ";
-    flags += std::string(prefix) + "OUTPUT_STREAMING";
+    flags += "PROTOBUF_C_METHOD_OUTPUT_STREAMING";
   }
   return flags.empty() ? "0" : flags;
 }
-static std::string MethodFlags(const google::protobuf::MethodDescriptor* method) {
-  return MethodFlagsWithPrefix(method, "PROTOBUF_C_METHOD_");
-}
-static std::string InvokeFlags(const google::protobuf::MethodDescriptor* method) {
-  return MethodFlagsWithPrefix(method, "PROTOBUF_C_");
+
+// The parameters after `service`, which depend on the kind of method (see
+// ProtobufCInvokeData). Requests always come before responses.
+static std::vector<std::string> Parameters(const google::protobuf::MethodDescriptor* method) {
+  std::vector<std::string> params;
+  if (method->client_streaming()) {
+    params.push_back("ProtobufCPushStream *requests");
+  } else {
+    params.push_back("const " + FullNameToC(method->input_type()->full_name(),
+                                            method->input_type()->file()) + " *input");
+  }
+  if (method->server_streaming()) {
+    params.push_back("ProtobufCPushStream *responses");
+  } else {
+    params.push_back(FullNameToC(method->output_type()->full_name(),
+                                 method->output_type()->file()) + "_Closure closure");
+    params.push_back("void *closure_data");
+  }
+  return params;
 }
 
-// Return type of handlers and callers: input-streaming methods hand back the
-// stream through which further requests are sent.
-static std::string ReturnType(const google::protobuf::MethodDescriptor* method) {
-  return method->client_streaming() ? "ProtobufCInputStream *" : "void";
-}
-
-// Return type of callers: as above, but the stream is the typed wrapper of the
-// method's input message type (see MessageGenerator).
-static std::string CallerReturnType(const google::protobuf::MethodDescriptor* method) {
-  if (!method->client_streaming()) return "void";
-  return FullNameToC(method->input_type()->full_name(), method->input_type()->file()) +
-         "__InputStream *";
+// `head` is everything up to and including the "(" and the service parameter.
+static void PrintSignature(google::protobuf::io::Printer* printer,
+                           const std::string& head, const std::string& pad,
+                           const google::protobuf::MethodDescriptor* method,
+                           const std::string& tail) {
+  std::string text = head;
+  for (const std::string& param : Parameters(method)) {
+    text += ",\n" + pad + param;
+  }
+  text += tail;
+  printer->PrintRaw(text);
 }
 
 ServiceGenerator::ServiceGenerator(const google::protobuf::ServiceDescriptor* descriptor,
@@ -140,15 +153,12 @@ void ServiceGenerator::GenerateVfuncs(google::protobuf::io::Printer* printer)
     std::string lcname = CamelToLower(method->name());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
-    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
-    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
-    vars_["rettype"] = ReturnType(method);
-    vars_["retpad"] = ConvertToSpaces(ReturnType(method));
-    printer->Print(vars_,
-                   "  $rettype$ (*$method$)($cname$_Service *service,\n"
-                   "         $retpad$ $metpad$  const $input_typename$ *input,\n"
-                   "         $retpad$ $metpad$  $output_typename$_Closure closure,\n"
-                   "         $retpad$ $metpad$  void *closure_data);\n");
+    {
+      std::string head = "  void (*" + lcname + ")(";
+      std::string pad(head.size(), ' ');
+      PrintSignature(printer, head + vars_["cname"] + "_Service *service", pad,
+                     method, ");\n");
+    }
   }
   printer->Print(vars_,
 		 "};\n");
@@ -183,16 +193,12 @@ void ServiceGenerator::GenerateCallersDeclarations(google::protobuf::io::Printer
     std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
-    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
-    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
-    vars_["padddddddddddddddddd"] = ConvertToSpaces(lcfullname + "__" + lcname);
-    vars_["rettype"] = CallerReturnType(method);
-    vars_["retpad"] = ConvertToSpaces(CallerReturnType(method));
-    printer->Print(vars_,
-                   "$rettype$ $lcfullname$__$method$(ProtobufCService *service,\n"
-                   "     $retpad$ $padddddddddddddddddd$ const $input_typename$ *input,\n"
-                   "     $retpad$ $padddddddddddddddddd$ $output_typename$_Closure closure,\n"
-                   "     $retpad$ $padddddddddddddddddd$ void *closure_data);\n");
+    {
+      std::string head = "void " + lcfullname + "__" + lcname + "(";
+      std::string pad(head.size(), ' ');
+      PrintSignature(printer, head + "ProtobufCService *service", pad, method,
+                     ");\n");
+    }
   }
 }
 
@@ -307,39 +313,27 @@ void ServiceGenerator::GenerateCallersImplementations(google::protobuf::io::Prin
     std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
-    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
-    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
-    vars_["padddddddddddddddddd"] = ConvertToSpaces(lcfullname + "__" + lcname);
-    vars_["index"] = SimpleItoa(i);
-    vars_["rettype"] = CallerReturnType(method);
-    vars_["retpad"] = ConvertToSpaces(CallerReturnType(method));
-    vars_["input_descriptor_name"] = FullNameToLower(method->input_type()->full_name(), method->input_type()->file());
-    vars_["flags_or"] = InvokeFlags(method) == "0" ? "" : " | " + InvokeFlags(method);
-
-    if (method->client_streaming()) {
-      printer->Print(vars_,
-                   "$rettype$ $lcfullname$__$method$(ProtobufCService *service,\n"
-                   "     $retpad$ $padddddddddddddddddd$ const $input_typename$ *input,\n"
-                   "     $retpad$ $padddddddddddddddddd$ $output_typename$_Closure closure,\n"
-                   "     $retpad$ $padddddddddddddddddd$ void *closure_data)\n"
-                   "{\n"
-                   "  ProtobufCInputStream *stream;\n"
-                   "  assert(service->descriptor == &$lcfullname$__descriptor);\n"
-                   "  stream = service->invoke(service, $index$$flags_or$, (const ProtobufCMessage *) input, (ProtobufCClosure) closure, closure_data);\n"
-                   "  assert(stream == NULL || stream->input_descriptor == &$input_descriptor_name$__descriptor);\n"
-                   "  return ($rettype$) stream;\n"
-                   "}\n");
-    } else {
-      printer->Print(vars_,
-                   "$rettype$ $lcfullname$__$method$(ProtobufCService *service,\n"
-                   "     $retpad$ $padddddddddddddddddd$ const $input_typename$ *input,\n"
-                   "     $retpad$ $padddddddddddddddddd$ $output_typename$_Closure closure,\n"
-                   "     $retpad$ $padddddddddddddddddd$ void *closure_data)\n"
-                   "{\n"
-                   "  assert(service->descriptor == &$lcfullname$__descriptor);\n"
-                   "  service->invoke(service, $index$$flags_or$, (const ProtobufCMessage *) input, (ProtobufCClosure) closure, closure_data);\n"
-                   "}\n");
+    {
+      std::string head = "void " + lcfullname + "__" + lcname + "(";
+      std::string pad(head.size(), ' ');
+      PrintSignature(printer, head + "ProtobufCService *service", pad, method,
+                     ")\n{\n");
     }
+    std::string body =
+        "  ProtobufCInvokeData data = { sizeof(ProtobufCInvokeData), " +
+        SimpleItoa(i) + ",\n";
+    body += "    ";
+    body += method->client_streaming() ? "NULL, requests"
+                                       : "(const ProtobufCMessage *) input, NULL";
+    body += ", ";
+    body += method->server_streaming() ? "responses" : "NULL";
+    body += ",\n    ";
+    body += method->server_streaming() ? "NULL, NULL"
+                                       : "(ProtobufCClosure) closure, closure_data";
+    body += " };\n";
+    body += "  assert(service->descriptor == &" + lcfullname + "__descriptor);\n";
+    body += "  service->invoke(service, &data);\n}\n";
+    printer->PrintRaw(body);
   }
 }
 

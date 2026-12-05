@@ -375,12 +375,45 @@ typedef struct ProtobufCMessageUnknownField ProtobufCMessageUnknownField;
 typedef struct ProtobufCMethodDescriptor ProtobufCMethodDescriptor;
 typedef struct ProtobufCService ProtobufCService;
 typedef struct ProtobufCServiceDescriptor ProtobufCServiceDescriptor;
-typedef struct ProtobufCInputStream ProtobufCInputStream;
+typedef struct ProtobufCPushStream ProtobufCPushStream;
 
 /** Boolean type. */
 typedef int protobuf_c_boolean;
 
-typedef void (*ProtobufCClosure)(const ProtobufCMessage *, void *closure_data);
+/** Error codes: the same numbers as gRPC's status codes. */
+typedef enum {
+	PROTOBUF_C_ERROR_OK = 0,	/**< never in a ProtobufCError */
+	PROTOBUF_C_ERROR_CANCELLED = 1,
+	PROTOBUF_C_ERROR_UNKNOWN = 2,
+	PROTOBUF_C_ERROR_INVALID_ARGUMENT = 3,
+	PROTOBUF_C_ERROR_DEADLINE_EXCEEDED = 4,
+	PROTOBUF_C_ERROR_NOT_FOUND = 5,
+	PROTOBUF_C_ERROR_ALREADY_EXISTS = 6,
+	PROTOBUF_C_ERROR_PERMISSION_DENIED = 7,
+	PROTOBUF_C_ERROR_RESOURCE_EXHAUSTED = 8,
+	PROTOBUF_C_ERROR_FAILED_PRECONDITION = 9,
+	PROTOBUF_C_ERROR_ABORTED = 10,
+	PROTOBUF_C_ERROR_OUT_OF_RANGE = 11,
+	PROTOBUF_C_ERROR_UNIMPLEMENTED = 12,
+	PROTOBUF_C_ERROR_INTERNAL = 13,
+	PROTOBUF_C_ERROR_UNAVAILABLE = 14,
+	PROTOBUF_C_ERROR_DATA_LOSS = 15,
+	PROTOBUF_C_ERROR_UNAUTHENTICATED = 16
+} ProtobufCErrorCode;
+
+/** Why something failed. Valid only during the call it is passed to. */
+typedef struct {
+	ProtobufCErrorCode code;
+	const char *message;		/**< may be NULL */
+} ProtobufCError;
+
+/**
+ * The outcome of a call with one response: exactly one of `response` and
+ * `error` is non-NULL. Called exactly once.
+ */
+typedef void (*ProtobufCClosure)(const ProtobufCMessage *response,
+				 const ProtobufCError *error,
+				 void *closure_data);
 typedef void (*ProtobufCMessageInit)(ProtobufCMessage *);
 typedef void (*ProtobufCServiceDestroy)(ProtobufCService *);
 
@@ -737,80 +770,129 @@ struct ProtobufCMethodDescriptor {
 	unsigned				flags;
 };
 
-/**
- * Flag for OR-ing into the method index passed to `ProtobufCService::invoke`:
- * the client sends a stream of requests.
- */
-#define PROTOBUF_C_INPUT_STREAMING	(1u << 30)
-/**
- * Flag for OR-ing into the method index passed to `ProtobufCService::invoke`:
- * the server sends a stream of responses. The closure is then invoked once per
- * response, followed by a final invocation with a NULL message to mark the end
- * of the stream.
- */
-#define PROTOBUF_C_OUTPUT_STREAMING	(1u << 31)
-/**
- * Flags for `ProtobufCMethodDescriptor::flags`. These have the same values as
- * the corresponding `invoke` flags above.
- */
-#define PROTOBUF_C_METHOD_INPUT_STREAMING	PROTOBUF_C_INPUT_STREAMING
-#define PROTOBUF_C_METHOD_OUTPUT_STREAMING	PROTOBUF_C_OUTPUT_STREAMING
-/** Mask of all streaming flags. */
-#define PROTOBUF_C_STREAMING_MASK \
-	(PROTOBUF_C_INPUT_STREAMING | PROTOBUF_C_OUTPUT_STREAMING)
+/** Bits of `ProtobufCMethodDescriptor::flags`: the client sends a stream. */
+#define PROTOBUF_C_METHOD_INPUT_STREAMING	(1u << 0)
+/** The server sends a stream. */
+#define PROTOBUF_C_METHOD_OUTPUT_STREAMING	(1u << 1)
 
 /**
- * The request side of a client-streaming call: a sink for request messages.
- * Implementations (such as grpc2) embed this as the first member of a larger
- * structure. Like the closure of an output stream, it has a single entry
- * point: `send` is called once per request, and a final time with a NULL
- * message to say that the stream is done.
+ * A sequence of messages pushed by a writer to a reader: the object that joins
+ * the two. Get one from protobuf_c_push_stream_alloc(); either side, or a third
+ * party, may do that. Then the reader fills in its part and the writer its own.
+ *
+ * The writer passes any number of messages with
+ * protobuf_c_push_stream_message(), then finishes with exactly one of
+ * protobuf_c_push_stream_end() or protobuf_c_push_stream_error(). Only the
+ * writer finishes a stream. Finishing calls the reader's end() or error(), then
+ * `reader_destroy`, then `writer_destroy`, and frees the stream: neither side
+ * may use it afterwards.
+ *
+ * For a stream passed to a service method, each side must fill in its part
+ * before handing over: the caller before the call, the method before it
+ * returns. Nothing is written to a stream of requests until the method has
+ * returned.
+ *
+ * Streams are for one thread, unless whoever provides one says otherwise.
  */
-struct ProtobufCInputStream {
-	/**
-	 * Send the next request. The message is serialized (or copied) before
-	 * this returns. Returns false on failure.
-	 *
-	 * A NULL message ends the stream: no more requests will be sent, and
-	 * the stream object is released, so it must not be used afterwards.
-	 * Every stream must therefore be ended exactly once. (A stream that
-	 * is ended while its call is still running half-closes the call; one
-	 * whose connection has gone away just frees itself.)
+struct ProtobufCPushStream {
+	/* set by protobuf_c_push_stream_alloc() */
+
+	/** What message() takes. */
+	const ProtobufCMessageDescriptor *descriptor;
+	/** What the stream was allocated with, and is freed with. */
+	ProtobufCAllocator *allocator;
+
+	/*
+	 * The reader's part. message(), end() and error() are required (see
+	 * protobuf_c_push_stream_discard()).
 	 */
-	protobuf_c_boolean (*send)(ProtobufCInputStream *stream,
-				   const ProtobufCMessage *message);
+
+	/** `message` is of type `descriptor`, and valid only during the call. */
+	void (*message)(ProtobufCPushStream *stream,
+			const ProtobufCMessage *message);
+	/** Everything has been written. */
+	void (*end)(ProtobufCPushStream *stream);
+	/**
+	 * The writing failed or was cancelled: what has arrived may be only a
+	 * part.
+	 */
+	void (*error)(ProtobufCPushStream *stream, const ProtobufCError *error);
+	/** The reader's, for its methods. */
+	void *reader_data;
+	/** Called once, after end() or error(); may be NULL. */
+	void (*reader_destroy)(ProtobufCPushStream *stream);
+
+	/*
+	 * The writer's part: all optional. It is how the reader reaches the
+	 * writer.
+	 */
 
 	/**
-	 * Descriptor of the request message type this stream accepts. Set by
-	 * the implementation; used to check messages passed to
-	 * protobuf_c_input_stream_send().
+	 * Advice to stop (or resume) writing. Messages may still arrive after a
+	 * pause. A stream starts unpaused; saying the same again does nothing.
+	 * May be called from inside message(). Resuming must not lead to
+	 * message() before pause() returns, and pause() must not finish the
+	 * stream.
 	 */
-	const ProtobufCMessageDescriptor *input_descriptor;
+	void (*pause)(ProtobufCPushStream *stream, protobuf_c_boolean is_paused);
+	/**
+	 * The reader wants no more. The writer is to finish the stream with
+	 * PROTOBUF_C_ERROR_CANCELLED, but not from inside this call, nor while a
+	 * message() is in progress; until then the stream stays valid, and the
+	 * reader ignores what arrives. A writer without this method carries on
+	 * to its own end.
+	 */
+	void (*cancel)(ProtobufCPushStream *stream);
+	/** The writer's, for its methods. */
+	void *writer_data;
+	/** Called once, after `reader_destroy`; may be NULL. */
+	void (*writer_destroy)(ProtobufCPushStream *stream);
 };
 
 /**
- * Service.
+ * The arguments of ProtobufCService::invoke(). Which are used depends on the
+ * kind of method, as its descriptor says; the others are NULL:
+ *
+ *     kind              input  requests  responses  closure
+ *     unary             yes    -         -          yes
+ *     server streaming  yes    -         yes        -
+ *     client streaming  -      yes       -          yes
+ *     bidirectional     -      yes       yes        -
+ *
+ * The caller allocates the streams, and fills in the writer's part of
+ * `requests` and the reader's part of `responses`.
+ *
+ * The struct is the caller's, valid only during invoke(). Members may be added
+ * at the end: read one only if `struct_size` covers it.
+ */
+typedef struct {
+	size_t struct_size;		/**< sizeof(ProtobufCInvokeData) */
+	unsigned method_index;
+	const ProtobufCMessage *input;
+	ProtobufCPushStream *requests;
+	ProtobufCPushStream *responses;
+	ProtobufCClosure closure;
+	void *closure_data;
+} ProtobufCInvokeData;
+
+/**
+ * An instance of a service.
  */
 struct ProtobufCService {
 	/** Service descriptor. */
 	const ProtobufCServiceDescriptor *descriptor;
 	/**
-	 * Function to invoke the service. `method_index` may be OR'd with
-	 * `PROTOBUF_C_INPUT_STREAMING` and/or `PROTOBUF_C_OUTPUT_STREAMING`
-	 * (which must match the method's descriptor flags).
+	 * Call a method; see ProtobufCInvokeData for what is passed.
 	 *
-	 * If INPUT_STREAMING is given, returns the stream on which further
-	 * requests are sent; `input` may be NULL, otherwise it is the first
-	 * message of the stream. Otherwise returns NULL.
+	 * The outcome always arrives exactly once: through `closure`, or by the
+	 * end() or error() of `responses`, possibly before invoke() returns.
 	 *
-	 * If OUTPUT_STREAMING is given, the closure may be invoked many times
-	 * and is invoked with a NULL message at the end of the stream.
+	 * When invoke() returns, the reader's part of `requests` is filled in.
+	 * The caller must then finish that stream, even if the outcome has
+	 * already arrived; an error on it cancels the call.
 	 */
-	ProtobufCInputStream *(*invoke)(ProtobufCService *service,
-					unsigned method_index,
-					const ProtobufCMessage *input,
-					ProtobufCClosure closure,
-					void *closure_data);
+	void (*invoke)(ProtobufCService *service,
+		       const ProtobufCInvokeData *data);
 	/** Function to destroy the service. */
 	void (*destroy)(ProtobufCService *service);
 };
@@ -1164,25 +1246,66 @@ protobuf_c_service_generated_init(
 	ProtobufCServiceDestroy destroy);
 
 /**
- * Send the next request on an input stream. Returns false on failure,
- * including when `message` is not of the stream's `input_descriptor` type.
- * Passing NULL ends the stream and releases it (see ProtobufCInputStream).
- *
- * The generated `<message>__input_stream__send()` functions are typed wrappers.
+ * A new stream of `descriptor`'s messages, with every other member NULL.
+ * `allocator` may be NULL for malloc() and free(); otherwise it must outlive the
+ * stream. Returns NULL if there is no memory.
+ */
+PROTOBUF_C__API
+ProtobufCPushStream *
+protobuf_c_push_stream_alloc(const ProtobufCMessageDescriptor *descriptor,
+			     ProtobufCAllocator *allocator);
+
+/**
+ * Free a stream's memory, calling nothing. Finishing a stream does this, so
+ * this is only for one that never came to be used.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_free(ProtobufCPushStream *stream);
+
+/**
+ * Fill in the reader's methods with ones that ignore everything: for a method
+ * that has failed and wants none of its requests.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_discard(ProtobufCPushStream *stream);
+
+/**
+ * Give a stream its next message. Returns false, delivering nothing, if
+ * `message` is not of the stream's type.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_input_stream_send(ProtobufCInputStream *stream,
-			     const ProtobufCMessage *message);
+protobuf_c_push_stream_message(ProtobufCPushStream *stream,
+			       const ProtobufCMessage *message);
+
+/** Finish a stream: all has been written. The stream is freed. */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_end(ProtobufCPushStream *stream);
+
+/** Finish a stream that failed, or is cancelled by its writer. */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_error(ProtobufCPushStream *stream,
+			     const ProtobufCError *error);
+
+/** Call the stream's pause(), if it has one. */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_pause(ProtobufCPushStream *stream,
+			     protobuf_c_boolean is_paused);
+
+/** Call the stream's cancel(), if it has one. */
+PROTOBUF_C__API
+void
+protobuf_c_push_stream_cancel(ProtobufCPushStream *stream);
 
 PROTOBUF_C__API
-ProtobufCInputStream *
-protobuf_c_service_invoke_internal(
-	ProtobufCService *service,
-	unsigned method_index,
-	const ProtobufCMessage *input,
-	ProtobufCClosure closure,
-	void *closure_data);
+void
+protobuf_c_service_invoke_internal(ProtobufCService *service,
+				   const ProtobufCInvokeData *data);
 
 /**@}*/
 
