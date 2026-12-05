@@ -3607,6 +3607,70 @@ protobuf_c_push_stream_cancel(ProtobufCPushStream *stream)
 		stream->cancel(stream);
 }
 
+ProtobufCPullStream *
+protobuf_c_pull_stream_alloc(const ProtobufCMessageDescriptor *descriptor,
+			     ProtobufCAllocator *allocator)
+{
+	ProtobufCPullStream *stream;
+
+	if (allocator == NULL)
+		allocator = &protobuf_c__allocator;
+	stream = do_alloc(allocator, sizeof(*stream));
+	if (stream == NULL)
+		return NULL;
+	memset(stream, 0, sizeof(*stream));
+	stream->descriptor = descriptor;
+	stream->allocator = allocator;
+	return stream;
+}
+
+void
+protobuf_c_pull_stream_free(ProtobufCPullStream *stream)
+{
+	do_free(stream->allocator, stream);
+}
+
+ProtobufCPullResult
+protobuf_c_pull_stream_get_message(ProtobufCPullStream *stream,
+				   ProtobufCMessage **message_out,
+				   ProtobufCError *error_out)
+{
+	ProtobufCPullResult result;
+
+	*message_out = NULL;
+	error_out->code = PROTOBUF_C_ERROR_OK;
+	error_out->message = NULL;
+	result = stream->get_message(stream, message_out, error_out);
+	assert(result != PROTOBUF_C_PULL_MESSAGE ||
+	       (*message_out != NULL &&
+		(*message_out)->descriptor == stream->descriptor));
+	return result;
+}
+
+void
+protobuf_c_pull_stream_free_message(ProtobufCPullStream *stream,
+				    ProtobufCMessage *message)
+{
+	stream->free_message(stream, message);
+}
+
+void
+protobuf_c_pull_stream_ready(ProtobufCPullStream *stream)
+{
+	if (stream->ready != NULL)
+		stream->ready(stream);
+}
+
+void
+protobuf_c_pull_stream_close(ProtobufCPullStream *stream)
+{
+	if (stream->reader_destroy != NULL)
+		stream->reader_destroy(stream);
+	if (stream->writer_destroy != NULL)
+		stream->writer_destroy(stream);
+	protobuf_c_pull_stream_free(stream);
+}
+
 /* A generated service's virtual methods, as stored; and their real shapes. */
 typedef void (*GenericHandler)(void);
 typedef void (*UnaryHandler)(void *service, const ProtobufCMessage *input,

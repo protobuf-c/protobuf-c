@@ -1,6 +1,6 @@
 /*
  * Services with streams, called directly (no transport): the four kinds of
- * method, errors, wrong message types, pause and cancel.
+ * method, errors, wrong message types, pause and cancel; and pull streams.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -479,6 +479,158 @@ test_bidi(ProtobufCService *s)
 	assert(streams_live == 0);
 }
 
+/* ---- pull streams ---- */
+
+/* a writer of the numbers n..1, perhaps blocking before each */
+typedef struct {
+	int next, blocks, blocked, fail_at_end;
+	int live, destroyed;
+} Source;
+
+static ProtobufCPullResult
+source_get(ProtobufCPullStream *s, ProtobufCMessage **m, ProtobufCError *e)
+{
+	Source *src = s->writer_data;
+	Streaming__Rsp *rsp;
+
+	if (src->blocks && !src->blocked) {
+		src->blocked = 1;
+		return PROTOBUF_C_PULL_BLOCKED;
+	}
+	src->blocked = 0;
+	if (src->next == 0) {
+		if (!src->fail_at_end)
+			return PROTOBUF_C_PULL_END;
+		e->code = PROTOBUF_C_ERROR_DATA_LOSS;
+		e->message = "truncated";
+		return PROTOBUF_C_PULL_ERROR;
+	}
+	rsp = malloc(sizeof(*rsp));
+	assert(rsp != NULL);
+	streaming__rsp__init(rsp);
+	rsp->n = src->next--;
+	src->live++;
+	*m = &rsp->base;
+	return PROTOBUF_C_PULL_MESSAGE;
+}
+
+static void
+source_free_message(ProtobufCPullStream *s, ProtobufCMessage *m)
+{
+	((Source *) s->writer_data)->live--;
+	free(m);
+}
+
+static void
+source_destroy(ProtobufCPullStream *s)
+{
+	((Source *) s->writer_data)->destroyed++;
+}
+
+static ProtobufCPullStream *
+source_stream(Source *src)
+{
+	ProtobufCPullStream *s;
+
+	s = protobuf_c_pull_stream_alloc(&streaming__rsp__descriptor,
+					 &counting);
+	assert(s != NULL);
+	s->get_message = source_get;
+	s->free_message = source_free_message;
+	s->writer_data = src;
+	s->writer_destroy = source_destroy;
+	return s;
+}
+
+static int times_ready;
+
+static void
+note_ready(ProtobufCPullStream *s)
+{
+	(void) s;
+	times_ready++;
+}
+
+static void
+close_when_ready(ProtobufCPullStream *s)
+{
+	protobuf_c_pull_stream_close(s);
+}
+
+/* take what there is, adding it up; returns why it stopped */
+static ProtobufCPullResult
+drain(ProtobufCPullStream *s, int *sum, ProtobufCError *e)
+{
+	ProtobufCPullResult r;
+	ProtobufCMessage *m;
+
+	while ((r = protobuf_c_pull_stream_get_message(s, &m, e)) ==
+	       PROTOBUF_C_PULL_MESSAGE) {
+		*sum += ((Streaming__Rsp *) m)->n;
+		protobuf_c_pull_stream_free_message(s, m);
+	}
+	assert(m == NULL);
+	return r;
+}
+
+static void
+test_pull(void)
+{
+	ProtobufCError e;
+	ProtobufCPullStream *s;
+	ProtobufCPullResult r;
+	int sum;
+
+	{	/* like a file: never blocks */
+		Source src = { 4, 0, 0, 0, 0, 0 };
+
+		sum = 0;
+		s = source_stream(&src);
+		assert(drain(s, &sum, &e) == PROTOBUF_C_PULL_END);
+		assert(sum == 10 && e.code == PROTOBUF_C_ERROR_OK);
+		protobuf_c_pull_stream_close(s);
+		assert(src.destroyed == 1 && src.live == 0);
+	}
+	{	/* a failure is not an end */
+		Source src = { 2, 0, 0, 1, 0, 0 };
+
+		sum = 0;
+		s = source_stream(&src);
+		assert(drain(s, &sum, &e) == PROTOBUF_C_PULL_ERROR);
+		assert(sum == 3 && e.code == PROTOBUF_C_ERROR_DATA_LOSS);
+		assert(strcmp(e.message, "truncated") == 0);
+		protobuf_c_pull_stream_close(s);
+	}
+	{	/* blocking, with the test standing in for the event */
+		Source src = { 3, 1, 0, 0, 0, 0 };
+
+		sum = 0;
+		times_ready = 0;
+		s = source_stream(&src);
+		s->ready = note_ready;
+		while ((r = drain(s, &sum, &e)) == PROTOBUF_C_PULL_BLOCKED)
+			protobuf_c_pull_stream_ready(s);
+		assert(r == PROTOBUF_C_PULL_END && sum == 6);
+		assert(times_ready == 4);
+		protobuf_c_pull_stream_close(s);
+	}
+	{	/* the reader gives up from inside ready() */
+		Source src = { 3, 1, 0, 0, 0, 0 };
+
+		sum = 0;
+		s = source_stream(&src);
+		s->ready = close_when_ready;
+		assert(drain(s, &sum, &e) == PROTOBUF_C_PULL_BLOCKED);
+		protobuf_c_pull_stream_ready(s);
+		assert(src.destroyed == 1);
+	}
+
+	/* a stream never used */
+	protobuf_c_pull_stream_free(protobuf_c_pull_stream_alloc(
+		&streaming__rsp__descriptor, &counting));
+	assert(streams_live == 0);
+}
+
 int
 main(void)
 {
@@ -490,6 +642,7 @@ main(void)
 	test_server_streaming(s);
 	test_client_streaming(s);
 	test_bidi(s);
+	test_pull();
 	puts("streaming: ok");
 	return 0;
 }
