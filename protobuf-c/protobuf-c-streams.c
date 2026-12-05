@@ -123,10 +123,10 @@ protobuf_c_push_stream_message(ProtobufCPushStream *stream,
 static void
 finish_push_stream(ProtobufCPushStream *stream)
 {
-	if (stream->reader_destroy != NULL)
-		stream->reader_destroy(stream);
-	if (stream->writer_destroy != NULL)
-		stream->writer_destroy(stream);
+	if (stream->consumer_destroy != NULL)
+		stream->consumer_destroy(stream);
+	if (stream->producer_destroy != NULL)
+		stream->producer_destroy(stream);
 	protobuf_c_push_stream_free(stream);
 }
 
@@ -219,9 +219,9 @@ protobuf_c_pull_stream_ready(ProtobufCPullStream *stream)
 void
 protobuf_c_pull_stream_close(ProtobufCPullStream *stream)
 {
-	if (stream->reader_destroy != NULL)
-		stream->reader_destroy(stream);
-	if (stream->writer_destroy != NULL)
-		stream->writer_destroy(stream);
+	if (stream->consumer_destroy != NULL)
+		stream->consumer_destroy(stream);
+	if (stream->producer_destroy != NULL)
+		stream->producer_destroy(stream);
 	protobuf_c_pull_stream_free(stream);
 }

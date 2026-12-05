@@ -786,8 +786,8 @@ struct ProtobufCMethodDescriptor {
  *     client streaming  -      yes       -          yes
  *     bidirectional     -      yes       yes        -
  *
- * The caller allocates the streams, and fills in the writer's part of
- * `requests` and the reader's part of `responses`.
+ * The caller allocates the streams, and fills in the producer's part of
+ * `requests` and the consumer's part of `responses`.
  *
  * The struct is the caller's, valid only during invoke(). Members may be added
  * at the end: read one only if `struct_size` covers it.
@@ -814,7 +814,7 @@ struct ProtobufCService {
 	 * The outcome always arrives exactly once: through `closure`, or by the
 	 * end() or error() of `responses`, possibly before invoke() returns.
 	 *
-	 * When invoke() returns, the reader's part of `requests` is filled in.
+	 * When invoke() returns, the consumer's part of `requests` is filled in.
 	 * The caller must then finish that stream, even if the outcome has
 	 * already arrived; an error on it cancels the call.
 	 */

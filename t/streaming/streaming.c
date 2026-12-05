@@ -34,7 +34,7 @@ count_free(void *data, void *p)
 
 static ProtobufCAllocator counting = { count_alloc, count_free, NULL };
 
-/* ---- a reader of responses that notes what it gets ---- */
+/* ---- a consumer of responses that notes what it gets ---- */
 
 typedef struct {
 	int n, sum, ended, errors, destroyed;
@@ -46,7 +46,7 @@ typedef struct {
 static void
 sink_message(ProtobufCPushStream *s, const ProtobufCMessage *m)
 {
-	Sink *k = s->reader_data;
+	Sink *k = s->consumer_data;
 
 	assert(!k->ended && !k->errors);
 	k->n++;
@@ -60,13 +60,13 @@ sink_message(ProtobufCPushStream *s, const ProtobufCMessage *m)
 static void
 sink_end(ProtobufCPushStream *s)
 {
-	((Sink *) s->reader_data)->ended++;
+	((Sink *) s->consumer_data)->ended++;
 }
 
 static void
 sink_error(ProtobufCPushStream *s, const ProtobufCError *e)
 {
-	Sink *k = s->reader_data;
+	Sink *k = s->consumer_data;
 
 	k->errors++;
 	k->code = e->code;
@@ -75,7 +75,7 @@ sink_error(ProtobufCPushStream *s, const ProtobufCError *e)
 static void
 sink_destroy(ProtobufCPushStream *s)
 {
-	((Sink *) s->reader_data)->destroyed++;
+	((Sink *) s->consumer_data)->destroyed++;
 }
 
 static ProtobufCPushStream *
@@ -89,8 +89,8 @@ sink_stream(Sink *k)
 	s->message = sink_message;
 	s->end = sink_end;
 	s->error = sink_error;
-	s->reader_data = k;
-	s->reader_destroy = sink_destroy;
+	s->consumer_data = k;
+	s->consumer_destroy = sink_destroy;
 	return s;
 }
 
@@ -147,30 +147,30 @@ my_unary(Streaming__Counter_Service *s, const Streaming__Req *in,
 	cl(&rsp, NULL, d);
 }
 
-/* a server-streaming writer's state, which pause() and cancel() act on */
+/* a server-streaming producer's state, which pause() and cancel() act on */
 typedef struct {
 	int paused, cancel_asked, next;
-} Writer;
+} Producer;
 
-static int writers_freed;
+static int producers_freed;
 
 static void
-writer_pause(ProtobufCPushStream *s, protobuf_c_boolean is_paused)
+producer_pause(ProtobufCPushStream *s, protobuf_c_boolean is_paused)
 {
-	((Writer *) s->writer_data)->paused = is_paused;
+	((Producer *) s->producer_data)->paused = is_paused;
 }
 
 static void
-writer_cancel(ProtobufCPushStream *s)
+producer_cancel(ProtobufCPushStream *s)
 {
-	((Writer *) s->writer_data)->cancel_asked = 1;
+	((Producer *) s->producer_data)->cancel_asked = 1;
 }
 
 static void
-writer_destroy(ProtobufCPushStream *s)
+producer_destroy(ProtobufCPushStream *s)
 {
-	writers_freed++;
-	free(s->writer_data);
+	producers_freed++;
+	free(s->producer_data);
 }
 
 /* the paused stream, for the test to resume */
@@ -179,7 +179,7 @@ static ProtobufCPushStream *held;
 static void
 count_down(ProtobufCPushStream *responses)
 {
-	Writer *w = responses->writer_data;
+	Producer *w = responses->producer_data;
 
 	for (; w->next > 0; w->next--) {
 		Streaming__Rsp rsp = STREAMING__RSP__INIT;
@@ -203,7 +203,7 @@ static void
 my_down(Streaming__Counter_Service *s, const Streaming__Req *in,
 	ProtobufCPushStream *responses)
 {
-	Writer *w;
+	Producer *w;
 	(void) s;
 
 	if (in->n < 0) {
@@ -213,10 +213,10 @@ my_down(Streaming__Counter_Service *s, const Streaming__Req *in,
 	w = calloc(1, sizeof(*w));
 	assert(w != NULL);
 	w->next = in->n;
-	responses->pause = writer_pause;
-	responses->cancel = writer_cancel;
-	responses->writer_data = w;
-	responses->writer_destroy = writer_destroy;
+	responses->pause = producer_pause;
+	responses->cancel = producer_cancel;
+	responses->producer_data = w;
+	responses->producer_destroy = producer_destroy;
 	count_down(responses);
 }
 
@@ -232,13 +232,13 @@ static int uploads_committed, uploads_abandoned, uploads_freed;
 static void
 upload_message(ProtobufCPushStream *s, const ProtobufCMessage *m)
 {
-	((Upload *) s->reader_data)->sum += ((const Streaming__Req *) m)->n;
+	((Upload *) s->consumer_data)->sum += ((const Streaming__Req *) m)->n;
 }
 
 static void
 upload_end(ProtobufCPushStream *s)
 {
-	Upload *u = s->reader_data;
+	Upload *u = s->consumer_data;
 	Streaming__Rsp rsp = STREAMING__RSP__INIT;
 
 	uploads_committed++;
@@ -249,7 +249,7 @@ upload_end(ProtobufCPushStream *s)
 static void
 upload_error(ProtobufCPushStream *s, const ProtobufCError *e)
 {
-	Upload *u = s->reader_data;
+	Upload *u = s->consumer_data;
 
 	uploads_abandoned++;
 	u->cl(NULL, e, u->d);
@@ -259,7 +259,7 @@ static void
 upload_destroy(ProtobufCPushStream *s)
 {
 	uploads_freed++;
-	free(s->reader_data);
+	free(s->consumer_data);
 }
 
 /* a method that rejects its uploads outright */
@@ -284,8 +284,8 @@ my_up(Streaming__Counter_Service *s, ProtobufCPushStream *requests,
 	requests->message = upload_message;
 	requests->end = upload_end;
 	requests->error = upload_error;
-	requests->reader_data = u;
-	requests->reader_destroy = upload_destroy;
+	requests->consumer_data = u;
+	requests->consumer_destroy = upload_destroy;
 }
 
 /* bidirectional: each request is answered with its double */
@@ -295,19 +295,19 @@ echo_message(ProtobufCPushStream *s, const ProtobufCMessage *m)
 	Streaming__Rsp rsp = STREAMING__RSP__INIT;
 
 	rsp.n = 2 * ((const Streaming__Req *) m)->n;
-	protobuf_c_push_stream_message(s->reader_data, &rsp.base);
+	protobuf_c_push_stream_message(s->consumer_data, &rsp.base);
 }
 
 static void
 echo_end(ProtobufCPushStream *s)
 {
-	protobuf_c_push_stream_end(s->reader_data);
+	protobuf_c_push_stream_end(s->consumer_data);
 }
 
 static void
 echo_error(ProtobufCPushStream *s, const ProtobufCError *e)
 {
-	protobuf_c_push_stream_error(s->reader_data, e);
+	protobuf_c_push_stream_error(s->consumer_data, e);
 }
 
 static void
@@ -318,7 +318,7 @@ my_both(Streaming__Counter_Service *s, ProtobufCPushStream *requests,
 	requests->message = echo_message;
 	requests->end = echo_end;
 	requests->error = echo_error;
-	requests->reader_data = responses;
+	requests->consumer_data = responses;
 }
 
 /* ---- the tests ---- */
@@ -364,49 +364,49 @@ test_server_streaming(ProtobufCService *s)
 		Sink k = { 0 };
 
 		req.n = 4;
-		writers_freed = 0;
+		producers_freed = 0;
 		streaming__counter__down(s, &req, sink_stream(&k));
 		assert(k.n == 4 && k.sum == 10 && k.ended == 1 && !k.errors);
-		assert(k.destroyed == 1 && writers_freed == 1);
+		assert(k.destroyed == 1 && producers_freed == 1);
 	}
 	{
 		Sink k = { 0 };
 
 		req.n = -1;
-		writers_freed = 0;
+		producers_freed = 0;
 		streaming__counter__down(s, &req, sink_stream(&k));
 		assert(k.n == 0 && !k.ended && k.errors == 1);
 		assert(k.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 		assert(k.destroyed == 1);
-		assert(writers_freed == 0);	/* there was none */
+		assert(producers_freed == 0);	/* there was none */
 	}
-	{	/* the reader asks to cancel */
+	{	/* the consumer asks to cancel */
 		Sink k = { 0 };
 
 		k.cancel_after = 2;
 		req.n = 100;
-		writers_freed = 0;
+		producers_freed = 0;
 		streaming__counter__down(s, &req, sink_stream(&k));
 		assert(k.n == 2 && !k.ended && k.errors == 1);
 		assert(k.code == PROTOBUF_C_ERROR_CANCELLED);
-		assert(k.destroyed == 1 && writers_freed == 1);
+		assert(k.destroyed == 1 && producers_freed == 1);
 	}
-	{	/* the reader pauses, and later resumes */
+	{	/* the consumer pauses, and later resumes */
 		Sink k = { 0 };
 		ProtobufCPushStream *responses;
 
 		k.pause_after = 3;
 		req.n = 5;
-		writers_freed = 0;
+		producers_freed = 0;
 		responses = sink_stream(&k);
 		streaming__counter__down(s, &req, responses);
 		assert(k.n == 3 && !k.ended && !k.errors);
-		assert(k.destroyed == 0 && writers_freed == 0);
+		assert(k.destroyed == 0 && producers_freed == 0);
 		assert(held == responses);
 		protobuf_c_push_stream_pause(responses, 0);
 		count_down(held);
 		assert(k.n == 5 && k.ended == 1);
-		assert(k.destroyed == 1 && writers_freed == 1);
+		assert(k.destroyed == 1 && producers_freed == 1);
 	}
 	assert(streams_live == 0);
 }
@@ -481,7 +481,7 @@ test_bidi(ProtobufCService *s)
 
 /* ---- pull streams ---- */
 
-/* a writer of the numbers n..1, perhaps blocking before each */
+/* a producer of the numbers n..1, perhaps blocking before each */
 typedef struct {
 	int next, blocks, blocked, fail_at_end;
 	int live, destroyed;
@@ -490,7 +490,7 @@ typedef struct {
 static ProtobufCPullResult
 source_get(ProtobufCPullStream *s, ProtobufCMessage **m, ProtobufCError *e)
 {
-	Source *src = s->writer_data;
+	Source *src = s->producer_data;
 	Streaming__Rsp *rsp;
 
 	if (src->blocks && !src->blocked) {
@@ -517,14 +517,14 @@ source_get(ProtobufCPullStream *s, ProtobufCMessage **m, ProtobufCError *e)
 static void
 source_free_message(ProtobufCPullStream *s, ProtobufCMessage *m)
 {
-	((Source *) s->writer_data)->live--;
+	((Source *) s->producer_data)->live--;
 	free(m);
 }
 
 static void
 source_destroy(ProtobufCPullStream *s)
 {
-	((Source *) s->writer_data)->destroyed++;
+	((Source *) s->producer_data)->destroyed++;
 }
 
 static ProtobufCPullStream *
@@ -537,8 +537,8 @@ source_stream(Source *src)
 	assert(s != NULL);
 	s->get_message = source_get;
 	s->free_message = source_free_message;
-	s->writer_data = src;
-	s->writer_destroy = source_destroy;
+	s->producer_data = src;
+	s->producer_destroy = source_destroy;
 	return s;
 }
 
@@ -614,7 +614,7 @@ test_pull(void)
 		assert(times_ready == 4);
 		protobuf_c_pull_stream_close(s);
 	}
-	{	/* the reader gives up from inside ready() */
+	{	/* the consumer gives up from inside ready() */
 		Source src = { 3, 1, 0, 0, 0, 0 };
 
 		sum = 0;

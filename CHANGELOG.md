@@ -30,18 +30,18 @@
     the first two non-NULL.
   * Streams are declared in the new header `protobuf-c/protobuf-c-streams.h`,
     which generated headers include if they have streaming methods.
-  * `ProtobufCPushStream` joins a writer and a reader of a sequence of
-    messages. It is allocated with `protobuf_c_push_stream_alloc()`; the writer
+  * `ProtobufCPushStream` joins a producer and a consumer of a sequence of
+    messages. It is allocated with `protobuf_c_push_stream_alloc()`; the producer
     calls `protobuf_c_push_stream_message()` any number of times, then
     `protobuf_c_push_stream_end()` or `protobuf_c_push_stream_error()`, so a
     partial sequence is never mistaken for a whole one. Finishing frees the
-    stream. A writer may set `pause()` and `cancel()`, through which the reader
+    stream. A producer may set `pause()` and `cancel()`, through which the consumer
     can reach it.
-  * `ProtobufCPullStream` is its counterpart, where the reader asks for each
+  * `ProtobufCPullStream` is its counterpart, where the consumer asks for each
     message: for sources such as file readers. Generated services do not use
     it.
   * Streaming methods are given their streams: requests, then responses.
-    A method fills in the reader's part of the requests before returning.
+    A method fills in the consumer's part of the requests before returning.
   * `ProtobufCService::invoke` takes a `ProtobufCInvokeData` struct.
   * `ProtobufCMethodDescriptor` grew by one member, `flags`
     (`PROTOBUF_C_METHOD_INPUT_STREAMING`, `..._OUTPUT_STREAMING`).
