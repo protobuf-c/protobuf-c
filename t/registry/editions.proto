@@ -1,0 +1,23 @@
+edition = "2023";
+package ed;
+option features.field_presence = IMPLICIT;
+
+enum Open { O_ZERO = 0; O_ONE = 1; }
+enum Closed {
+  option features.enum_type = CLOSED;
+  C_FIVE = 5;
+  C_SIX = 6;
+}
+message M {
+  int32 implicit = 1;
+  int32 explicit = 2 [features.field_presence = EXPLICIT];
+  int32 required = 3 [features.field_presence = LEGACY_REQUIRED];
+  string checked = 4;
+  string unchecked = 5 [features.utf8_validation = NONE];
+  repeated int32 packed = 6;
+  repeated int32 expanded = 7 [features.repeated_field_encoding = EXPANDED];
+  Closed closed = 8 [features.field_presence = EXPLICIT, default = C_SIX];
+  map<string, string> loose = 9 [features.utf8_validation = NONE];
+  oneof pick { int32 in_oneof = 10; }
+  M sub = 11;
+}

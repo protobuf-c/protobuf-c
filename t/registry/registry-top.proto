@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+package reg;
+
+message Top {
+  int32 n = 1;
+}

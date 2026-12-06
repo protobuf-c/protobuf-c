@@ -1,0 +1,4 @@
+syntax = "proto2";
+package rb;
+import "t/describe/a2.proto";
+message Z { optional ra.W w = 1; }

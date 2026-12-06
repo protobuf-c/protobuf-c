@@ -1,0 +1,21 @@
+syntax = "proto2";
+package rb;
+message Y {
+  enum Color { RED = 1; GREEN = 2; CRIMSON = 1; option allow_alias = true; }
+  message Inner { optional int32 v = 1; }
+  optional Color color = 1 [default = GREEN];
+  optional int32 i = 2 [default = -5];
+  optional uint64 u = 3 [default = 18446744073709551615];
+  optional float f = 4 [default = 1.5];
+  optional double d = 5 [default = -2.5e300];
+  optional bool b = 6 [default = true];
+  optional string s = 7 [default = "a \"q\"\n"];
+  optional bytes y = 8 [default = "\000\001x"];
+  repeated int32 packed = 9 [packed = true];
+  repeated int32 loose = 10;
+  map<string, Inner> by_name = 11;
+  required sint32 req = 12;
+  oneof choice { string name = 13; Inner inner = 14; }
+  oneof other { int32 p = 15; int32 q = 16; }
+  optional string snake_case_name = 17 [json_name = "SNAKE", deprecated = true];
+}

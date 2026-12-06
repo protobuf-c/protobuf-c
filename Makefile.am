@@ -45,14 +45,33 @@ lib_LTLIBRARIES += \
 
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-registry.h \
 	protobuf-c/protobuf-c-streams.h \
 	protobuf-c/protobuf-c.proto
+
+# google/protobuf/descriptor.proto, compiled into the library, so that the
+# files that import it find <google/protobuf/descriptor.pb-c.h>
+googleprotobufdir = $(includedir)/google/protobuf
+googleprotobuf_HEADERS = \
+	protobuf-c/google/protobuf/descriptor.pb-c.h
+EXTRA_DIST += \
+	protobuf-c/google/protobuf/descriptor.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
 	protobuf-c/protobuf-c.h \
 	protobuf-c/protobuf-c-streams.c \
-	protobuf-c/protobuf-c-streams.h
+	protobuf-c/protobuf-c-streams.h \
+	protobuf-c/protobuf-c-registry.c \
+	protobuf-c/protobuf-c-registry.h \
+	protobuf-c/protobuf-c-registry-internal.h \
+	protobuf-c/protobuf-c-registry-parse.c \
+	protobuf-c/protobuf-c-registry-build.c \
+	protobuf-c/protobuf-c-registry-build.h \
+	protobuf-c/protobuf-c-registry-descriptors.c \
+	protobuf-c/protobuf-c-registry-describe.c \
+	protobuf-c/google/protobuf/descriptor.pb-c.c \
+	protobuf-c/google/protobuf/descriptor.pb-c.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
@@ -63,7 +82,7 @@ protobuf_c_libprotobuf_c_la_LDFLAGS += \
     -Wl,--version-script=$(top_srcdir)/protobuf-c/libprotobuf-c.sym
 else
 protobuf_c_libprotobuf_c_la_LDFLAGS += \
-    -export-symbols-regex "^(protobuf_c_[a-z].*)"
+    -export-symbols-regex "^(protobuf_c_[a-z].*|google__protobuf__.*)"
 endif
 EXTRA_DIST += protobuf-c/libprotobuf-c.sym
 
@@ -228,7 +247,8 @@ t_version_version_SOURCES = \
 t_version_version_LDADD = \
 	protobuf-c/libprotobuf-c.la
 
-# Manifests (generator option manifest-tag)
+# Manifests (generator option manifest-tag): three files in one run, which
+# also makes mt-manifests.pb-c.[ch]; the test puts them in a registry
 check_PROGRAMS += \
 	t/manifest/manifest
 TESTS += \
@@ -237,19 +257,139 @@ t_manifest_manifest_SOURCES = \
 	t/manifest/manifest.c \
 	t/manifest/a.pb-c.c \
 	t/manifest/b.pb-c.c \
-	t/manifest/c.pb-c.c \
-	mft-manifests.pb-c.c
+	t/manifest/sub/c.pb-c.c \
+	mt-manifests.pb-c.c
 t_manifest_manifest_LDADD = \
 	protobuf-c/libprotobuf-c.la
-t/manifest/manifest.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto
-	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=manifest-tag=mft:$(top_builddir) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto && touch $@
-t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h mft-manifests.pb-c.c mft-manifests.pb-c.h: t/manifest/manifest.stamp
+# one run makes all of them: a stamp stands for them
+t/manifest/manifest.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/sub/c.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=manifest-tag=mt:$(top_builddir) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/sub/c.proto && touch $@
+t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/sub/c.pb-c.c t/manifest/sub/c.pb-c.h mt-manifests.pb-c.c mt-manifests.pb-c.h: t/manifest/manifest.stamp
 BUILT_SOURCES += \
 	t/manifest/manifest.stamp
 CLEANFILES += \
-	t/manifest/manifest.stamp
+	t/manifest/manifest.stamp \
+	t/manifest/a.pb-c.c t/manifest/a.pb-c.h \
+	t/manifest/b.pb-c.c t/manifest/b.pb-c.h \
+	t/manifest/sub/c.pb-c.c t/manifest/sub/c.pb-c.h \
+	mt-manifests.pb-c.c mt-manifests.pb-c.h
 EXTRA_DIST += \
-	t/manifest/a.proto t/manifest/b.proto t/manifest/c.proto
+	t/manifest/a.proto t/manifest/b.proto t/manifest/sub/c.proto
+
+# The type registry
+check_PROGRAMS += \
+	t/registry/registry
+TESTS += \
+	t/registry/registry
+t_registry_registry_SOURCES = \
+	t/registry/registry.c \
+	t/registry/registry.pb-c.c \
+	t/registry/registry-top.pb-c.c \
+	t/registry/registry-root.pb-c.c
+t_registry_registry_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/registry/registry.pb-c.c t/registry/registry.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/registry.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/registry.proto
+t/registry/registry-top.pb-c.c t/registry/registry-top.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/registry-top.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/registry-top.proto
+t/registry/registry-root.pb-c.c t/registry/registry-root.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/registry-root.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/registry-root.proto
+BUILT_SOURCES += \
+	t/registry/registry.pb-c.c t/registry/registry.pb-c.h \
+	t/registry/registry-top.pb-c.c t/registry/registry-top.pb-c.h \
+	t/registry/registry-root.pb-c.c t/registry/registry-root.pb-c.h
+EXTRA_DIST += \
+	t/registry/registry.proto \
+	t/registry/registry-top.proto \
+	t/registry/registry-root.proto \
+	t/test-assert.h
+
+# Descriptors described by descriptor.proto messages: against what protoc
+# makes of the same files (which it also checks: see the test below)
+check_PROGRAMS += \
+	t/describe/describe
+TESTS += \
+	t/describe/describe
+t_describe_describe_SOURCES = \
+	t/describe/describe.c \
+	t/describe/a1.pb-c.c \
+	t/describe/a2.pb-c.c \
+	t/describe/b1.pb-c.c \
+	t/describe/b2.pb-c.c \
+	t/describe/main.pb-c.c
+t_describe_describe_LDADD = \
+	protobuf-c/libprotobuf-c.la
+# one run makes all of them: a stamp stands for them
+t/describe/describe.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/describe/a1.proto $(top_srcdir)/t/describe/a2.proto $(top_srcdir)/t/describe/b1.proto $(top_srcdir)/t/describe/b2.proto $(top_srcdir)/t/describe/main.proto
+	$(AM_V_GEN)$(MKDIR_P) t/describe && @PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) --include_imports --descriptor_set_out=t/describe/protoc.desc $(top_srcdir)/t/describe/a1.proto $(top_srcdir)/t/describe/a2.proto $(top_srcdir)/t/describe/b1.proto $(top_srcdir)/t/describe/b2.proto $(top_srcdir)/t/describe/main.proto && touch $@
+t/describe/a1.pb-c.c t/describe/a1.pb-c.h t/describe/a2.pb-c.c t/describe/a2.pb-c.h t/describe/b1.pb-c.c t/describe/b1.pb-c.h t/describe/b2.pb-c.c t/describe/b2.pb-c.h t/describe/main.pb-c.c t/describe/main.pb-c.h t/describe/protoc.desc: t/describe/describe.stamp
+BUILT_SOURCES += \
+	t/describe/describe.stamp
+CLEANFILES += \
+	t/describe/describe.stamp t/describe/protoc.desc t/describe/ours.desc \
+	t/describe/a1.pb-c.c t/describe/a1.pb-c.h t/describe/a2.pb-c.c t/describe/a2.pb-c.h \
+	t/describe/b1.pb-c.c t/describe/b1.pb-c.h t/describe/b2.pb-c.c t/describe/b2.pb-c.h \
+	t/describe/main.pb-c.c t/describe/main.pb-c.h
+EXTRA_DIST += \
+	t/describe/a1.proto t/describe/a2.proto t/describe/b1.proto \
+	t/describe/b2.proto t/describe/main.proto
+
+# The .proto parser, against generated code
+check_PROGRAMS += \
+	t/registry/parse
+TESTS += \
+	t/registry/parse
+t_registry_parse_SOURCES = \
+	t/registry/parse.c \
+	t/registry/parse-proto2.pb-c.c \
+	t/registry/all-types.pb-c.c
+t_registry_parse_CPPFLAGS = $(AM_CPPFLAGS) -DSRCDIR=\"$(abs_srcdir)\"
+t_registry_parse_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/registry/parse-proto2.pb-c.c t/registry/parse-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/parse-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/parse-proto2.proto
+t/registry/all-types.pb-c.c t/registry/all-types.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/all-types.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/all-types.proto
+BUILT_SOURCES += \
+	t/registry/parse-proto2.pb-c.c t/registry/parse-proto2.pb-c.h \
+	t/registry/all-types.pb-c.c t/registry/all-types.pb-c.h
+EXTRA_DIST += \
+	t/registry/parse-proto2.proto \
+	t/registry/all-types.proto
+
+# FileDescriptorSets that protoc writes (editions need protoc >= 27)
+if TEST_EDITIONS
+check_PROGRAMS += \
+	t/registry/descriptors
+TESTS += \
+	t/registry/descriptors
+t_registry_descriptors_SOURCES = \
+	t/registry/descriptors.c \
+	t/registry/svc.pb-c.c \
+	t/registry/parse-proto2.pb-c.c \
+	t/registry/all-types.pb-c.c
+t_registry_descriptors_CPPFLAGS = $(AM_CPPFLAGS) -DSRCDIR=\"$(abs_srcdir)\"
+t_registry_descriptors_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/registry/svc.pb-c.c t/registry/svc.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/registry/svc.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/registry/svc.proto
+t/registry/svc.desc: $(top_srcdir)/t/registry/svc.proto $(top_srcdir)/t/registry/parse-proto2.proto $(top_srcdir)/t/registry/all-types.proto
+	$(AM_V_GEN)$(MKDIR_P) t/registry && @PROTOC@ -I$(top_srcdir) --include_imports --descriptor_set_out=$@ $(top_srcdir)/t/registry/svc.proto $(top_srcdir)/t/registry/all-types.proto
+t/registry/editions.desc: $(top_srcdir)/t/registry/editions.proto
+	$(AM_V_GEN)$(MKDIR_P) t/registry && @PROTOC@ -I$(top_srcdir) --include_imports --descriptor_set_out=$@ $(top_srcdir)/t/registry/editions.proto
+t/registry/group.desc: $(top_srcdir)/t/registry/group.proto
+	$(AM_V_GEN)$(MKDIR_P) t/registry && @PROTOC@ -I$(top_srcdir) --include_imports --descriptor_set_out=$@ $(top_srcdir)/t/registry/group.proto
+BUILT_SOURCES += \
+	t/registry/svc.pb-c.c t/registry/svc.pb-c.h \
+	t/registry/svc.desc t/registry/editions.desc t/registry/group.desc
+CLEANFILES += \
+	t/registry/svc.desc t/registry/editions.desc t/registry/group.desc
+endif
+EXTRA_DIST += \
+	t/registry/svc.proto \
+	t/registry/editions.proto \
+	t/registry/group.proto \
+	t/registry/descriptors.c
 
 # Issue #204
 check_PROGRAMS += \
@@ -530,7 +670,7 @@ EXTRA_DIST += \
 CLEANFILES += $(BUILT_SOURCES)
 
 dist-hook:
-	rm -f `find $(distdir) -name '*.pb-c.[ch]' -o -name '*.pb.cc' -o -name '*.pb.h'`
+	rm -f `find $(distdir) \( -name '*.pb-c.[ch]' -o -name '*.pb.cc' -o -name '*.pb.h' \) ! -path '$(distdir)/protobuf-c/google/protobuf/descriptor.pb-c.[ch]'`
 
 install-data-hook:
 	$(MKDIR_P) $(DESTDIR)$(includedir)/google/protobuf-c

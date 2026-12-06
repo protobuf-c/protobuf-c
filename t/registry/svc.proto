@@ -1,0 +1,20 @@
+syntax = "proto3";
+package svc;
+import "t/registry/parse-proto2.proto";
+
+enum Mood { CALM = 0; GLAD = 1; }
+message Req {
+  int32 n = 1;
+  string name = 2;
+  repeated Mood moods = 3;
+  map<string, Req> kids = 4;
+  oneof pick { int32 a = 5; Req sub = 6; }
+  pt2.Defaults defaults = 7;
+}
+message stream { bool b = 1; }
+service Thing {
+  rpc Unary(Req) returns (Req);
+  rpc Down(Req) returns (stream Req) {}
+  rpc Up(stream Req) returns (.svc.Req) { option deprecated = true; };
+  rpc Both(stream stream) returns (stream stream);
+}

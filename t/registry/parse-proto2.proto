@@ -1,0 +1,80 @@
+// A proto2 file with most of what the parser reads: it is compiled by
+// protoc-gen-c, and parsed by the registry, and the descriptors must agree.
+syntax = "proto2";
+
+package pt2;
+
+
+option java_package = "x.y";
+option optimize_for = SPEED;
+
+/* a block comment
+   over lines */
+enum Level {
+  option allow_alias = true;
+  LOW = -1;
+  ZERO = 0;
+  NONE = 0;      // an alias
+  HIGH = 5 [deprecated = true];
+}
+
+message Defaults {
+  optional int32 i32 = 1 [default = -5];
+  optional int64 i64 = 2 [default = 9007199254740993];
+  optional uint32 u32 = 3 [default = 0x10];
+  optional uint64 u64 = 4 [default = 18446744073709551615];
+  optional sint32 s32 = 5 [default = -7];
+  optional sint64 s64 = 6 [default = -9];
+  optional fixed32 f32 = 7 [default = 3];
+  optional fixed64 f64 = 8 [default = 4];
+  optional sfixed32 sf32 = 9 [default = -1];
+  optional sfixed64 sf64 = 10 [default = -2];
+  optional float flt = 11 [default = 1.5];
+  optional double dbl = 12 [default = -2.25e3];
+  optional bool flag = 13 [default = true];
+  optional string str = 14 [default = "he said \"hi\"\n"];
+  optional bytes data = 15 [default = "\001\002\xff"];
+  optional Level level = 16 [default = HIGH];
+  optional Level level2 = 17;
+  optional string plain = 18;
+  optional int32 octal = 20 [default = 010];
+  optional string joined = 21 [default = "a" 'b' "c"];
+}
+
+message Shapes {
+  required int32 id = 1;
+  optional string name = 2;
+  repeated int32 packed = 3 [packed = true];
+  repeated int32 loose = 4;
+  repeated string tags = 5;
+  repeated Level levels = 6 [packed = true];
+  optional Inner inner = 7;
+  message Inner {
+    optional Level lv = 1;
+    optional Shapes back = 2;
+    repeated Inner kids = 3;
+    enum Kind { A = 0; B = 1; }
+    optional Kind kind = 4;
+  }
+  map<string, Inner> by_name = 8;
+  map<int64, bytes> blobs = 9;
+  oneof pick {
+    string text = 10;
+    int64 num = 11;
+    Inner nested = 12;
+  }
+  optional int32 old = 13 [deprecated = true];
+  optional string renamed = 14 [json_name = "CustomName"];
+  optional string snake_field = 15 [json_name = "snakeField"];
+  optional Inner.Kind kind = 16;
+  optional int32 size = 17 [default = 3];   // and a message of that name, below
+  message Size { optional int32 n = 1 [default = 9]; }
+  optional Size sz = 18;
+  reserved 100, 200 to 300;
+  reserved "gone";
+  extensions 1000 to max;
+}
+
+service S {
+  rpc Fetch(Shapes) returns (Shapes);
+}

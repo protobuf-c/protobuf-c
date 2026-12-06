@@ -1,15 +1,33 @@
 syntax = "proto3";
-package mf;
 
-enum Top { TOP_ZERO = 0; }
+// One package in two files (this and b.proto), compiled together with a
+// third (sub/c.proto) with the generator option manifest-tag=mt.
+package mt.core;
 
-message Outer {
-  message Inner { int32 x = 1; }
-  enum Kind { KIND_ZERO = 0; }
-  map<string, int32> m = 1;   // makes the entry message Outer.MEntry
-  Inner inner = 2;
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  RED = 1;
 }
 
-message Second {}
+message Point {
+  int32 x = 1;
+  int32 y = 2;
+  Color color = 3;
+}
 
-service Svc { rpc Call(Outer) returns (Second); }
+message Shape {
+  message Corner {
+    Point at = 1;
+  }
+  enum Kind {
+    K0 = 0;
+    K1 = 1;
+  }
+  repeated Corner corners = 1;
+  map<string, Point> named = 2;
+  Kind kind = 3;
+}
+
+service Draw {
+  rpc Add(Shape) returns (Point);
+}

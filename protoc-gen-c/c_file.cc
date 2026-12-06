@@ -120,20 +120,6 @@ FileGenerator::FileGenerator(const google::protobuf::FileDescriptor* file,
 
 FileGenerator::~FileGenerator() {}
 
-// Whether any service of `file` has a method that takes or returns a stream.
-static bool HasStreamingMethod(const google::protobuf::FileDescriptor* file) {
-  for (int i = 0; i < file->service_count(); i++) {
-    const google::protobuf::ServiceDescriptor* service = file->service(i);
-    for (int j = 0; j < service->method_count(); j++) {
-      if (service->method(j)->client_streaming() ||
-          service->method(j)->server_streaming()) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 // Does a default value of the message, or of one nested in it, need <math.h>?
 static bool HasNonFiniteDefault(const google::protobuf::Descriptor* message) {
   for (int i = 0; i < message->field_count(); i++) {
@@ -150,6 +136,20 @@ static bool HasNonFiniteDefault(const google::protobuf::Descriptor* message) {
   for (int i = 0; i < message->nested_type_count(); i++)
     if (HasNonFiniteDefault(message->nested_type(i)))
       return true;
+  return false;
+}
+
+// Whether any service of `file` has a method that takes or returns a stream.
+static bool HasStreamingMethod(const google::protobuf::FileDescriptor* file) {
+  for (int i = 0; i < file->service_count(); i++) {
+    const google::protobuf::ServiceDescriptor* service = file->service(i);
+    for (int j = 0; j < service->method_count(); j++) {
+      if (service->method(j)->client_streaming() ||
+          service->method(j)->server_streaming()) {
+        return true;
+      }
+    }
+  }
   return false;
 }
 

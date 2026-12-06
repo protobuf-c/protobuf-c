@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package alltypes;
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  RED = 1;
+  GREEN = 2;
+}
+
+message Inner {
+  string name = 1;
+  int32 value = 2;
+}
+
+message All {
+  int32 i32 = 1;
+  int64 i64 = 2;
+  uint32 u32 = 3;
+  uint64 u64 = 4;
+  sint32 s32 = 5;
+  sint64 s64 = 6;
+  fixed32 f32 = 7;
+  fixed64 f64 = 8;
+  sfixed32 sf32 = 9;
+  sfixed64 sf64 = 10;
+  float flt = 11;
+  double dbl = 12;
+  bool flag = 13;
+  string str = 14;
+  bytes data = 15;
+  Color color = 16;
+  Inner inner = 17;
+
+  repeated int32 ints = 18;
+  repeated string strs = 19;
+  repeated Inner inners = 20;
+  repeated Color colors = 21;
+  repeated bytes blobs = 22;
+  repeated double dbls = 32;
+
+  map<string, int32> counts = 23;
+  map<int32, Inner> by_id = 24;
+  map<bool, string> flags = 25;
+
+  oneof choice {
+    string text = 26;
+    Inner nested = 27;
+    int64 big = 28;
+  }
+
+  string snake_case_name = 30;
+  string renamed = 31 [json_name = "customName"];
+}
+
+message Secret {
+  string user = 1;
+  string password = 2;
+  bytes key = 3;
+}

@@ -1086,7 +1086,9 @@ struct ProtobufCServiceDescriptor {
  * may well be spread over several files and several libraries, so it is not
  * the package that names a manifest). The run also makes `<tag>-manifests.pb-c.h`
  * and `.c`, with an array of the manifests of all the files that were given to
- * protoc together, `<tag>__manifests[]`, and its length, `<tag>__n_manifests`.
+ * protoc together, `<tag>__manifests[]`, and its length, `<tag>__n_manifests`,
+ * and `<tag>__register_all(registry)`, which adds all of them to a
+ * ProtobufCRegistry (see protobuf-c-registry.h).
  *
  * The lists have every message (nested ones and the entries of maps included,
  * each message before those nested in it, in the order of declaration), then
