@@ -440,9 +440,9 @@ protobuf_c_registry_add_enum(ProtobufCRegistry *r, const ProtobufCEnumDescriptor
 
 protobuf_c_boolean
 protobuf_c_registry_add_service(ProtobufCRegistry *r,
-				const ProtobufCServiceDescriptor *d)
+				const ProtobufCSvcDescriptor *d)
 {
-	return d != NULL && add_item(r, K_SERVICE, d->name, (void *) d);
+	return d != NULL && add_item(r, K_SERVICE, d->service->name, (void *) d);
 }
 
 protobuf_c_boolean
@@ -475,18 +475,18 @@ protobuf_c_registry_add_message_deep(ProtobufCRegistry *r,
 
 protobuf_c_boolean
 protobuf_c_registry_add_service_deep(ProtobufCRegistry *r,
-				     const ProtobufCServiceDescriptor *d)
+				     const ProtobufCSvcDescriptor *d)
 {
 	unsigned i;
 
 	if (!protobuf_c_registry_add_service(r, d))
 		return 0;
-	for (i = 0; i < d->n_methods; i++) {
-		if (d->methods[i].input != NULL &&
-		    !protobuf_c_registry_add_message_deep(r, d->methods[i].input))
+	for (i = 0; i < d->service->n_methods; i++) {
+		if (d->service->methods[i].input != NULL &&
+		    !protobuf_c_registry_add_message_deep(r, d->service->methods[i].input))
 			return 0;
-		if (d->methods[i].output != NULL &&
-		    !protobuf_c_registry_add_message_deep(r, d->methods[i].output))
+		if (d->service->methods[i].output != NULL &&
+		    !protobuf_c_registry_add_message_deep(r, d->service->methods[i].output))
 			return 0;
 	}
 	return 1;
@@ -575,7 +575,7 @@ protobuf_c_registry_add_manifests(ProtobufCRegistry *r, size_t n_manifests,
 				}
 				name = which == 0 ? ((const ProtobufCMessageDescriptor *) list[i])->name
 				       : which == 1 ? ((const ProtobufCEnumDescriptor *) list[i])->name
-						    : ((const ProtobufCServiceDescriptor *) list[i])->name;
+						    : ((const ProtobufCSvcDescriptor *) list[i])->service->name;
 				if (!split_name(r, name, (Kind) which, &key, &ns_len))
 					goto refused;
 				items[n_items].name = name;
@@ -675,7 +675,7 @@ protobuf_c_registry_find_enum(const ProtobufCRegistry *r, const char *name)
 	return find_qualified(r, name, K_ENUM);
 }
 
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_find_service(const ProtobufCRegistry *r, const char *name)
 {
 	return find_qualified(r, name, K_SERVICE);
@@ -759,7 +759,7 @@ protobuf_c_registry_namespace_n_services(const ProtobufCRegistryNamespace *ns)
 	return ns->services.n;
 }
 
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_namespace_service(const ProtobufCRegistryNamespace *ns, size_t i)
 {
 	return i < ns->services.n ? ns->services.entries[i].item : NULL;
@@ -786,7 +786,7 @@ protobuf_c_registry_namespace_find_enum(const ProtobufCRegistryNamespace *ns,
 	return name != NULL ? table_find(&ns->enums, name, strlen(name)) : NULL;
 }
 
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_namespace_find_service(const ProtobufCRegistryNamespace *ns,
 					   const char *name)
 {

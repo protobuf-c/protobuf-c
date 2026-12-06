@@ -33,7 +33,7 @@ generated(void)
 {
 	ProtobufCRegistry *r = protobuf_c_registry_new(NULL);
 
-	test_assert(protobuf_c_registry_add_service_deep(r, &svc__thing__descriptor));
+	test_assert(protobuf_c_registry_add_service_deep(r, &svc__thing__svc_descriptor));
 	test_assert(protobuf_c_registry_add_message_deep(r, &svc__stream__descriptor));
 	test_assert(protobuf_c_registry_add_message_deep(r, &alltypes__all__descriptor));
 	test_assert(protobuf_c_registry_add_message_deep(r, &alltypes__secret__descriptor));
@@ -55,7 +55,7 @@ test_against_generated(const uint8_t *data, size_t len)
 	ProtobufCRegistry *gen = generated();
 	ProtobufCRegistry *dyn = protobuf_c_registry_new(NULL);
 	ProtobufCRegistryResult res;
-	const ProtobufCServiceDescriptor *s;
+	const ProtobufCSvcDescriptor *s;
 	const ProtobufCMessageDescriptor *req;
 	Svc__Req in = SVC__REQ__INIT, sub = SVC__REQ__INIT;
 	Svc__Mood moods[2] = { SVC__MOOD__GLAD, SVC__MOOD__CALM };
@@ -69,7 +69,7 @@ test_against_generated(const uint8_t *data, size_t len)
 	test_assert(res.code == PROTOBUF_C_REGISTRY_OK);
 	test_assert(res.n_services >= 1 && res.n_messages > 5);
 	test_assert(protobuf_c_registry_find_service(gen, "svc.Thing") ==
-		    &svc__thing__descriptor);
+		    &svc__thing__svc_descriptor);
 	protobuf_c_registry_result_clear(&res);
 	test_assert(protobuf_c_registry_find_message(gen, "svc.Req") ==
 		    &svc__req__descriptor);
@@ -83,16 +83,16 @@ test_against_generated(const uint8_t *data, size_t len)
 	test_assert(protobuf_c_registry_add_file_descriptor_set_data(dyn, len, data, NULL));
 
 	s = protobuf_c_registry_find_service(dyn, "svc.Thing");
-	test_assert(s != NULL && s->n_methods == 4);
-	test_assert(s->methods[0].flags == 0);
-	test_assert(s->methods[1].flags == PROTOBUF_C_METHOD_OUTPUT_STREAMING);
-	test_assert(s->methods[2].flags == PROTOBUF_C_METHOD_INPUT_STREAMING);
-	test_assert(s->methods[3].flags == (PROTOBUF_C_METHOD_INPUT_STREAMING | PROTOBUF_C_METHOD_OUTPUT_STREAMING));
-	test_assert(protobuf_c_service_descriptor_get_method_by_name(s, "Down") ==
-		    &s->methods[1]);
+	test_assert(s != NULL && s->service->n_methods == 4);
+	test_assert(protobuf_c_svc_descriptor_method_flags(s, 0) == 0);
+	test_assert(protobuf_c_svc_descriptor_method_flags(s, 1) == PROTOBUF_C_METHOD_OUTPUT_STREAMING);
+	test_assert(protobuf_c_svc_descriptor_method_flags(s, 2) == PROTOBUF_C_METHOD_INPUT_STREAMING);
+	test_assert(protobuf_c_svc_descriptor_method_flags(s, 3) == (PROTOBUF_C_METHOD_INPUT_STREAMING | PROTOBUF_C_METHOD_OUTPUT_STREAMING));
+	test_assert(protobuf_c_service_descriptor_get_method_by_name(s->service, "Down") ==
+		    &s->service->methods[1]);
 	req = protobuf_c_registry_find_message(dyn, "svc.Req");
 	test_assert(req != NULL && req != &svc__req__descriptor);
-	test_assert(s->methods[0].input == req);
+	test_assert(s->service->methods[0].input == req);
 
 	/* the same bytes both ways */
 	in.n = 7;
@@ -125,7 +125,7 @@ test_parser_services(const uint8_t *data, size_t len)
 	protobuf_c_registry_parse_proto_string(r, tlen, (const char *) text, &res);
 	show(&res);
 	test_assert(res.code == PROTOBUF_C_REGISTRY_OK);
-	test_assert(res.n_services == 1 && res.services[0]->n_methods == 4);
+	test_assert(res.n_services == 1 && res.services[0]->service->n_methods == 4);
 	protobuf_c_registry_result_clear(&res);
 	protobuf_c_registry_add_file_descriptor_set_data(r, len, data, &res);
 	show(&res);

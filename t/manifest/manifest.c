@@ -60,7 +60,7 @@ count_enum(const ProtobufCEnumDescriptor *d, void *data)
 }
 
 static protobuf_c_boolean
-count_service(const ProtobufCServiceDescriptor *d, void *data)
+count_service(const ProtobufCSvcDescriptor *d, void *data)
 {
 	(void) d;
 	(*(int *) data)++;
@@ -105,7 +105,7 @@ test_the_manifests(void)
 	test_assert(a->n_enums == 2);
 	test_assert(a->enums[0] == &mt__core__color__descriptor);
 	test_assert(a->enums[1] == &mt__core__shape__kind__descriptor);
-	test_assert(a->n_services == 1 && a->services[0] == &mt__core__draw__descriptor);
+	test_assert(a->n_services == 1 && a->services[0] == &mt__core__draw__svc_descriptor);
 	/* b.proto, in the same package */
 	test_assert(b->n_messages == 2 && b->messages[0] == &mt__core__line__descriptor &&
 	       b->messages[1] == &mt__core__circle__descriptor);
@@ -132,7 +132,7 @@ test_register_all(void)
 	       &mt__extra__scene__descriptor);
 	test_assert(protobuf_c_registry_find_enum(reg, "mt.core.Shape.Kind") ==
 	       &mt__core__shape__kind__descriptor);
-	test_assert(protobuf_c_registry_find_service(reg, "mt.core.Draw") == &mt__core__draw__descriptor);
+	test_assert(protobuf_c_registry_find_service(reg, "mt.core.Draw") == &mt__core__draw__svc_descriptor);
 
 	/* one package in two files is one namespace */
 	core = protobuf_c_registry_find_namespace(reg, "mt.core");

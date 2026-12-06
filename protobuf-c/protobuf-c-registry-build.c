@@ -1282,6 +1282,9 @@ build_services(Parser *P)
 
 	for (sv = P->services; sv != NULL; sv = sv->next_all) {
 		ProtobufCServiceDescriptor *d = pnew(P, sizeof *d);
+		ProtobufCSvcDescriptor *svc = pnew(P, sizeof *svc);
+		unsigned *flags = pnew(P, (sv->n_methods + 1) * sizeof *flags);
+		int any_flags = 0;
 		size_t n = sv->n_methods, i;
 		ProtobufCMethodDescriptor *methods = pnew(P, (n + 1) * sizeof *methods);
 		NameIndex *names = pnew(P, (n + 1) * sizeof *names);
@@ -1294,11 +1297,12 @@ build_services(Parser *P)
 							      : mt->xinput;
 			methods[i].output = mt->routput != NULL ? mt->routput->desc
 								: mt->xoutput;
-			methods[i].flags =
-				(mt->client_streaming
-				 ? PROTOBUF_C_METHOD_INPUT_STREAMING : 0) |
-				(mt->server_streaming
-				 ? PROTOBUF_C_METHOD_OUTPUT_STREAMING : 0);
+			flags[i] = (mt->client_streaming
+				    ? PROTOBUF_C_METHOD_INPUT_STREAMING : 0) |
+				   (mt->server_streaming
+				    ? PROTOBUF_C_METHOD_OUTPUT_STREAMING : 0);
+			if (flags[i] != 0)
+				any_flags = 1;
 			names[i].name = mt->name;
 			names[i].index = (unsigned) i;
 		}
@@ -1313,7 +1317,12 @@ build_services(Parser *P)
 		d->n_methods = (unsigned) n;
 		d->methods = methods;
 		d->method_indices_by_name = by_name;
+		svc->magic = PROTOBUF_C__SVC_DESCRIPTOR_MAGIC;
+		svc->struct_size = sizeof *svc;
+		svc->service = d;
+		svc->method_flags = any_flags ? flags : NULL;
 		sv->desc = d;
+		sv->svc = svc;
 	}
 }
 
@@ -1498,19 +1507,21 @@ same_enum(const ProtobufCEnumDescriptor *a, const ProtobufCEnumDescriptor *b)
 }
 
 static int
-same_service(const ProtobufCServiceDescriptor *a,
-	     const ProtobufCServiceDescriptor *b)
+same_service(const ProtobufCSvcDescriptor *a,
+	     const ProtobufCSvcDescriptor *b)
 {
 	unsigned i;
 
-	if (a->n_methods != b->n_methods)
+	if (a->service->n_methods != b->service->n_methods)
 		return 0;
 	/* the order matters: a call names a method by its index */
-	for (i = 0; i < a->n_methods; i++) {
-		const ProtobufCMethodDescriptor *ma = &a->methods[i];
-		const ProtobufCMethodDescriptor *mb = &b->methods[i];
+	for (i = 0; i < a->service->n_methods; i++) {
+		const ProtobufCMethodDescriptor *ma = &a->service->methods[i];
+		const ProtobufCMethodDescriptor *mb = &b->service->methods[i];
 
-		if (!same_text(ma->name, mb->name) || ma->flags != mb->flags ||
+		if (!same_text(ma->name, mb->name) ||
+		    protobuf_c_svc_descriptor_method_flags(a, i) !=
+		    protobuf_c_svc_descriptor_method_flags(b, i) ||
 		    !same_text(ma->input->name, mb->input->name) ||
 		    !same_text(ma->output->name, mb->output->name))
 			return 0;
@@ -1532,7 +1543,7 @@ look_up(Parser *P, int kind, const char *full, const void *made, Pos pos)
 		protobuf_c_registry_find_message(P->registry, full);
 	const ProtobufCEnumDescriptor *e =
 		protobuf_c_registry_find_enum(P->registry, full);
-	const ProtobufCServiceDescriptor *s =
+	const ProtobufCSvcDescriptor *s =
 		protobuf_c_registry_find_service(P->registry, full);
 	const void *found = kind == 0 ? (const void *) m
 			    : kind == 1 ? (const void *) e : (const void *) s;
@@ -1618,7 +1629,7 @@ register_all(Parser *P)
 					   e->pos)) != NULL)
 			any_existing = 1;
 	for (sv = P->services; sv != NULL; sv = sv->next_all)
-		sv->existing = look_up(P, 2, sv->full_name, sv->desc, sv->pos);
+		sv->existing = look_up(P, 2, sv->full_name, sv->svc, sv->pos);
 	if (any_existing)
 		redirect(P);
 	/* the registry keeps the descriptors alive from here on */
@@ -1640,7 +1651,7 @@ register_all(Parser *P)
 			     protobuf_c_registry_error(P->registry));
 	for (sv = P->services; sv != NULL; sv = sv->next_all)
 		if (sv->existing == NULL &&
-		    !protobuf_c_registry_add_service(P->registry, sv->desc))
+		    !protobuf_c_registry_add_service(P->registry, sv->svc))
 			fail(P, PROTOBUF_C_REGISTRY_ERROR_NOMEM, sv->pos, "%s",
 			     protobuf_c_registry_error(P->registry));
 }
@@ -1781,8 +1792,8 @@ pc_reg__build(ProtobufCRegistry *registry, ProtobufCRegistryResult *result,
 					e->existing != NULL ? e->existing : e->desc;
 			result->n_enums = P->n_enums;
 			for (sv = P->services, i = 0; sv != NULL; sv = sv->next_all)
-				((const ProtobufCServiceDescriptor **) result->services)[i++] =
-					sv->existing != NULL ? sv->existing : sv->desc;
+				((const ProtobufCSvcDescriptor **) result->services)[i++] =
+					sv->existing != NULL ? sv->existing : sv->svc;
 			result->n_services = P->n_services;
 		}
 	}

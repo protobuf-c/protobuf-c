@@ -84,6 +84,11 @@ for (size_t i = 0; i < protobuf_c_registry_namespace_n_messages(ns); i++)
  * @{
  */
 
+/*
+ * Services are kept as ProtobufCSvcDescriptor (generated as
+ * `<service>__svc_descriptor`), which knows which methods stream and points to
+ * the ProtobufCServiceDescriptor (`->service`).
+ */
 typedef struct ProtobufCRegistry ProtobufCRegistry;
 /* Google__Protobuf__FileDescriptorSet, of "google/protobuf/descriptor.pb-c.h" */
 struct Google__Protobuf__FileDescriptorSet;
@@ -125,7 +130,7 @@ protobuf_c_registry_add_enum(ProtobufCRegistry *registry,
 PROTOBUF_C__API
 protobuf_c_boolean
 protobuf_c_registry_add_service(ProtobufCRegistry *registry,
-				const ProtobufCServiceDescriptor *descriptor);
+				const ProtobufCSvcDescriptor *descriptor);
 
 /**
  * Add a message and all the messages and enums that its fields refer to, and
@@ -143,7 +148,7 @@ protobuf_c_registry_add_message_deep(ProtobufCRegistry *registry,
 PROTOBUF_C__API
 protobuf_c_boolean
 protobuf_c_registry_add_service_deep(ProtobufCRegistry *registry,
-				     const ProtobufCServiceDescriptor *descriptor);
+				     const ProtobufCSvcDescriptor *descriptor);
 
 /**
  * Add everything in a manifest, the descriptors of a .proto file made by
@@ -193,7 +198,7 @@ const ProtobufCEnumDescriptor *
 protobuf_c_registry_find_enum(const ProtobufCRegistry *registry, const char *name);
 
 PROTOBUF_C__API
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_find_service(const ProtobufCRegistry *registry, const char *name);
 
 /** The namespace of that qualified name ("foo.bar"); "" is the root. */
@@ -255,7 +260,7 @@ PROTOBUF_C__API
 size_t
 protobuf_c_registry_namespace_n_services(const ProtobufCRegistryNamespace *ns);
 PROTOBUF_C__API
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_namespace_service(const ProtobufCRegistryNamespace *ns, size_t i);
 
 /** Lookup by unqualified name within this namespace; NULL if none. */
@@ -272,7 +277,7 @@ const ProtobufCEnumDescriptor *
 protobuf_c_registry_namespace_find_enum(const ProtobufCRegistryNamespace *ns,
 					const char *name);
 PROTOBUF_C__API
-const ProtobufCServiceDescriptor *
+const ProtobufCSvcDescriptor *
 protobuf_c_registry_namespace_find_service(const ProtobufCRegistryNamespace *ns,
 					   const char *name);
 /** @} */
@@ -290,7 +295,7 @@ typedef protobuf_c_boolean (*ProtobufCRegistryMessageFn)(
 typedef protobuf_c_boolean (*ProtobufCRegistryEnumFn)(
 	const ProtobufCEnumDescriptor *descriptor, void *user_data);
 typedef protobuf_c_boolean (*ProtobufCRegistryServiceFn)(
-	const ProtobufCServiceDescriptor *descriptor, void *user_data);
+	const ProtobufCSvcDescriptor *descriptor, void *user_data);
 
 PROTOBUF_C__API
 protobuf_c_boolean
@@ -412,7 +417,7 @@ typedef struct ProtobufCRegistryResult {
 	const ProtobufCEnumDescriptor *const *enums;
 	/** The services, likewise. */
 	size_t n_services;
-	const ProtobufCServiceDescriptor *const *services;
+	const ProtobufCSvcDescriptor *const *services;
 
 	/* private */
 	ProtobufCAllocator *allocator_;
@@ -530,7 +535,7 @@ protobuf_c_enum_descriptor_proto_new(const ProtobufCEnumDescriptor *enum_descrip
 
 PROTOBUF_C__API
 struct Google__Protobuf__ServiceDescriptorProto *
-protobuf_c_service_descriptor_proto_new(const ProtobufCServiceDescriptor *service,
+protobuf_c_service_descriptor_proto_new(const ProtobufCSvcDescriptor *service,
 					ProtobufCAllocator *allocator);
 
 /** What to describe; everything these refer to is described too. */
@@ -540,7 +545,7 @@ typedef struct ProtobufCDescriptorList {
 	size_t n_enums;
 	const ProtobufCEnumDescriptor *const *enums;
 	size_t n_services;
-	const ProtobufCServiceDescriptor *const *services;
+	const ProtobufCSvcDescriptor *const *services;
 } ProtobufCDescriptorList;
 
 /**
