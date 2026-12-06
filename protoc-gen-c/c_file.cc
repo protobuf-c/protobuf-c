@@ -61,6 +61,7 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <cmath>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -127,6 +128,25 @@ static bool HasStreamingMethod(const google::protobuf::FileDescriptor* file) {
   return false;
 }
 
+// Does a default value of the message, or of one nested in it, need <math.h>?
+static bool HasNonFiniteDefault(const google::protobuf::Descriptor* message) {
+  for (int i = 0; i < message->field_count(); i++) {
+    const google::protobuf::FieldDescriptor* field = message->field(i);
+    if (!field->has_default_value())
+      continue;
+    if (field->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_FLOAT &&
+        !std::isfinite(field->default_value_float()))
+      return true;
+    if (field->cpp_type() == google::protobuf::FieldDescriptor::CPPTYPE_DOUBLE &&
+        !std::isfinite(field->default_value_double()))
+      return true;
+  }
+  for (int i = 0; i < message->nested_type_count(); i++)
+    if (HasNonFiniteDefault(message->nested_type(i)))
+      return true;
+  return false;
+}
+
 void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   std::string filename_identifier = FilenameIdentifier(file_->name());
 
@@ -150,6 +170,14 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "\n"
     "PROTOBUF_C__BEGIN_DECLS\n"
     "\n");
+
+  // for INFINITY and NAN
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (HasNonFiniteDefault(file_->message_type(i))) {
+      printer->Print("#include <math.h>\n\n");
+      break;
+    }
+  }
 
   // Verify the protobuf-c library header version is compatible with the
   // protoc-gen-c version before going any further.
@@ -260,6 +288,8 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
 
   const ProtobufCFileOptions opt = file_->options().GetExtension(pb_c_file);
 
+  PrintFeaturesDefinitions(file_, printer);
+
   for (int i = 0; i < file_->message_type_count(); i++) {
     message_generators_[i]->GenerateHelperFunctionDefinitions(
 						printer,
@@ -269,7 +299,8 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
   }
   for (int i = 0; i < file_->message_type_count(); i++) {
     message_generators_[i]->GenerateMessageDescriptor(printer,
-						      opt.gen_init_helpers());
+						      opt.gen_init_helpers(),
+						      opt.gen_default_instance());
   }
   for (int i = 0; i < file_->enum_type_count(); i++) {
     enum_generators_[i]->GenerateEnumDescriptor(printer);

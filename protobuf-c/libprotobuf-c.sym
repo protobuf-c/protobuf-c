@@ -54,3 +54,11 @@ global:
         protobuf_c_push_stream_message;
         protobuf_c_push_stream_pause;
 } LIBPROTOBUF_C_1.3.0;
+
+LIBPROTOBUF_C_1.6.0 {
+global:
+        protobuf_c_message_copy_contiguous;
+        protobuf_c_message_validate_utf8;
+        protobuf_c_validate_utf8;
+        protobuf_c_validate_utf8_strict;
+} LIBPROTOBUF_C_1.3.0;

@@ -89,6 +89,80 @@
 const char protobuf_c_empty_string[] = "";
 #endif
 
+/* ---- UTF-8 validation of string fields ---- */
+
+protobuf_c_boolean
+protobuf_c_validate_utf8_strict(size_t len, const char *data)
+{
+	const uint8_t *s = (const uint8_t *) data;
+	const uint8_t *end = s + len;
+
+	while (s < end) {
+		uint8_t c = *s;
+
+		if (c < 0x80) {
+			s++;
+			continue;
+		}
+		if (c >= 0xc2 && c <= 0xdf) {		/* 2 bytes */
+			if (end - s < 2 || (s[1] & 0xc0) != 0x80)
+				return FALSE;
+			s += 2;
+		} else if (c >= 0xe0 && c <= 0xef) {	/* 3 bytes */
+			if (end - s < 3 || (s[1] & 0xc0) != 0x80 ||
+			    (s[2] & 0xc0) != 0x80)
+				return FALSE;
+			if (c == 0xe0 && s[1] < 0xa0)	/* overlong */
+				return FALSE;
+			if (c == 0xed && s[1] >= 0xa0)	/* surrogate */
+				return FALSE;
+			s += 3;
+		} else if (c >= 0xf0 && c <= 0xf4) {	/* 4 bytes */
+			if (end - s < 4 || (s[1] & 0xc0) != 0x80 ||
+			    (s[2] & 0xc0) != 0x80 || (s[3] & 0xc0) != 0x80)
+				return FALSE;
+			if (c == 0xf0 && s[1] < 0x90)	/* overlong */
+				return FALSE;
+			if (c == 0xf4 && s[1] >= 0x90)	/* > U+10FFFF */
+				return FALSE;
+			s += 4;
+		} else {
+			return FALSE;	/* continuation byte, C0, C1, F5..FF */
+		}
+	}
+	return TRUE;
+}
+
+protobuf_c_boolean (*protobuf_c_validate_utf8)(size_t len, const char *data) =
+	protobuf_c_validate_utf8_strict;
+
+/**
+ * How the value of `field` is laid out in a message: the type in the
+ * descriptor, except that a field stored as a ProtobufCBinaryData (see
+ * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) is laid out like `bytes`.
+ */
+static inline ProtobufCType
+field_type(const ProtobufCFieldDescriptor *field)
+{
+	if ((field->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	    (field->type == PROTOBUF_C_TYPE_STRING ||
+	     field->type == PROTOBUF_C_TYPE_MESSAGE))
+		return PROTOBUF_C_TYPE_BYTES;
+	return field->type;
+}
+
+/* Does unpacking `field` have to check that its contents are valid UTF-8? */
+static protobuf_c_boolean
+field_requires_utf8(const ProtobufCFieldDescriptor *field)
+{
+	const ProtobufCFeatures *f = field->features;
+
+	/* NULL: code generated before features were recorded. */
+	return f != NULL &&
+	       f->struct_size > offsetof(ProtobufCFeatures, utf8_validation) &&
+	       f->utf8_validation == PROTOBUF_C_UTF8_VALIDATION_VERIFY;
+}
+
 /**
  * Internal `ProtobufCMessage` manipulation macro.
  *
@@ -417,7 +491,7 @@ required_field_get_packed_size(const ProtobufCFieldDescriptor *field,
 {
 	size_t rv = get_tag_size(field->id);
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SINT32:
 		return rv + sint32_size(*(const int32_t *) member);
 	case PROTOBUF_C_TYPE_ENUM:
@@ -483,8 +557,8 @@ oneof_field_get_packed_size(const ProtobufCFieldDescriptor *field,
 	if (oneof_case != field->id) {
 		return 0;
 	}
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -512,8 +586,8 @@ optional_field_get_packed_size(const ProtobufCFieldDescriptor *field,
 			       const protobuf_c_boolean has,
 			       const void *member)
 {
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -531,7 +605,7 @@ field_is_zeroish(const ProtobufCFieldDescriptor *field,
 {
 	protobuf_c_boolean ret = FALSE;
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_BOOL:
 		ret = (0 == *(const protobuf_c_boolean *) member);
 		break;
@@ -623,7 +697,7 @@ repeated_field_get_packed_size(const ProtobufCFieldDescriptor *field,
 	if (0 == (field->flags & PROTOBUF_C_FIELD_FLAG_PACKED))
 		header_size *= count;
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SINT32:
 		for (i = 0; i < count; i++)
 			rv += sint32_size(((int32_t *) array)[i]);
@@ -1093,7 +1167,7 @@ required_field_pack(const ProtobufCFieldDescriptor *field,
 {
 	size_t rv = tag_pack(field->id, out);
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SINT32:
 		out[0] |= PROTOBUF_C_WIRE_TYPE_VARINT;
 		return rv + sint32_pack(*(const int32_t *) member, out + rv);
@@ -1161,8 +1235,8 @@ oneof_field_pack(const ProtobufCFieldDescriptor *field,
 	if (oneof_case != field->id) {
 		return 0;
 	}
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -1190,8 +1264,8 @@ optional_field_pack(const ProtobufCFieldDescriptor *field,
 		    const protobuf_c_boolean has,
 		    const void *member, uint8_t *out)
 {
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -1374,12 +1448,12 @@ repeated_field_pack(const ProtobufCFieldDescriptor *field,
 		header_len = tag_pack(field->id, out);
 		out[0] |= PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED;
 		len_start = header_len;
-		min_length = get_type_min_size(field->type) * count;
+		min_length = get_type_min_size(field_type(field)) * count;
 		length_size_min = uint32_size(min_length);
 		header_len += length_size_min;
 		payload_at = out + header_len;
 
-		switch (field->type) {
+		switch (field_type(field)) {
 		case PROTOBUF_C_TYPE_SFIXED32:
 		case PROTOBUF_C_TYPE_FIXED32:
 		case PROTOBUF_C_TYPE_FLOAT:
@@ -1448,7 +1522,7 @@ repeated_field_pack(const ProtobufCFieldDescriptor *field,
 		/* not "packed" cased */
 		/* CONSIDER: optimize this case a bit (by putting the loop inside the switch) */
 		size_t rv = 0;
-		unsigned siz = sizeof_elt_in_repeated_array(field->type);
+		unsigned siz = sizeof_elt_in_repeated_array(field_type(field));
 
 		for (i = 0; i < count; i++) {
 			rv += required_field_pack(field, array, out + rv);
@@ -1552,7 +1626,7 @@ required_field_pack_to_buffer(const ProtobufCFieldDescriptor *field,
 	uint8_t scratch[MAX_UINT64_ENCODED_SIZE * 2];
 
 	rv = tag_pack(field->id, scratch);
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SINT32:
 		scratch[0] |= PROTOBUF_C_WIRE_TYPE_VARINT;
 		rv += sint32_pack(*(const int32_t *) member, scratch + rv);
@@ -1665,8 +1739,8 @@ oneof_field_pack_to_buffer(const ProtobufCFieldDescriptor *field,
 	if (oneof_case != field->id) {
 		return 0;
 	}
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void *const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -1694,8 +1768,8 @@ optional_field_pack_to_buffer(const ProtobufCFieldDescriptor *field,
 			      const protobuf_c_boolean has,
 			      const void *member, ProtobufCBuffer *buffer)
 {
-	if (field->type == PROTOBUF_C_TYPE_MESSAGE ||
-	    field->type == PROTOBUF_C_TYPE_STRING)
+	if (field_type(field) == PROTOBUF_C_TYPE_MESSAGE ||
+	    field_type(field) == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void *const *) member;
 		if (ptr == NULL || ptr == field->default_value)
@@ -1747,7 +1821,7 @@ get_packed_payload_length(const ProtobufCFieldDescriptor *field,
 	unsigned rv = 0;
 	unsigned i;
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SFIXED32:
 	case PROTOBUF_C_TYPE_FIXED32:
 	case PROTOBUF_C_TYPE_FLOAT:
@@ -1819,7 +1893,7 @@ pack_buffer_packed_payload(const ProtobufCFieldDescriptor *field,
 	size_t rv = 0;
 	unsigned i;
 
-	switch (field->type) {
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SFIXED32:
 	case PROTOBUF_C_TYPE_FIXED32:
 	case PROTOBUF_C_TYPE_FLOAT:
@@ -1931,7 +2005,7 @@ repeated_field_pack_to_buffer(const ProtobufCFieldDescriptor *field,
 		/* CONSIDER: optimize this case a bit (by putting the loop inside the switch) */
 		unsigned rv = 0;
 
-		siz = sizeof_elt_in_repeated_array(field->type);
+		siz = sizeof_elt_in_repeated_array(field_type(field));
 		for (i = 0; i < count; i++) {
 			rv += required_field_pack_to_buffer(field, array, buffer);
 			array += siz;
@@ -2198,7 +2272,7 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				if (*n_latter > 0) {
 					/* Concatenate the repeated field */
 					size_t el_size =
-						sizeof_elt_in_repeated_array(fields[i].type);
+						sizeof_elt_in_repeated_array(field_type(&fields[i]));
 					uint8_t *new_field;
 
 					new_field = do_alloc(allocator,
@@ -2268,7 +2342,7 @@ merge_messages(ProtobufCMessage *earlier_msg,
 			latter_elem = STRUCT_MEMBER_P(latter_msg, field->offset);
 			def_val = field->default_value;
 
-			switch (field->type) {
+			switch (field_type(field)) {
 			case PROTOBUF_C_TYPE_MESSAGE: {
 				ProtobufCMessage *em = *(ProtobufCMessage **) earlier_elem;
 				ProtobufCMessage *lm = *(ProtobufCMessage **) latter_elem;
@@ -2322,7 +2396,7 @@ merge_messages(ProtobufCMessage *earlier_msg,
 
 			if (need_to_merge) {
 				size_t el_size =
-					sizeof_elt_in_repeated_array(field->type);
+					sizeof_elt_in_repeated_array(field_type(field));
 				memcpy(latter_elem, earlier_elem, el_size);
 				/*
 				 * Reset the element from the old message to 0
@@ -2503,7 +2577,7 @@ parse_required_member(ScannedMember *scanned_member,
 	const uint8_t *data = scanned_member->data;
 	uint8_t wire_type = scanned_member->wire_type;
 
-	switch (scanned_member->field->type) {
+	switch (field_type(scanned_member->field)) {
 	case PROTOBUF_C_TYPE_ENUM:
 	case PROTOBUF_C_TYPE_INT32:
 		if (wire_type != PROTOBUF_C_WIRE_TYPE_VARINT)
@@ -2555,6 +2629,15 @@ parse_required_member(ScannedMember *scanned_member,
 		if (wire_type != PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED)
 			return FALSE;
 
+		/* Checked before anything is changed. */
+		if (field_requires_utf8(scanned_member->field) &&
+		    !protobuf_c_validate_utf8(len - pref_len,
+					      (const char *) data + pref_len)) {
+			PROTOBUF_C_UNPACK_ERROR("string field '%s' is not valid UTF-8",
+						scanned_member->field->name);
+			return FALSE;
+		}
+
 		if (maybe_clear && *pstr != NULL) {
 			const char *def = scanned_member->field->default_value;
 			if (*pstr != def)
@@ -2574,6 +2657,17 @@ parse_required_member(ScannedMember *scanned_member,
 
 		if (wire_type != PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED)
 			return FALSE;
+
+		/* A string field stored as binary data: checked like a string,
+		 * before anything is changed. */
+		if (scanned_member->field->type == PROTOBUF_C_TYPE_STRING &&
+		    field_requires_utf8(scanned_member->field) &&
+		    !protobuf_c_validate_utf8(len - pref_len,
+					      (const char *) data + pref_len)) {
+			PROTOBUF_C_UNPACK_ERROR("string field '%s' is not valid UTF-8",
+						scanned_member->field->name);
+			return FALSE;
+		}
 
 		def_bd = scanned_member->field->default_value;
 		if (maybe_clear &&
@@ -2651,9 +2745,9 @@ parse_oneof_member (ScannedMember *scanned_member,
 		if (field_index < 0)
 			return FALSE;
 		old_field = message->descriptor->fields + field_index;
-		el_size = sizeof_elt_in_repeated_array(old_field->type);
+		el_size = sizeof_elt_in_repeated_array(field_type(old_field));
 
-		switch (old_field->type) {
+		switch (field_type(old_field)) {
 	        case PROTOBUF_C_TYPE_STRING: {
 			char **pstr = member;
 			const char *def = old_field->default_value;
@@ -2708,6 +2802,24 @@ parse_optional_member(ScannedMember *scanned_member,
 }
 
 static protobuf_c_boolean
+add_unknown_field(ProtobufCMessage *message, ProtobufCAllocator *allocator,
+		  uint32_t tag, uint8_t wire_type, size_t len,
+		  const uint8_t *data)
+{
+	ProtobufCMessageUnknownField *ufield =
+		message->unknown_fields + (message->n_unknown_fields++);
+
+	ufield->tag = tag;
+	ufield->wire_type = wire_type;
+	ufield->len = len;
+	ufield->data = do_alloc(allocator, len);
+	if (ufield->data == NULL)
+		return FALSE;
+	memcpy(ufield->data, data, len);
+	return TRUE;
+}
+
+static protobuf_c_boolean
 parse_repeated_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCMessage *message,
@@ -2715,7 +2827,7 @@ parse_repeated_member(ScannedMember *scanned_member,
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
-	size_t siz = sizeof_elt_in_repeated_array(field->type);
+	size_t siz = sizeof_elt_in_repeated_array(field_type(field));
 	char *array = *(char **) member;
 
 	if (!parse_required_member(scanned_member, array + siz * (*p_n),
@@ -2741,14 +2853,67 @@ scan_varint(unsigned len, const uint8_t *data)
 	return i + 1;
 }
 
+/*
+ * Closed enums (the enum_type feature; the default for proto2) do not accept
+ * values that the enum does not define: such a value is kept as an unknown
+ * field instead, and the field keeps its previous (default) value.
+ */
+static protobuf_c_boolean
+enum_field_is_closed(const ProtobufCFieldDescriptor *field)
+{
+	const ProtobufCEnumDescriptor *ed;
+	const ProtobufCFeatures *f;
+
+	if (field_type(field) != PROTOBUF_C_TYPE_ENUM)
+		return FALSE;
+	ed = field->descriptor;
+	if (ed == NULL)
+		return FALSE;
+	f = ed->features;	/* NULL: older generated code, treated as open */
+	return f != NULL &&
+	       f->struct_size > offsetof(ProtobufCFeatures, enum_type) &&
+	       f->enum_type == PROTOBUF_C_ENUM_TYPE_CLOSED;
+}
+
+static protobuf_c_boolean
+closed_enum_accepts(const ProtobufCFieldDescriptor *field, int32_t value)
+{
+	return protobuf_c_enum_descriptor_get_value(field->descriptor,
+						    value) != NULL;
+}
+
+/* Count the elements of a packed closed-enum field that are defined by the
+ * enum, and those that are not. */
+static protobuf_c_boolean
+count_packed_closed_enum(const ProtobufCFieldDescriptor *field,
+			 size_t len, const uint8_t *data,
+			 size_t *n_known, size_t *n_unknown)
+{
+	*n_known = *n_unknown = 0;
+	while (len > 0) {
+		unsigned s = scan_varint(len, data);
+
+		if (s == 0)
+			return FALSE;
+		if (closed_enum_accepts(field, parse_int32(s, data)))
+			(*n_known)++;
+		else
+			(*n_unknown)++;
+		data += s;
+		len -= s;
+	}
+	return TRUE;
+}
+
 static protobuf_c_boolean
 parse_packed_repeated_member(ScannedMember *scanned_member,
 			     void *member,
-			     ProtobufCMessage *message)
+			     ProtobufCMessage *message,
+			     ProtobufCAllocator *allocator)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
-	size_t siz = sizeof_elt_in_repeated_array(field->type);
+	size_t siz = sizeof_elt_in_repeated_array(field_type(field));
 	void *array = *(char **) member + siz * (*p_n);
 	const uint8_t *at = scanned_member->data + scanned_member->length_prefix_len;
 	size_t rem = scanned_member->len - scanned_member->length_prefix_len;
@@ -2757,7 +2922,34 @@ parse_packed_repeated_member(ScannedMember *scanned_member,
 	unsigned i;
 #endif
 
-	switch (field->type) {
+	if (enum_field_is_closed(field)) {
+		/* Defined values are stored; the others become unknown
+		 * (varint) fields, as if they had not been packed. */
+		while (rem > 0) {
+			unsigned s = scan_varint(rem, at);
+			int32_t v;
+
+			if (s == 0) {
+				PROTOBUF_C_UNPACK_ERROR("bad packed-repeated enum value");
+				return FALSE;
+			}
+			v = parse_int32(s, at);
+			if (closed_enum_accepts(field, v)) {
+				((int32_t *) array)[count++] = v;
+			} else if (!add_unknown_field(message, allocator,
+						      scanned_member->tag,
+						      PROTOBUF_C_WIRE_TYPE_VARINT,
+						      s, at)) {
+				return FALSE;
+			}
+			at += s;
+			rem -= s;
+		}
+		*p_n += count;
+		return TRUE;
+	}
+
+	switch (field_type(field)) {
 	case PROTOBUF_C_TYPE_SFIXED32:
 	case PROTOBUF_C_TYPE_FIXED32:
 	case PROTOBUF_C_TYPE_FLOAT:
@@ -2891,17 +3083,11 @@ parse_member(ScannedMember *scanned_member,
 	void *member;
 
 	if (field == NULL) {
-		ProtobufCMessageUnknownField *ufield =
-			message->unknown_fields +
-			(message->n_unknown_fields++);
-		ufield->tag = scanned_member->tag;
-		ufield->wire_type = scanned_member->wire_type;
-		ufield->len = scanned_member->len;
-		ufield->data = do_alloc(allocator, scanned_member->len);
-		if (ufield->data == NULL)
-			return FALSE;
-		memcpy(ufield->data, scanned_member->data, ufield->len);
-		return TRUE;
+		return add_unknown_field(message, allocator,
+					 scanned_member->tag,
+					 scanned_member->wire_type,
+					 scanned_member->len,
+					 scanned_member->data);
 	}
 	member = (char *) message + field->offset;
 	switch (field->label) {
@@ -2921,10 +3107,11 @@ parse_member(ScannedMember *scanned_member,
 		if (scanned_member->wire_type ==
 		    PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED &&
 		    (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_PACKED) ||
-		     is_packable_type(field->type)))
+		     is_packable_type(field_type(field))))
 		{
 			return parse_packed_repeated_member(scanned_member,
-							    member, message);
+							    member, message,
+							    allocator);
 		} else {
 			return parse_repeated_member(scanned_member,
 						     member, message,
@@ -2963,7 +3150,7 @@ message_init_generic(const ProtobufCMessageDescriptor *desc,
 				STRUCT_MEMBER_P(message, desc->fields[i].offset);
 			const void *dv = desc->fields[i].default_value;
 
-			switch (desc->fields[i].type) {
+			switch (field_type(&desc->fields[i])) {
 			case PROTOBUF_C_TYPE_INT32:
 			case PROTOBUF_C_TYPE_SINT32:
 			case PROTOBUF_C_TYPE_SFIXED32:
@@ -3083,15 +3270,11 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 	memset(required_fields_bitmap, 0, required_fields_bitmap_len);
 
 	/*
-	 * Generated code always defines "message_init". However, we provide a
-	 * fallback for (1) users of old protobuf-c generated-code that do not
-	 * provide the function, and (2) descriptors constructed from some other
-	 * source (most likely, direct construction from the .proto file).
+	 * Generated code defines "message_init"; descriptors made at run time
+	 * (the .proto parser) have a "default_instance"; for anything else there
+	 * is a fallback from the defaults of the fields.
 	 */
-	if (desc->message_init != NULL)
-		protobuf_c_message_init(desc, rv);
-	else
-		message_init_generic(desc, rv);
+	protobuf_c_message_init(desc, rv);
 
 	while (rem > 0) {
 		uint32_t tag;
@@ -3126,9 +3309,6 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		} else {
 			field = last_field;
 		}
-
-		if (field != NULL && field->label == PROTOBUF_C_LABEL_REQUIRED)
-			REQUIRED_FIELD_BITMAP_SET(last_field_index);
 
 		at += used;
 		rem -= used;
@@ -3187,6 +3367,19 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			goto error_cleanup_during_scan;
 		}
 
+		/* A value that a closed enum does not define is unknown. */
+		if (field != NULL && wire_type == PROTOBUF_C_WIRE_TYPE_VARINT &&
+		    enum_field_is_closed(field) &&
+		    !closed_enum_accepts(field, parse_int32(tmp.len, tmp.data)))
+		{
+			field = NULL;
+			tmp.field = NULL;
+			n_unknown++;
+		}
+
+		if (field != NULL && field->label == PROTOBUF_C_LABEL_REQUIRED)
+			REQUIRED_FIELD_BITMAP_SET(last_field_index);
+
 		if (in_slab_index == (1UL <<
 			(which_slab + FIRST_SCANNED_MEMBER_SLAB_SIZE_LOG2)))
 		{
@@ -3211,15 +3404,24 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 						      field->quantifier_offset);
 			if (wire_type == PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED &&
 			    (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_PACKED) ||
-			     is_packable_type(field->type)))
+			     is_packable_type(field_type(field))))
 			{
 				size_t count;
-				if (!count_packed_elements(field->type,
-							   tmp.len -
-							   tmp.length_prefix_len,
-							   tmp.data +
-							   tmp.length_prefix_len,
-							   &count))
+				size_t n_unknown_in_run = 0;
+				protobuf_c_boolean counted;
+
+				if (enum_field_is_closed(field))
+					counted = count_packed_closed_enum(field,
+							tmp.len - tmp.length_prefix_len,
+							tmp.data + tmp.length_prefix_len,
+							&count, &n_unknown_in_run);
+				else
+					counted = count_packed_elements(field_type(field),
+							tmp.len - tmp.length_prefix_len,
+							tmp.data + tmp.length_prefix_len,
+							&count);
+				n_unknown += n_unknown_in_run;
+				if (!counted)
 				{
 					PROTOBUF_C_UNPACK_ERROR("counting packed elements");
 					goto error_cleanup_during_scan;
@@ -3242,7 +3444,7 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		}
 		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
 			size_t siz =
-			    sizeof_elt_in_repeated_array(field->type);
+			    sizeof_elt_in_repeated_array(field_type(field));
 			size_t *n_ptr =
 			    STRUCT_MEMBER_PTR(size_t, rv,
 					      field->quantifier_offset);
@@ -3328,6 +3530,109 @@ error_cleanup_during_scan:
 	return NULL;
 }
 
+/* Does every string below `message` that has to be valid UTF-8 pass
+ * protobuf_c_validate_utf8? On failure `*bad_field` (if given) is the
+ * innermost field that failed. */
+static protobuf_c_boolean
+message_validate_utf8(const ProtobufCMessage *message,
+		      const ProtobufCFieldDescriptor **bad_field)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	unsigned f;
+
+	ASSERT_IS_MESSAGE(message);
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = &desc->fields[f];
+		protobuf_c_boolean check_str;
+
+		protobuf_c_boolean as_binary =
+			(field->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0;
+
+		if (field->type != PROTOBUF_C_TYPE_STRING &&
+		    (field->type != PROTOBUF_C_TYPE_MESSAGE || as_binary))
+			continue;	/* (a message kept as binary data is not looked into) */
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, message,
+					       field->quantifier_offset))
+			continue;	/* not the selected member of its oneof */
+		check_str = field->type == PROTOBUF_C_TYPE_STRING &&
+			    field_requires_utf8(field);
+		if (field->type == PROTOBUF_C_TYPE_STRING && !check_str)
+			continue;
+
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, message,
+						 field->quantifier_offset);
+			void *arr = STRUCT_MEMBER(void *, message, field->offset);
+			size_t i;
+
+			if (arr == NULL)
+				continue;
+			for (i = 0; i < n; i++) {
+				if (check_str && as_binary) {
+					const ProtobufCBinaryData *bd =
+						&((ProtobufCBinaryData *) arr)[i];
+
+					if (!protobuf_c_validate_utf8(bd->len,
+								      (const char *) bd->data))
+						goto fail;
+				} else if (check_str) {
+					const char *s = ((char **) arr)[i];
+
+					if (s != NULL &&
+					    !protobuf_c_validate_utf8(strlen(s), s))
+						goto fail;
+				} else {
+					const ProtobufCMessage *sub =
+						((ProtobufCMessage **) arr)[i];
+
+					if (sub != NULL &&
+					    !message_validate_utf8(sub, bad_field))
+						return FALSE;
+				}
+			}
+		} else if (check_str && as_binary) {
+			const ProtobufCBinaryData *bd =
+				&STRUCT_MEMBER(ProtobufCBinaryData, message,
+					       field->offset);
+			const ProtobufCBinaryData *def = field->default_value;
+
+			if (bd->data != NULL && (def == NULL || bd->data != def->data) &&
+			    !protobuf_c_validate_utf8(bd->len, (const char *) bd->data))
+				goto fail;
+		} else if (check_str) {
+			const char *s = STRUCT_MEMBER(char *, message, field->offset);
+
+			if (s != NULL && s != field->default_value &&
+			    !protobuf_c_validate_utf8(strlen(s), s))
+				goto fail;
+		} else {
+			const ProtobufCMessage *sub =
+				STRUCT_MEMBER(ProtobufCMessage *, message,
+					      field->offset);
+
+			if (sub != NULL && sub != field->default_value &&
+			    !message_validate_utf8(sub, bad_field))
+				return FALSE;
+		}
+		continue;
+	fail:
+		if (bad_field != NULL)
+			*bad_field = field;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+protobuf_c_boolean
+protobuf_c_message_validate_utf8(const ProtobufCMessage *message,
+				 const ProtobufCFieldDescriptor **bad_field)
+{
+	if (bad_field != NULL)
+		*bad_field = NULL;
+	return message_validate_utf8(message, bad_field);
+}
+
 void
 protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 				 ProtobufCAllocator *allocator)
@@ -3363,15 +3668,15 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 						  desc->fields[f].offset);
 
 			if (arr != NULL) {
-				if (desc->fields[f].type == PROTOBUF_C_TYPE_STRING) {
+				if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_STRING) {
 					unsigned i;
 					for (i = 0; i < n; i++)
 						do_free(allocator, ((char **) arr)[i]);
-				} else if (desc->fields[f].type == PROTOBUF_C_TYPE_BYTES) {
+				} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_BYTES) {
 					unsigned i;
 					for (i = 0; i < n; i++)
 						do_free(allocator, ((ProtobufCBinaryData *) arr)[i].data);
-				} else if (desc->fields[f].type == PROTOBUF_C_TYPE_MESSAGE) {
+				} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_MESSAGE) {
 					unsigned i;
 					for (i = 0; i < n; i++)
 						protobuf_c_message_free_unpacked(
@@ -3381,13 +3686,13 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 				}
 				do_free(allocator, arr);
 			}
-		} else if (desc->fields[f].type == PROTOBUF_C_TYPE_STRING) {
+		} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_STRING) {
 			char *str = STRUCT_MEMBER(char *, message,
 						  desc->fields[f].offset);
 
 			if (str && str != desc->fields[f].default_value)
 				do_free(allocator, str);
-		} else if (desc->fields[f].type == PROTOBUF_C_TYPE_BYTES) {
+		} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_BYTES) {
 			void *data = STRUCT_MEMBER(ProtobufCBinaryData, message,
 						   desc->fields[f].offset).data;
 			const ProtobufCBinaryData *default_bd;
@@ -3399,7 +3704,7 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 			{
 				do_free(allocator, data);
 			}
-		} else if (desc->fields[f].type == PROTOBUF_C_TYPE_MESSAGE) {
+		} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_MESSAGE) {
 			ProtobufCMessage *sm;
 
 			sm = STRUCT_MEMBER(ProtobufCMessage *, message,
@@ -3417,11 +3722,249 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 	do_free(allocator, message);
 }
 
+/*
+ * Contiguous copies. A message and everything it owns (what
+ * protobuf_c_message_free_unpacked() would free) are laid out in one block:
+ * the message first, then its pieces, each followed by what it owns in turn.
+ * Every piece is rounded up to CONTIGUOUS_ALIGN, so each begins aligned and
+ * the size is the sum of the pieces, in any order. What is not owned (static
+ * defaults and protobuf_c_empty_string) is pointed to, not copied.
+ *
+ * get_contiguous_message_size() and pack_contiguous() must visit the same
+ * pieces.
+ */
+typedef union {
+	void *p;
+	size_t z;
+	uint64_t u;
+	double d;
+} ContiguousAlign;
+
+#define CONTIGUOUS_ALIGN	sizeof(ContiguousAlign)
+
+static inline size_t
+contiguous_round(size_t n)
+{
+	return (n + CONTIGUOUS_ALIGN - 1) / CONTIGUOUS_ALIGN * CONTIGUOUS_ALIGN;
+}
+
+/* Is the string, or the data of the bytes, of a singular field one that the
+ * message owns? (An element of a repeated field is, unless NULL.) */
+static inline protobuf_c_boolean
+string_is_owned(const char *s, const void *default_value)
+{
+	return s != NULL && s != default_value && s != protobuf_c_empty_string;
+}
+
+static inline protobuf_c_boolean
+bytes_are_owned(const ProtobufCBinaryData *bd, const void *default_value)
+{
+	const ProtobufCBinaryData *def = default_value;
+
+	return bd->data != NULL && (def == NULL || bd->data != def->data);
+}
+
+static size_t
+get_contiguous_message_size(const ProtobufCMessage *message)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	size_t size = contiguous_round(desc->sizeof_message);
+	unsigned f, i;
+
+	ASSERT_IS_MESSAGE(message);
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+		ProtobufCType type = field_type(field);
+		const void *member = STRUCT_MEMBER_P(message, field->offset);
+
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, message, field->quantifier_offset))
+			continue;	/* not the selected member of its oneof */
+
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, message, field->quantifier_offset);
+			const void *arr = *(void *const *) member;
+
+			if (n == 0 || arr == NULL)
+				continue;
+			size += contiguous_round(n * sizeof_elt_in_repeated_array(type));
+			for (i = 0; i < n; i++) {
+				if (type == PROTOBUF_C_TYPE_STRING) {
+					const char *s = ((char *const *) arr)[i];
+
+					if (string_is_owned(s, NULL))
+						size += contiguous_round(strlen(s) + 1);
+				} else if (type == PROTOBUF_C_TYPE_BYTES) {
+					size += contiguous_round(((const ProtobufCBinaryData *) arr)[i].len);
+				} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+					const ProtobufCMessage *sub = ((ProtobufCMessage *const *) arr)[i];
+
+					if (sub != NULL)
+						size += get_contiguous_message_size(sub);
+				}
+			}
+		} else if (type == PROTOBUF_C_TYPE_STRING) {
+			const char *s = *(char *const *) member;
+
+			if (string_is_owned(s, field->default_value))
+				size += contiguous_round(strlen(s) + 1);
+		} else if (type == PROTOBUF_C_TYPE_BYTES) {
+			const ProtobufCBinaryData *bd = member;
+
+			if (bytes_are_owned(bd, field->default_value))
+				size += contiguous_round(bd->len);
+		} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+			const ProtobufCMessage *sub = *(ProtobufCMessage *const *) member;
+
+			if (sub != NULL && sub != field->default_value)
+				size += get_contiguous_message_size(sub);
+		}
+	}
+
+	if (message->n_unknown_fields > 0) {
+		size += contiguous_round(message->n_unknown_fields *
+					 sizeof(ProtobufCMessageUnknownField));
+		for (i = 0; i < message->n_unknown_fields; i++)
+			size += contiguous_round(message->unknown_fields[i].len);
+	}
+	return size;
+}
+
+/* Take the next piece of the block: `len` bytes, copied from `data`. */
+static void *
+contiguous_append(uint8_t *output_buffer, size_t *used, const void *data, size_t len)
+{
+	void *rv;
+
+	if (len == 0)
+		return NULL;
+	rv = output_buffer + *used;
+	memcpy(rv, data, len);
+	*used += contiguous_round(len);
+	return rv;
+}
+
+/*
+ * Copy the message into `output_buffer`, which is aligned as an allocation is
+ * and has the get_contiguous_message_size() bytes; the copy is at its start.
+ * Returns the number of bytes used.
+ */
+static size_t
+pack_contiguous(const ProtobufCMessage *message, uint8_t *output_buffer)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	ProtobufCMessage *copy = (ProtobufCMessage *) output_buffer;
+	size_t used = 0;
+	unsigned f, i;
+
+	/* everything that is not a pointer is right already */
+	contiguous_append(output_buffer, &used, message, desc->sizeof_message);
+
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+		ProtobufCType type = field_type(field);
+		void *member = STRUCT_MEMBER_P(copy, field->offset);
+
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, copy, field->quantifier_offset))
+			continue;
+
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, copy, field->quantifier_offset);
+			void *arr = *(void **) member;
+
+			if (n == 0 || arr == NULL) {
+				*(void **) member = NULL;
+				continue;
+			}
+			arr = contiguous_append(output_buffer, &used, arr,
+						n * sizeof_elt_in_repeated_array(type));
+			*(void **) member = arr;
+			for (i = 0; i < n; i++) {
+				if (type == PROTOBUF_C_TYPE_STRING) {
+					char **s = (char **) arr + i;
+
+					if (string_is_owned(*s, NULL))
+						*s = contiguous_append(output_buffer, &used,
+								       *s, strlen(*s) + 1);
+				} else if (type == PROTOBUF_C_TYPE_BYTES) {
+					ProtobufCBinaryData *bd = (ProtobufCBinaryData *) arr + i;
+
+					bd->data = contiguous_append(output_buffer, &used,
+								     bd->data, bd->len);
+				} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+					ProtobufCMessage **sub = (ProtobufCMessage **) arr + i;
+
+					if (*sub != NULL) {
+						uint8_t *at = output_buffer + used;
+
+						used += pack_contiguous(*sub, at);
+						*sub = (ProtobufCMessage *) at;
+					}
+				}
+			}
+		} else if (type == PROTOBUF_C_TYPE_STRING) {
+			char **s = member;
+
+			if (string_is_owned(*s, field->default_value))
+				*s = contiguous_append(output_buffer, &used, *s, strlen(*s) + 1);
+		} else if (type == PROTOBUF_C_TYPE_BYTES) {
+			ProtobufCBinaryData *bd = member;
+
+			if (bytes_are_owned(bd, field->default_value))
+				bd->data = contiguous_append(output_buffer, &used, bd->data, bd->len);
+		} else if (type == PROTOBUF_C_TYPE_MESSAGE) {
+			ProtobufCMessage **sub = member;
+
+			if (*sub != NULL && *sub != field->default_value) {
+				uint8_t *at = output_buffer + used;
+
+				used += pack_contiguous(*sub, at);
+				*sub = (ProtobufCMessage *) at;
+			}
+		}
+	}
+
+	copy->unknown_fields = contiguous_append(output_buffer, &used, message->unknown_fields,
+		message->n_unknown_fields * sizeof(ProtobufCMessageUnknownField));
+	for (i = 0; i < copy->n_unknown_fields; i++)
+		copy->unknown_fields[i].data =
+			contiguous_append(output_buffer, &used, copy->unknown_fields[i].data,
+					  copy->unknown_fields[i].len);
+	return used;
+}
+
+ProtobufCMessage *
+protobuf_c_message_copy_contiguous(const ProtobufCMessage *message,
+				   ProtobufCAllocator *allocator)
+{
+	uint8_t *rv;
+	size_t size, used;
+
+	if (message == NULL)
+		return NULL;
+	if (allocator == NULL)
+		allocator = &protobuf_c__allocator;
+	size = get_contiguous_message_size(message);
+	rv = do_alloc(allocator, size);
+	if (rv == NULL)
+		return NULL;
+	used = pack_contiguous(message, rv);
+	assert(used == size);
+	(void) used;
+	return (ProtobufCMessage *) rv;
+}
+
 void
 protobuf_c_message_init(const ProtobufCMessageDescriptor * descriptor,
 			void *message)
 {
-	descriptor->message_init((ProtobufCMessage *) (message));
+	if (descriptor->default_instance != NULL)
+		memcpy(message, descriptor->default_instance, descriptor->sizeof_message);
+	else if (descriptor->message_init != NULL)
+		descriptor->message_init((ProtobufCMessage *) (message));
+	else	/* a descriptor made by hand, with neither */
+		message_init_generic(descriptor, (ProtobufCMessage *) message);
 }
 
 protobuf_c_boolean
@@ -3438,7 +3981,7 @@ protobuf_c_message_check(const ProtobufCMessage *message)
 
 	for (i = 0; i < message->descriptor->n_fields; i++) {
 		const ProtobufCFieldDescriptor *f = message->descriptor->fields + i;
-		ProtobufCType type = f->type;
+		ProtobufCType type = field_type(f);
 		ProtobufCLabel label = f->label;
 		void *field = STRUCT_MEMBER_P (message, f->offset);
 
@@ -3908,6 +4451,56 @@ protobuf_c_message_descriptor_get_field_by_name(const ProtobufCMessageDescriptor
 	field = desc->fields + desc->fields_sorted_by_name[start];
 	if (strcmp(field->name, name) == 0)
 		return field;
+	return NULL;
+}
+
+/* strcmp() of the NUL terminated `a` and the `n` bytes of `b`, which may
+ * hold NULs. */
+static int
+json_name_compare(const char *a, const char *b, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		unsigned char ca = (unsigned char) a[i], cb = (unsigned char) b[i];
+
+		if (ca == 0)
+			return -1;
+		if (ca != cb)
+			return ca < cb ? -1 : 1;
+	}
+	return a[n] == '\0' ? 0 : 1;
+}
+
+const ProtobufCFieldDescriptor *
+protobuf_c_message_descriptor_get_field_by_json_name(const ProtobufCMessageDescriptor *desc,
+						     const char *name,
+						     size_t len)
+{
+	const ProtobufCMessageDescriptorAux *aux;
+	unsigned lo = 0, hi;
+
+	if (desc == NULL || (aux = desc->aux) == NULL ||
+	    aux->struct_size < offsetof(ProtobufCMessageDescriptorAux, fields_sorted_by_json_name) +
+			       sizeof aux->fields_sorted_by_json_name ||
+	    aux->fields_sorted_by_json_name == NULL)
+		return NULL;
+	hi = desc->n_fields;
+	while (lo < hi) {
+		unsigned mid = lo + (hi - lo) / 2;
+		const ProtobufCFieldDescriptor *f = desc->fields + aux->fields_sorted_by_json_name[mid];
+		int c;
+
+		if (f->json_name == NULL)	/* not what the generator makes */
+			return NULL;
+		c = json_name_compare(f->json_name, name, len);
+		if (c == 0)
+			return f;
+		if (c < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
 	return NULL;
 }
 

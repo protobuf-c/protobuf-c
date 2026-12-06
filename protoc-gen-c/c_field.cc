@@ -104,18 +104,37 @@ static bool is_packable_type(google::protobuf::FieldDescriptor::Type type)
     //TYPE_MESSAGE
 }
 
+// protoc's default json_name: underscores removed, the letter after each
+// capitalized.
+static std::string DefaultJsonName(const std::string &name) {
+  std::string out;
+  bool up = false;
+  for (char c : name) {
+    if (c == '_') {
+      up = true;
+    } else if (up && c >= 'a' && c <= 'z') {
+      out += (char)(c - 'a' + 'A');
+      up = false;
+    } else {
+      out += c;
+      up = false;
+    }
+  }
+  return out;
+}
+
 void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::Printer* printer,
 							  bool optional_uses_has,
 							  const std::string &type_macro,
 							  const std::string &descriptor_addr) const
 {
   std::map<std::string, std::string> variables;
-  const google::protobuf::OneofDescriptor *oneof = descriptor_->containing_oneof();
+  const google::protobuf::OneofDescriptor *oneof = descriptor_->real_containing_oneof();
   const ProtobufCFileOptions opt = descriptor_->file()->options().GetExtension(pb_c_file);
   variables["TYPE"] = type_macro;
   variables["classname"] = FullNameToC(FieldScope(descriptor_)->full_name(), FieldScope(descriptor_)->file());
   variables["name"] = FieldName(descriptor_);
-  if (opt.use_oneof_field_name())
+  if (opt.use_oneof_field_name() && oneof != NULL)
     variables["proto_name"] = std::string(oneof->name());
   else
     variables["proto_name"] = std::string(descriptor_->name());
@@ -124,7 +143,7 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   if (oneof != NULL)
     variables["oneofname"] = CamelToLower(oneof->name());
 
-  if (FieldSyntax(descriptor_) == 3 &&
+  if (FieldHasImplicitPresence(descriptor_) &&
     GetFieldLabel(descriptor_) == LABEL_OPTIONAL) {
     variables["LABEL"] = "NONE";
     optional_uses_has = false;
@@ -136,23 +155,23 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
     variables["default_value"] = std::string("&")
                                + FullNameToLower(descriptor_->full_name(), descriptor_->file())
 			       + "__default_value";
-  } else if (FieldSyntax(descriptor_) == 3 &&
-    descriptor_->type() == google::protobuf::FieldDescriptor::TYPE_STRING) {
+  } else if (FieldHasImplicitPresence(descriptor_) &&
+    descriptor_->type() == google::protobuf::FieldDescriptor::TYPE_STRING &&
+    !descriptor_->options().GetExtension(pb_c_field).represented_as_binary_data()) {
+    // (a char *; a string kept as binary data has no default, like bytes)
     variables["default_value"] = "&protobuf_c_empty_string";
   } else {
     variables["default_value"] = "NULL";
   }
 
   variables["flags"] = "0";
+  variables["features"] = FeaturesReference(descriptor_);
 
+  // is_packed() accounts for the proto3 default and for the edition
+  // feature repeated_field_encoding.
   if (GetFieldLabel(descriptor_) == LABEL_REPEATED
    && is_packable_type (descriptor_->type())
-   && descriptor_->options().packed()) {
-    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_PACKED";
-  } else if (GetFieldLabel(descriptor_) == LABEL_REPEATED
-   && is_packable_type (descriptor_->type())
-   && FieldSyntax(descriptor_) == 3
-   && !descriptor_->options().has_packed()) {
+   && descriptor_->is_packed()) {
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_PACKED";
   }
 
@@ -161,6 +180,21 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
 
   if (oneof != NULL)
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_ONEOF";
+
+  if (descriptor_->is_map())
+    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_MAP";
+
+  if (descriptor_->options().GetExtension(pb_c_field).represented_as_binary_data())
+    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA";
+
+  // Always recorded (the lookup of a field by its JSON name needs it), unless
+  // the code is optimized for size, which has no names at all.
+  if (descriptor_->file()->options().has_optimize_for() &&
+      descriptor_->file()->options().optimize_for() ==
+      google::protobuf::FileOptions_OptimizeMode_CODE_SIZE)
+    variables["json_name"] = "NULL";
+  else
+    variables["json_name"] = "\"" + CEscape(descriptor_->json_name()) + "\"";
 
   // Eliminate codesmell "or with 0"
   if (variables["flags"].find("0 | ") == 0) {
@@ -200,7 +234,7 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   printer->Print(variables, "  $descriptor_addr$,\n");
   printer->Print(variables, "  $default_value$,\n");
   printer->Print(variables, "  $flags$,             /* flags */\n");
-  printer->Print(variables, "  0,NULL,NULL    /* reserved1,reserved2, etc */\n");
+  printer->Print(variables, "  0,$features$,$json_name$    /* reserved_flags,features,json_name */\n");
   printer->Print("},\n");
 }
 
@@ -216,6 +250,20 @@ FieldGeneratorMap::FieldGeneratorMap(const google::protobuf::Descriptor* descrip
 
 FieldGenerator* FieldGeneratorMap::MakeGenerator(const google::protobuf::FieldDescriptor* field) {
   const ProtobufCFieldOptions opt = field->options().GetExtension(pb_c_field);
+  if (opt.represented_as_binary_data()) {
+    // Any field that is a length-delimited string of bytes on the wire.
+    // (A group is not: it is delimited by a start and an end tag.)
+    switch (field->type()) {
+      case google::protobuf::FieldDescriptor::TYPE_STRING:
+      case google::protobuf::FieldDescriptor::TYPE_BYTES:
+      case google::protobuf::FieldDescriptor::TYPE_MESSAGE:
+        return new BytesFieldGenerator(field);
+      default:
+        GOOGLE_LOG(FATAL) << field->full_name()
+          << ": represented_as_binary_data is only for string, bytes and"
+             " message fields";
+    }
+  }
   switch (field->type()) {
     case google::protobuf::FieldDescriptor::TYPE_MESSAGE:
       return new MessageFieldGenerator(field);
