@@ -225,6 +225,29 @@ t_version_version_SOURCES = \
 t_version_version_LDADD = \
 	protobuf-c/libprotobuf-c.la
 
+# Manifests (generator option manifest-tag)
+check_PROGRAMS += \
+	t/manifest/manifest
+TESTS += \
+	t/manifest/manifest
+t_manifest_manifest_SOURCES = \
+	t/manifest/manifest.c \
+	t/manifest/a.pb-c.c \
+	t/manifest/b.pb-c.c \
+	t/manifest/c.pb-c.c \
+	mft-manifests.pb-c.c
+t_manifest_manifest_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/manifest/manifest.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=manifest-tag=mft:$(top_builddir) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto && touch $@
+t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h mft-manifests.pb-c.c mft-manifests.pb-c.h: t/manifest/manifest.stamp
+BUILT_SOURCES += \
+	t/manifest/manifest.stamp
+CLEANFILES += \
+	t/manifest/manifest.stamp
+EXTRA_DIST += \
+	t/manifest/a.proto t/manifest/b.proto t/manifest/c.proto
+
 # Issue #204
 check_PROGRAMS += \
 	t/issue204/issue204

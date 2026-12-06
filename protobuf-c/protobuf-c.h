@@ -393,6 +393,7 @@ typedef struct ProtobufCEnumValueIndex ProtobufCEnumValueIndex;
 typedef struct ProtobufCFeatures ProtobufCFeatures;
 typedef struct ProtobufCFieldDescriptor ProtobufCFieldDescriptor;
 typedef struct ProtobufCIntRange ProtobufCIntRange;
+typedef struct ProtobufCManifest ProtobufCManifest;
 typedef struct ProtobufCMessage ProtobufCMessage;
 typedef struct ProtobufCMessageDescriptor ProtobufCMessageDescriptor;
 typedef struct ProtobufCMessageDescriptorAux ProtobufCMessageDescriptorAux;
@@ -916,6 +917,41 @@ struct ProtobufCServiceDescriptor {
 	const ProtobufCMethodDescriptor	*methods;
 	/** Sort index of methods. */
 	const unsigned			*method_indices_by_name;
+};
+
+/**
+ * The descriptors of one .proto file, as lists: a handle on everything that a
+ * file defines, for code that has to find or enumerate types at run time
+ * without knowing the file (a registry of types, a reflection service, ...).
+ *
+ * protoc-gen-c makes one for each file it compiles when it is given the
+ * generator option `manifest-tag` (`protoc --c_out=manifest-tag=acme:dir
+ * a.proto b.proto`): an `extern const ProtobufCManifest` in the header of the
+ * file, named `<tag>__<file name as an identifier>__manifest`, where the file
+ * name is escaped as for the other symbols that are named after a file (every
+ * character but letters and digits is `_` and two hex digits, so `a/b.proto`
+ * is `a_2fb_2eproto`). The tag names the source distribution that the files are
+ * part of, so that the manifests of different libraries do not clash (a package
+ * may well be spread over several files and several libraries, so it is not
+ * the package that names a manifest). The run also makes `<tag>-manifests.pb-c.h`
+ * and `.c`, with an array of the manifests of all the files that were given to
+ * protoc together, `<tag>__manifests[]`, and its length, `<tag>__n_manifests`.
+ *
+ * The lists have every message (nested ones and the entries of maps included,
+ * each message before those nested in it, in the order of declaration), then
+ * every enum (those of the file, then those nested in each message in the
+ * order of the messages), then every service, of the file. The structure only
+ * grows at the end: read a member only if `struct_size` covers it.
+ */
+struct ProtobufCManifest {
+	/** sizeof(ProtobufCManifest) in the code that made it. */
+	size_t				struct_size;
+	size_t				n_messages;
+	const ProtobufCMessageDescriptor *const	*messages;
+	size_t				n_enums;
+	const ProtobufCEnumDescriptor *const	*enums;
+	size_t				n_services;
+	const ProtobufCServiceDescriptor *const	*services;
 };
 
 /**

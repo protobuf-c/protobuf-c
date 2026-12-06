@@ -334,6 +334,22 @@ if(BUILD_PROTOC)
     target_include_directories(test-defaults PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-defaults protobuf-c)
 
+    add_custom_command(
+      OUTPUT t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c
+             t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h
+             mft-manifests.pb-c.c mft-manifests.pb-c.h
+      COMMAND
+        ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        -I${MAIN_DIR} ${TEST_DIR}/manifest/a.proto ${TEST_DIR}/manifest/b.proto
+        ${TEST_DIR}/manifest/c.proto --c_out=manifest-tag=mft:${CMAKE_CURRENT_BINARY_DIR}
+      DEPENDS protoc-gen-c)
+    add_executable(
+      test-manifest ${TEST_DIR}/manifest/manifest.c t/manifest/a.pb-c.c
+                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifests.pb-c.c)
+    target_include_directories(test-manifest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-manifest protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -421,6 +437,7 @@ if(BUILD_TESTS)
   if(TEST_EDITIONS)
     add_test(test-editions test-editions)
   endif()
+  add_test(test-manifest test-manifest)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -431,7 +448,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-version
+      test-issue220 test-issue251 test-binary-data test-manifest test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

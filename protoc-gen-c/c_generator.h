@@ -67,6 +67,7 @@
 #define PROTOBUF_C_PROTOC_GEN_C_C_GENERATOR_H__
 
 #include <string>
+#include <vector>
 
 #include <google/protobuf/compiler/code_generator.h>
 
@@ -100,6 +101,13 @@ class PROTOBUF_C_EXPORT CGenerator : public google::protobuf::compiler::CodeGene
     return FEATURE_PROTO3_OPTIONAL;
 #endif
   }
+
+  // Generates the files of all the .proto files of a run, and then, if the
+  // generator option manifest-tag is given, <tag>-manifests.pb-c.[ch].
+  bool GenerateAll(const std::vector<const google::protobuf::FileDescriptor*>& files,
+                   const std::string& parameter,
+                   google::protobuf::compiler::GeneratorContext* generator_context,
+                   std::string* error) const;
 
 #if GOOGLE_PROTOBUF_VERSION >= 5026000
   google::protobuf::Edition GetMinimumEdition() const { return google::protobuf::Edition::EDITION_PROTO2; }
