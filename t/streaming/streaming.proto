@@ -11,3 +11,7 @@ service Counter {
   rpc Up(stream Req) returns (Rsp);
   rpc Both(stream Req) returns (stream Rsp);
 }
+
+service Other {
+  rpc Unary(Req) returns (Rsp);
+}

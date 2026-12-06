@@ -144,7 +144,8 @@ typedef enum {
  * There is no flow control: a producer that finds messages piling up, because the
  * consumer is not asking for them, has to slow its own source.
  *
- * Generated services use ProtobufCPushStream, not this. Streams are for one
+ * Generated services use ProtobufCPushStream, not this, except for
+ * synchronous services (ProtobufCSyncService). Streams are for one
  * thread, unless whoever provides one says otherwise.
  */
 struct ProtobufCPullStream {
@@ -280,6 +281,17 @@ PROTOBUF_C__API
 void
 protobuf_c_pull_stream_free_message(ProtobufCPullStream *stream,
 				    ProtobufCMessage *message);
+
+/**
+ * A stream that has failed already: its first protobuf_c_pull_stream_get_message()
+ * says PROTOBUF_C_PULL_ERROR with `error` (the message is copied). For a
+ * producer that cannot start. Returns NULL if there is no memory.
+ */
+PROTOBUF_C__API
+ProtobufCPullStream *
+protobuf_c_pull_stream_alloc_failed(const ProtobufCMessageDescriptor *descriptor,
+				    ProtobufCAllocator *allocator,
+				    const ProtobufCError *error);
 
 /** For the producer: call the stream's ready(), if it has one. */
 PROTOBUF_C__API

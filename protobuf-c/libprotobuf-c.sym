@@ -16,6 +16,15 @@ global:
         protobuf_c_service_destroy;
         protobuf_c_service_generated_init;
         protobuf_c_service_invoke_internal;
+        protobuf_c_sync_service_destroy;
+        protobuf_c_sync_service_invoke;
+        protobuf_c_sync_service_free_message;
+        protobuf_c_sync_service_default_free_message;
+        protobuf_c_sync_service_generated_init;
+        protobuf_c_sync_service_invoke_internal;
+        protobuf_c_sync_error_clear;
+        protobuf_c_sync_call_result_clear;
+        protobuf_c_sync_call_result_take;
         protobuf_c_version;
         protobuf_c_version_number;
 local:
@@ -30,6 +39,7 @@ global:
 LIBPROTOBUF_C_2.0.0 {
 global:
         protobuf_c_pull_stream_alloc;
+        protobuf_c_pull_stream_alloc_failed;
         protobuf_c_pull_stream_close;
         protobuf_c_pull_stream_free;
         protobuf_c_pull_stream_free_message;

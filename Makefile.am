@@ -389,9 +389,16 @@ EXTRA_DIST += \
 
 # Streaming service descriptors and dispatch
 check_PROGRAMS += \
-	t/streaming/streaming
+	t/streaming/streaming \
+	t/streaming/sync-service
 TESTS += \
-	t/streaming/streaming
+	t/streaming/streaming \
+	t/streaming/sync-service
+t_streaming_sync_service_SOURCES = \
+	t/streaming/sync-service.c \
+	t/streaming/streaming.pb-c.c
+t_streaming_sync_service_LDADD = \
+	protobuf-c/libprotobuf-c.la
 t_streaming_streaming_SOURCES = \
 	t/streaming/streaming.c \
 	t/streaming/streaming.pb-c.c

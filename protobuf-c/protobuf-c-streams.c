@@ -179,6 +179,69 @@ protobuf_c_pull_stream_alloc(const ProtobufCMessageDescriptor *descriptor,
 	return stream;
 }
 
+/* a stream's producer_data when it has failed already */
+typedef struct {
+	ProtobufCErrorCode code;
+	char *text;			/* NULL, or follows this struct */
+} FailedStream;
+
+static ProtobufCPullResult
+failed_get_message(ProtobufCPullStream *stream, ProtobufCMessage **message_out,
+		   ProtobufCError *error_out)
+{
+	const FailedStream *f = stream->producer_data;
+
+	(void) message_out;
+	error_out->code = f->code;
+	error_out->message = f->text;
+	return PROTOBUF_C_PULL_ERROR;
+}
+
+static void
+failed_free_message(ProtobufCPullStream *stream, ProtobufCMessage *message)
+{
+	(void) stream;
+	(void) message;
+}
+
+static void
+failed_destroy(ProtobufCPullStream *stream)
+{
+	stream->allocator->free(stream->allocator->allocator_data,
+				stream->producer_data);
+}
+
+ProtobufCPullStream *
+protobuf_c_pull_stream_alloc_failed(const ProtobufCMessageDescriptor *descriptor,
+				    ProtobufCAllocator *allocator,
+				    const ProtobufCError *error)
+{
+	ProtobufCPullStream *stream =
+		protobuf_c_pull_stream_alloc(descriptor, allocator);
+	size_t len = error->message != NULL ? strlen(error->message) + 1 : 0;
+	FailedStream *f;
+
+	if (stream == NULL)
+		return NULL;
+	f = stream->allocator->alloc(stream->allocator->allocator_data,
+				     sizeof(*f) + len);
+	if (f == NULL) {
+		protobuf_c_pull_stream_free(stream);
+		return NULL;
+	}
+	f->code = error->code;
+	f->text = NULL;
+	if (len > 0) {
+		f->text = (char *) (f + 1);
+		memcpy(f->text, error->message, len);
+	}
+	stream->producer_data = f;
+	stream->get_message = failed_get_message;
+	stream->free_message = failed_free_message;
+	stream->producer_destroy = failed_destroy;
+	return stream;
+}
+
 void
 protobuf_c_pull_stream_free(ProtobufCPullStream *stream)
 {
