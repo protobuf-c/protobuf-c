@@ -87,6 +87,9 @@ for (size_t i = 0; i < protobuf_c_registry_namespace_n_messages(ns); i++)
 typedef struct ProtobufCRegistry ProtobufCRegistry;
 /* Google__Protobuf__FileDescriptorSet, of "google/protobuf/descriptor.pb-c.h" */
 struct Google__Protobuf__FileDescriptorSet;
+struct Google__Protobuf__DescriptorProto;
+struct Google__Protobuf__EnumDescriptorProto;
+struct Google__Protobuf__ServiceDescriptorProto;
 typedef struct ProtobufCRegistryNamespace ProtobufCRegistryNamespace;
 
 /** Make an empty registry. `allocator` may be NULL for malloc and free. NULL
@@ -478,6 +481,85 @@ protobuf_c_registry_add_file_descriptor_set_data(
 	ProtobufCRegistryResult *result);
 
 /** @} */
+
+/**
+ * \defgroup describing Making descriptor.proto messages from descriptors
+ *
+ * The other way round: a descriptor, generated or made by a registry, is
+ * described by the messages of descriptor.proto (see
+ * <google/protobuf/descriptor.pb-c.h>), which can be packed, to be sent to a
+ * peer or written with a descriptor set, and read again by
+ * protobuf_c_registry_add_file_descriptor_set().
+ *
+ * A runtime descriptor keeps less than the .proto file said, so what is made
+ * is an approximation that agrees on the wire and in JSON:
+ *
+ *  - file names and imports are made up;
+ *  - oneofs are named "oneof_<first field>";
+ *  - the syntax of a type is deduced (proto2 or proto3; never editions);
+ *  - custom options, comments, reserved ranges, extensions and the extension
+ *    ranges are lost, and so is the declaration order of fields and values.
+ *
+ * Descriptors without names (optimize_for = CODE_SIZE) cannot be described:
+ * the functions return NULL.
+ *
+ * Each function returns one result, allocated with `allocator` (NULL for
+ * malloc), which is freed as a whole by protobuf_c_descriptor_proto_free().
+ * NULL is returned if memory runs out or a descriptor has no name. Nothing in
+ * a result may be freed separately; the result does not refer to the
+ * descriptors it was made from.
+ *
+ * @{
+ */
+
+/**
+ * One message type. The entry types of its map fields are its nested types;
+ * other nested types are not included, since a runtime descriptor does not
+ * list them (use protobuf_c_file_descriptor_set_new() for those). Whether the
+ * message is proto3 is deduced from it alone.
+ */
+PROTOBUF_C__API
+struct Google__Protobuf__DescriptorProto *
+protobuf_c_descriptor_proto_new(const ProtobufCMessageDescriptor *message,
+				ProtobufCAllocator *allocator);
+
+PROTOBUF_C__API
+struct Google__Protobuf__EnumDescriptorProto *
+protobuf_c_enum_descriptor_proto_new(const ProtobufCEnumDescriptor *enum_descriptor,
+				     ProtobufCAllocator *allocator);
+
+PROTOBUF_C__API
+struct Google__Protobuf__ServiceDescriptorProto *
+protobuf_c_service_descriptor_proto_new(const ProtobufCServiceDescriptor *service,
+					ProtobufCAllocator *allocator);
+
+/** What to describe; everything these refer to is described too. */
+typedef struct ProtobufCDescriptorList {
+	size_t n_messages;
+	const ProtobufCMessageDescriptor *const *messages;
+	size_t n_enums;
+	const ProtobufCEnumDescriptor *const *enums;
+	size_t n_services;
+	const ProtobufCServiceDescriptor *const *services;
+} ProtobufCDescriptorList;
+
+/**
+ * A set of files that together define everything in `list` and what it refers
+ * to, each after the files it imports. There is a file for each package and
+ * syntax; where that would make imports circular, the types of the packages
+ * involved get files of their own (types that refer to each other sharing
+ * one). A type that is nested in a message that was not reached is put in an
+ * empty message of that name.
+ */
+PROTOBUF_C__API
+struct Google__Protobuf__FileDescriptorSet *
+protobuf_c_file_descriptor_set_new(const ProtobufCDescriptorList *list,
+				   ProtobufCAllocator *allocator);
+
+/** Free a result of one of the functions above. NULL is allowed. */
+PROTOBUF_C__API
+void
+protobuf_c_descriptor_proto_free(void *result);
 
 /** @} */
 

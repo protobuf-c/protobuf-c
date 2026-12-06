@@ -69,6 +69,7 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-registry-build.c \
 	protobuf-c/protobuf-c-registry-build.h \
 	protobuf-c/protobuf-c-registry-descriptors.c \
+	protobuf-c/protobuf-c-registry-describe.c \
 	protobuf-c/google/protobuf/descriptor.pb-c.c \
 	protobuf-c/google/protobuf/descriptor.pb-c.h
 
@@ -298,6 +299,33 @@ EXTRA_DIST += \
 	t/registry/registry-top.proto \
 	t/registry/registry-root.proto \
 	t/test-assert.h
+
+# Descriptors described by descriptor.proto messages: against what protoc
+# makes of the same files (which it also checks: see the test below)
+check_PROGRAMS += \
+	t/describe/describe
+TESTS += \
+	t/describe/describe
+t_describe_describe_SOURCES = \
+	t/describe/describe.c \
+	t/describe/a1.pb-c.c \
+	t/describe/a2.pb-c.c \
+	t/describe/b1.pb-c.c \
+	t/describe/b2.pb-c.c \
+	t/describe/main.pb-c.c
+t_describe_describe_LDADD = \
+	protobuf-c/libprotobuf-c.la
+# one run makes all of them: a stamp stands for them
+t/describe/describe.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/describe/a1.proto $(top_srcdir)/t/describe/a2.proto $(top_srcdir)/t/describe/b1.proto $(top_srcdir)/t/describe/b2.proto $(top_srcdir)/t/describe/main.proto
+	$(AM_V_GEN)$(MKDIR_P) t/describe && @PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) --include_imports --descriptor_set_out=t/describe/protoc.desc $(top_srcdir)/t/describe/a1.proto $(top_srcdir)/t/describe/a2.proto $(top_srcdir)/t/describe/b1.proto $(top_srcdir)/t/describe/b2.proto $(top_srcdir)/t/describe/main.proto && touch $@
+t/describe/a1.pb-c.c t/describe/a1.pb-c.h t/describe/a2.pb-c.c t/describe/a2.pb-c.h t/describe/b1.pb-c.c t/describe/b1.pb-c.h t/describe/b2.pb-c.c t/describe/b2.pb-c.h t/describe/main.pb-c.c t/describe/main.pb-c.h t/describe/protoc.desc: t/describe/describe.stamp
+BUILT_SOURCES += \
+	t/describe/describe.stamp
+CLEANFILES += \
+	t/describe/describe.stamp t/describe/protoc.desc t/describe/ours.desc
+EXTRA_DIST += \
+	t/describe/a1.proto t/describe/a2.proto t/describe/b1.proto \
+	t/describe/b2.proto t/describe/main.proto
 
 # The .proto parser, against generated code
 check_PROGRAMS += \

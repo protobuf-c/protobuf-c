@@ -1,0 +1,32 @@
+syntax = "proto3";
+package rc.deep;
+import "t/describe/a1.proto";
+import "t/describe/b2.proto";
+
+enum Mood { CALM = 0; GLAD = 2; SAD = -1; }
+
+message Outer {
+  // reached only through its nested types
+  message Middle {
+    enum Kind { NONE = 0; SOME = 1; }
+    Kind kind = 1;
+  }
+}
+
+message Req {
+  int32 n = 1;
+  repeated int64 nums = 3;
+  repeated int64 unpacked = 4 [packed = false];
+  map<int32, Mood> moods = 5;
+  Mood mood = 6;
+  oneof pick { Outer.Middle middle = 7; bytes raw = 8; }
+}
+
+message Rsp { ra.X x = 1; rb.Z z = 2; Outer.Middle.Kind kind = 3; }
+
+service Thing {
+  rpc Unary(Req) returns (Rsp);
+  rpc Down(Req) returns (stream Rsp);
+  rpc Up(stream Req) returns (Rsp);
+  rpc Both(stream Req) returns (stream Rsp);
+}

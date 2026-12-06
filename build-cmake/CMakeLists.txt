@@ -90,6 +90,7 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-parse.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-build.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-descriptors.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
@@ -380,6 +381,30 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-registry protobuf-c)
 
+    # Descriptors described by descriptor.proto messages: against what protoc
+    # makes of the same files, which also checks what we make
+    set(DESCRIBE_GEN)
+    foreach(p a1 a2 b1 b2 main)
+      list(APPEND DESCRIBE_GEN t/describe/${p}.pb-c.c t/describe/${p}.pb-c.h)
+    endforeach()
+    add_custom_command(
+      OUTPUT ${DESCRIBE_GEN} t/describe/protoc.desc
+      COMMAND
+        ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        -I${MAIN_DIR} --c_out=${CMAKE_CURRENT_BINARY_DIR} --include_imports
+        --descriptor_set_out=${CMAKE_CURRENT_BINARY_DIR}/t/describe/protoc.desc
+        ${TEST_DIR}/describe/a1.proto ${TEST_DIR}/describe/a2.proto
+        ${TEST_DIR}/describe/b1.proto ${TEST_DIR}/describe/b2.proto
+        ${TEST_DIR}/describe/main.proto
+      DEPENDS protoc-gen-c ${TEST_DIR}/describe/a1.proto
+              ${TEST_DIR}/describe/a2.proto ${TEST_DIR}/describe/b1.proto
+              ${TEST_DIR}/describe/b2.proto ${TEST_DIR}/describe/main.proto)
+    add_executable(test-describe ${TEST_DIR}/describe/describe.c ${DESCRIBE_GEN})
+    target_include_directories(test-describe PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-describe protobuf-c)
+
     # The .proto parser, against generated code
     generate_test_sources(${TEST_DIR}/registry/parse-proto2.proto
                           t/registry/parse-proto2.pb-c.c
@@ -542,6 +567,17 @@ if(BUILD_TESTS)
   add_test(test-manifest test-manifest)
   add_test(test-registry test-registry)
   add_test(test-registry-parse test-registry-parse)
+  add_test(NAME test-describe
+           COMMAND test-describe ${CMAKE_CURRENT_BINARY_DIR}/t/describe/protoc.desc
+                   ${CMAKE_CURRENT_BINARY_DIR}/t/describe/ours.desc)
+  # protoc refuses a set with circular imports, unresolved names and the like
+  add_test(NAME test-describe-protoc
+           COMMAND ${PROTOBUF_PROTOC_EXECUTABLE}
+                   --descriptor_set_in=${CMAKE_CURRENT_BINARY_DIR}/t/describe/ours.desc
+                   --descriptor_set_out=${CMAKE_CURRENT_BINARY_DIR}/t/describe/checked.desc
+                   protobuf_c/rc.deep/p3.proto)
+  set_tests_properties(test-describe PROPERTIES FIXTURES_SETUP described)
+  set_tests_properties(test-describe-protoc PROPERTIES FIXTURES_REQUIRED described)
   if(TEST_REGISTRY_DESCRIPTORS)
     add_test(NAME test-registry-descriptors
              COMMAND test-registry-descriptors
@@ -561,7 +597,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-streaming test-sync-service test-version
+      test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")
