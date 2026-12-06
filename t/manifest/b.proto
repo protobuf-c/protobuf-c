@@ -1,5 +1,15 @@
 syntax = "proto3";
-package mf;
 
-// Only an enum: no messages, no services.
-enum OnlyEnum { ONLY_ZERO = 0; }
+package mt.core;
+
+import "t/manifest/a.proto";
+
+message Line {
+  Point from = 1;
+  Point to = 2;
+}
+
+message Circle {
+  Point center = 1;
+  int32 radius = 2;
+}

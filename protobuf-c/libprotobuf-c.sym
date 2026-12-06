@@ -46,6 +46,45 @@ global:
 
 LIBPROTOBUF_C_2.0.0 {
 global:
+        protobuf_c_registry_add_enum;
+        protobuf_c_registry_add_file_descriptor_set;
+        protobuf_c_registry_add_file_descriptor_set_data;
+        protobuf_c_registry_add_manifest;
+        protobuf_c_registry_add_manifests;
+        protobuf_c_registry_add_message;
+        protobuf_c_registry_add_message_deep;
+        protobuf_c_registry_add_service;
+        protobuf_c_registry_add_service_deep;
+        protobuf_c_registry_error;
+        protobuf_c_registry_find_enum;
+        protobuf_c_registry_find_message;
+        protobuf_c_registry_find_namespace;
+        protobuf_c_registry_find_service;
+        protobuf_c_registry_free;
+        protobuf_c_registry_json_resolve;
+        protobuf_c_registry_namespace_enum;
+        protobuf_c_registry_namespace_find_enum;
+        protobuf_c_registry_namespace_find_message;
+        protobuf_c_registry_namespace_find_namespace;
+        protobuf_c_registry_namespace_find_service;
+        protobuf_c_registry_namespace_foreach_enum;
+        protobuf_c_registry_namespace_foreach_message;
+        protobuf_c_registry_namespace_foreach_service;
+        protobuf_c_registry_namespace_full_name;
+        protobuf_c_registry_namespace_message;
+        protobuf_c_registry_namespace_n_enums;
+        protobuf_c_registry_namespace_n_messages;
+        protobuf_c_registry_namespace_n_namespaces;
+        protobuf_c_registry_namespace_n_services;
+        protobuf_c_registry_namespace_name;
+        protobuf_c_registry_namespace_namespace;
+        protobuf_c_registry_namespace_parent;
+        protobuf_c_registry_namespace_service;
+        protobuf_c_registry_new;
+        protobuf_c_registry_parse_proto_string;
+        protobuf_c_registry_result_clear;
+        protobuf_c_registry_root;
+        google__protobuf__*;
         protobuf_c_pull_stream_alloc;
         protobuf_c_pull_stream_alloc_failed;
         protobuf_c_pull_stream_close;

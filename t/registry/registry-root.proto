@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+message Rootless {
+  int32 n = 1;
+}

@@ -44,3 +44,6 @@ mft-manifests.pb-c.*
 *.pb-c.h
 *.pb.cc
 *.pb.h
+# descriptor.proto, compiled into libprotobuf-c, is kept in the tree
+!/protobuf-c/google/protobuf/descriptor.pb-c.c
+!/protobuf-c/google/protobuf/descriptor.pb-c.h

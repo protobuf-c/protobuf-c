@@ -85,7 +85,12 @@ get_filename_component(MAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR} PATH)
 set(TEST_DIR ${MAIN_DIR}/t)
 
 add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-streams.c)
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-streams.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-registry.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-registry-parse.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-registry-build.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-registry-descriptors.c
+                       ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -335,21 +340,95 @@ if(BUILD_PROTOC)
     target_include_directories(test-defaults PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-defaults protobuf-c)
 
+    # Manifests: three files in one run with manifest-tag=mt, which also makes
+    # mt-manifests.pb-c.[ch]; the test puts them in a registry
+    set(MANIFEST_OUTPUTS
+        t/manifest/a.pb-c.c t/manifest/a.pb-c.h
+        t/manifest/b.pb-c.c t/manifest/b.pb-c.h
+        t/manifest/sub/c.pb-c.c t/manifest/sub/c.pb-c.h
+        mt-manifests.pb-c.c mt-manifests.pb-c.h)
     add_custom_command(
-      OUTPUT t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c
-             t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h
-             mft-manifests.pb-c.c mft-manifests.pb-c.h
+      OUTPUT ${MANIFEST_OUTPUTS}
       COMMAND
         ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
         ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
         -I${MAIN_DIR} ${TEST_DIR}/manifest/a.proto ${TEST_DIR}/manifest/b.proto
-        ${TEST_DIR}/manifest/c.proto --c_out=manifest-tag=mft:${CMAKE_CURRENT_BINARY_DIR}
-      DEPENDS protoc-gen-c)
-    add_executable(
-      test-manifest ${TEST_DIR}/manifest/manifest.c t/manifest/a.pb-c.c
-                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifests.pb-c.c)
-    target_include_directories(test-manifest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+        ${TEST_DIR}/manifest/sub/c.proto
+        --c_out=manifest-tag=mt:${CMAKE_CURRENT_BINARY_DIR}
+      DEPENDS protoc-gen-c ${TEST_DIR}/manifest/a.proto
+              ${TEST_DIR}/manifest/b.proto ${TEST_DIR}/manifest/sub/c.proto)
+    add_executable(test-manifest ${TEST_DIR}/manifest/manifest.c
+                                 ${MANIFEST_OUTPUTS})
+    target_include_directories(test-manifest PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-manifest protobuf-c)
+
+    # The registry
+    generate_test_sources(${TEST_DIR}/registry/registry.proto
+                          t/registry/registry.pb-c.c t/registry/registry.pb-c.h)
+    generate_test_sources(${TEST_DIR}/registry/registry-top.proto
+                          t/registry/registry-top.pb-c.c
+                          t/registry/registry-top.pb-c.h)
+    generate_test_sources(${TEST_DIR}/registry/registry-root.proto
+                          t/registry/registry-root.pb-c.c
+                          t/registry/registry-root.pb-c.h)
+    add_executable(test-registry ${TEST_DIR}/registry/registry.c
+                   t/registry/registry.pb-c.c t/registry/registry.pb-c.h
+                   t/registry/registry-top.pb-c.c t/registry/registry-top.pb-c.h
+                   t/registry/registry-root.pb-c.c t/registry/registry-root.pb-c.h)
+    target_include_directories(test-registry PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-registry protobuf-c)
+
+    # The .proto parser, against generated code
+    generate_test_sources(${TEST_DIR}/registry/parse-proto2.proto
+                          t/registry/parse-proto2.pb-c.c
+                          t/registry/parse-proto2.pb-c.h)
+    generate_test_sources(${TEST_DIR}/registry/all-types.proto
+                          t/registry/all-types.pb-c.c
+                          t/registry/all-types.pb-c.h)
+    add_executable(test-registry-parse ${TEST_DIR}/registry/parse.c
+                   t/registry/parse-proto2.pb-c.c t/registry/parse-proto2.pb-c.h
+                   t/registry/all-types.pb-c.c t/registry/all-types.pb-c.h)
+    target_include_directories(test-registry-parse PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_compile_definitions(test-registry-parse PRIVATE
+                               SRCDIR="${MAIN_DIR}")
+    target_link_libraries(test-registry-parse protobuf-c)
+
+    # FileDescriptorSets that protoc writes, against generated code (editions
+    # need protoc >= 27)
+    if(NOT Protobuf_VERSION VERSION_LESS 27)
+      generate_test_sources(${TEST_DIR}/registry/svc.proto
+                            t/registry/svc.pb-c.c t/registry/svc.pb-c.h)
+      set(DESC_SETS)
+      foreach(set svc editions group)
+        set(out ${CMAKE_CURRENT_BINARY_DIR}/t/registry/${set}.desc)
+        add_custom_command(
+          OUTPUT ${out}
+          COMMAND ${CMAKE_COMMAND} ARGS -E make_directory
+                  ${CMAKE_CURRENT_BINARY_DIR}/t/registry
+          COMMAND ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+                  ${PROTOBUF_PROTOC_EXECUTABLE} -I${MAIN_DIR}
+                  --include_imports --descriptor_set_out=${out}
+                  ${TEST_DIR}/registry/${set}.proto
+                  $<$<STREQUAL:${set},svc>:${TEST_DIR}/registry/all-types.proto>
+          DEPENDS ${TEST_DIR}/registry/${set}.proto)
+        list(APPEND DESC_SETS ${out})
+      endforeach()
+      add_custom_target(registry-desc-sets ALL DEPENDS ${DESC_SETS})
+      add_executable(test-registry-descriptors ${TEST_DIR}/registry/descriptors.c
+                     t/registry/svc.pb-c.c t/registry/svc.pb-c.h
+                     t/registry/parse-proto2.pb-c.c t/registry/parse-proto2.pb-c.h
+                     t/registry/all-types.pb-c.c t/registry/all-types.pb-c.h)
+      target_include_directories(test-registry-descriptors PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_compile_definitions(test-registry-descriptors PRIVATE
+                                 SRCDIR="${MAIN_DIR}")
+      target_link_libraries(test-registry-descriptors protobuf-c)
+      add_dependencies(test-registry-descriptors registry-desc-sets)
+      set(TEST_REGISTRY_DESCRIPTORS TRUE)
+    endif()
 
     generate_test_sources(${TEST_DIR}/streaming/streaming.proto
                           t/streaming/streaming.pb-c.c
@@ -401,9 +480,12 @@ install(
   RUNTIME DESTINATION bin)
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-registry.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
+install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
+        DESTINATION include/google/protobuf)
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h DESTINATION include)
 install(
@@ -458,6 +540,15 @@ if(BUILD_TESTS)
     add_test(test-editions test-editions)
   endif()
   add_test(test-manifest test-manifest)
+  add_test(test-registry test-registry)
+  add_test(test-registry-parse test-registry-parse)
+  if(TEST_REGISTRY_DESCRIPTORS)
+    add_test(NAME test-registry-descriptors
+             COMMAND test-registry-descriptors
+                     ${CMAKE_CURRENT_BINARY_DIR}/t/registry/svc.desc
+                     ${CMAKE_CURRENT_BINARY_DIR}/t/registry/editions.desc
+                     ${CMAKE_CURRENT_BINARY_DIR}/t/registry/group.desc)
+  endif()
   add_test(test-streaming test-streaming)
   add_test(test-sync-service test-sync-service)
   add_test(test-version test-version)
@@ -470,7 +561,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-manifest test-streaming test-sync-service test-version
+      test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-streaming test-sync-service test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

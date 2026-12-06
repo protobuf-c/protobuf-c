@@ -1,0 +1,3 @@
+edition = "2023";
+package grp;
+message M { M sub = 1 [features.message_encoding = DELIMITED]; }

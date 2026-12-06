@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package mt.extra;
+
+import "t/manifest/b.proto";
+
+enum Mode {
+  M0 = 0;
+}
+
+message Scene {
+  mt.core.Line line = 1;
+  oneof pick {
+    mt.core.Circle circle = 2;
+    string note = 3;
+  }
+}

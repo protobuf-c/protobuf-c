@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package reg.sub;
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  RED = 1;
+}
+
+message Outer {
+  message Inner {
+    Color color = 1;
+  }
+  Inner inner = 1;
+  map<string, Inner> by_name = 2;
+  Outer self = 3;
+}
+
+message Other {
+  Outer outer = 1;
+}
+
+service Svc {
+  rpc Ping(Outer) returns (Other);
+}
