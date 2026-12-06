@@ -364,8 +364,9 @@ void MessageGenerator::GenerateClosureTypedef(google::protobuf::io::Printer* pri
   vars["name"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   printer->Print(vars,
                  "typedef void (*$name$_Closure)\n"
-		 "                 (const $name$ *message,\n"
-		 "                  void *closure_data);\n");
+                 "                 (const $name$ *message,\n"
+                 "                  const ProtobufCError *error,\n"
+                 "                  void *closure_data);\n");
 }
 
 static int

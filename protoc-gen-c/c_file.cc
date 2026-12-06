@@ -139,6 +139,20 @@ static bool HasNonFiniteDefault(const google::protobuf::Descriptor* message) {
   return false;
 }
 
+// Whether any service of `file` has a method that takes or returns a stream.
+static bool HasStreamingMethod(const google::protobuf::FileDescriptor* file) {
+  for (int i = 0; i < file->service_count(); i++) {
+    const google::protobuf::ServiceDescriptor* service = file->service(i);
+    for (int j = 0; j < service->method_count(); j++) {
+      if (service->method(j)->client_streaming() ||
+          service->method(j)->server_streaming()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   std::string filename_identifier = FilenameIdentifier(file_->name());
 
@@ -152,12 +166,16 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "#ifndef PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "#define PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "\n"
-    "#include <protobuf-c/protobuf-c.h>\n"
-    "\n"
-    "PROTOBUF_C__BEGIN_DECLS\n"
-    "\n",
+    "#include <protobuf-c/protobuf-c.h>\n",
     "filename", file_->name(),
     "filename_identifier", filename_identifier);
+  if (HasStreamingMethod(file_)) {
+    printer->Print("#include <protobuf-c/protobuf-c-streams.h>\n");
+  }
+  printer->Print(
+    "\n"
+    "PROTOBUF_C__BEGIN_DECLS\n"
+    "\n");
 
   // for INFINITY and NAN
   for (int i = 0; i < file_->message_type_count(); i++) {

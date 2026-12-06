@@ -45,11 +45,14 @@ lib_LTLIBRARIES += \
 
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-streams.h \
 	protobuf-c/protobuf-c.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
-	protobuf-c/protobuf-c.h
+	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-streams.c \
+	protobuf-c/protobuf-c-streams.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
@@ -433,6 +436,30 @@ EXTRA_DIST += \
 
 #
 #
+
+# Streaming service descriptors and dispatch
+check_PROGRAMS += \
+	t/streaming/streaming \
+	t/streaming/sync-service
+TESTS += \
+	t/streaming/streaming \
+	t/streaming/sync-service
+t_streaming_sync_service_SOURCES = \
+	t/streaming/sync-service.c \
+	t/streaming/streaming.pb-c.c
+t_streaming_sync_service_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t_streaming_streaming_SOURCES = \
+	t/streaming/streaming.c \
+	t/streaming/streaming.pb-c.c
+t_streaming_streaming_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/streaming/streaming.pb-c.c t/streaming/streaming.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/streaming/streaming.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/streaming/streaming.proto
+BUILT_SOURCES += \
+	t/streaming/streaming.pb-c.c t/streaming/streaming.pb-c.h
+EXTRA_DIST += \
+	t/streaming/streaming.proto
 #
 
 check_PROGRAMS += \

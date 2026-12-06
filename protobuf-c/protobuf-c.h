@@ -382,6 +382,7 @@ struct ProtobufCMessageUnknownField;
 struct ProtobufCMethodDescriptor;
 struct ProtobufCService;
 struct ProtobufCServiceDescriptor;
+struct ProtobufCSyncService;
 
 typedef struct ProtobufCAllocator ProtobufCAllocator;
 typedef struct ProtobufCBinaryData ProtobufCBinaryData;
@@ -399,13 +400,49 @@ typedef struct ProtobufCMessageDescriptor ProtobufCMessageDescriptor;
 typedef struct ProtobufCMessageDescriptorAux ProtobufCMessageDescriptorAux;
 typedef struct ProtobufCMessageUnknownField ProtobufCMessageUnknownField;
 typedef struct ProtobufCMethodDescriptor ProtobufCMethodDescriptor;
+typedef struct ProtobufCPullStream ProtobufCPullStream;	/* opaque here */
 typedef struct ProtobufCService ProtobufCService;
 typedef struct ProtobufCServiceDescriptor ProtobufCServiceDescriptor;
+typedef struct ProtobufCSyncService ProtobufCSyncService;
+typedef struct ProtobufCPushStream ProtobufCPushStream;	/* opaque here */
 
 /** Boolean type. */
 typedef int protobuf_c_boolean;
 
-typedef void (*ProtobufCClosure)(const ProtobufCMessage *, void *closure_data);
+/** Error codes: the same numbers as gRPC's status codes. */
+typedef enum {
+	PROTOBUF_C_ERROR_OK = 0,	/**< never in a ProtobufCError */
+	PROTOBUF_C_ERROR_CANCELLED = 1,
+	PROTOBUF_C_ERROR_UNKNOWN = 2,
+	PROTOBUF_C_ERROR_INVALID_ARGUMENT = 3,
+	PROTOBUF_C_ERROR_DEADLINE_EXCEEDED = 4,
+	PROTOBUF_C_ERROR_NOT_FOUND = 5,
+	PROTOBUF_C_ERROR_ALREADY_EXISTS = 6,
+	PROTOBUF_C_ERROR_PERMISSION_DENIED = 7,
+	PROTOBUF_C_ERROR_RESOURCE_EXHAUSTED = 8,
+	PROTOBUF_C_ERROR_FAILED_PRECONDITION = 9,
+	PROTOBUF_C_ERROR_ABORTED = 10,
+	PROTOBUF_C_ERROR_OUT_OF_RANGE = 11,
+	PROTOBUF_C_ERROR_UNIMPLEMENTED = 12,
+	PROTOBUF_C_ERROR_INTERNAL = 13,
+	PROTOBUF_C_ERROR_UNAVAILABLE = 14,
+	PROTOBUF_C_ERROR_DATA_LOSS = 15,
+	PROTOBUF_C_ERROR_UNAUTHENTICATED = 16
+} ProtobufCErrorCode;
+
+/** Why something failed. Valid only during the call it is passed to. */
+typedef struct {
+	ProtobufCErrorCode code;
+	const char *message;		/**< may be NULL */
+} ProtobufCError;
+
+/**
+ * The outcome of a call with one response: exactly one of `response` and
+ * `error` is non-NULL. Called exactly once.
+ */
+typedef void (*ProtobufCClosure)(const ProtobufCMessage *response,
+				 const ProtobufCError *error,
+				 void *closure_data);
 typedef void (*ProtobufCMessageInit)(ProtobufCMessage *);
 typedef void (*ProtobufCServiceDestroy)(ProtobufCService *);
 
@@ -878,22 +915,136 @@ struct ProtobufCMethodDescriptor {
 	const ProtobufCMessageDescriptor	*input;
 	/** Output message descriptor. */
 	const ProtobufCMessageDescriptor	*output;
+	/**
+	 * Bitwise OR of `PROTOBUF_C_METHOD_*_STREAMING` flags. Zero for a plain
+	 * (unary) method.
+	 */
+	unsigned				flags;
 };
 
+/** Bits of `ProtobufCMethodDescriptor::flags`: the client sends a stream. */
+#define PROTOBUF_C_METHOD_INPUT_STREAMING	(1u << 0)
+/** The server sends a stream. */
+#define PROTOBUF_C_METHOD_OUTPUT_STREAMING	(1u << 1)
+
 /**
- * Service.
+ * The arguments of ProtobufCService::invoke(). Which are used depends on the
+ * kind of method, as its descriptor says; the others are NULL:
+ *
+ *     kind              input  requests  responses  closure
+ *     unary             yes    -         -          yes
+ *     server streaming  yes    -         yes        -
+ *     client streaming  -      yes       -          yes
+ *     bidirectional     -      yes       yes        -
+ *
+ * The caller allocates the streams, and fills in the producer's part of
+ * `requests` and the consumer's part of `responses`.
+ *
+ * The struct is the caller's, valid only during invoke(). Members may be added
+ * at the end: read one only if `struct_size` covers it.
+ */
+typedef struct {
+	size_t struct_size;		/**< sizeof(ProtobufCInvokeData) */
+	unsigned method_index;
+	const ProtobufCMessage *input;
+	ProtobufCPushStream *requests;
+	ProtobufCPushStream *responses;
+	ProtobufCClosure closure;
+	void *closure_data;
+} ProtobufCInvokeData;
+
+/**
+ * An instance of a service.
  */
 struct ProtobufCService {
 	/** Service descriptor. */
 	const ProtobufCServiceDescriptor *descriptor;
-	/** Function to invoke the service. */
+	/**
+	 * Call a method; see ProtobufCInvokeData for what is passed.
+	 *
+	 * The outcome always arrives exactly once: through `closure`, or by the
+	 * end() or error() of `responses`, possibly before invoke() returns.
+	 *
+	 * When invoke() returns, the consumer's part of `requests` is filled in.
+	 * The caller must then finish that stream, even if the outcome has
+	 * already arrived; an error on it cancels the call.
+	 */
 	void (*invoke)(ProtobufCService *service,
-		       unsigned method_index,
-		       const ProtobufCMessage *input,
-		       ProtobufCClosure closure,
-		       void *closure_data);
+		       const ProtobufCInvokeData *data);
 	/** Function to destroy the service. */
 	void (*destroy)(ProtobufCService *service);
+};
+
+/**
+ * The outcome of a synchronous call with one response. A successful call has
+ * `error.code` PROTOBUF_C_ERROR_OK and a `response`; a failed one has an
+ * error, whose `message` (if any) is allocated with malloc(), and no response.
+ * Release it with protobuf_c_sync_call_result_clear().
+ */
+typedef struct {
+	ProtobufCError error;
+	ProtobufCMessage *response;
+} ProtobufCSyncCallResult;
+
+/**
+ * The arguments of ProtobufCSyncService::invoke(). Which are used depends on
+ * the kind of method, as its descriptor says; the others are NULL:
+ *
+ *     kind              input  requests  result  responses
+ *     unary             yes    -         yes     -
+ *     server streaming  yes    -         -       yes
+ *     client streaming  -      yes       yes     -
+ *     bidirectional     -      yes       -       yes
+ *
+ * `result` and `responses` point to where the outcome is stored.
+ * invoke() waits for what it can: a result is complete when it returns, and
+ * a stream of responses is waited on by whoever reads it.
+ *
+ * The struct is the caller's, valid only during invoke(). Members may be added
+ * at the end: read one only if `struct_size` covers it.
+ */
+typedef struct {
+	size_t struct_size;		/**< sizeof(ProtobufCSyncInvokeData) */
+	unsigned method_index;
+	const ProtobufCMessage *input;
+	ProtobufCPullStream *requests;	/**< the callee closes it */
+	ProtobufCSyncCallResult *result;
+	ProtobufCPullStream **responses;
+} ProtobufCSyncInvokeData;
+
+/**
+ * An instance of a service whose methods wait: the same methods as a
+ * ProtobufCService, for a caller that has nothing to do until the answer
+ * comes. A method with one response returns it (or an error), and one with
+ * many gives a ProtobufCPullStream to read them from. A service of either
+ * sort may be built on the other; that is up to whoever provides the service.
+ *
+ * A caller uses the generated helpers (named for the method, ending in
+ * "__sync"), which check the service and the kind of method and call
+ * protobuf_c_sync_service_invoke().
+ */
+struct ProtobufCSyncService {
+	/** Service descriptor. */
+	const ProtobufCServiceDescriptor *descriptor;
+	/**
+	 * Call a method; see ProtobufCSyncInvokeData for what is passed, and
+	 * protobuf_c_sync_service_invoke() for what the caller may rely on.
+	 *
+	 * A stream of requests is closed exactly once by whoever has it, the
+	 * callee. A stream of responses must be closed by the caller.
+	 */
+	void (*invoke)(ProtobufCSyncService *service,
+		       const ProtobufCSyncInvokeData *data);
+	/**
+	 * Release a response of this service's, which was valid until now (the
+	 * message is known to have a valid descriptor). Services of the same
+	 * sort will usually share their implementation: the generated code sets
+	 * protobuf_c_sync_service_default_free_message().
+	 */
+	void (*free_message)(ProtobufCSyncService *service,
+			     ProtobufCMessage *message);
+	/** Function to destroy the service. */
+	void (*destroy)(ProtobufCSyncService *service);
 };
 
 /**
@@ -1263,6 +1414,69 @@ PROTOBUF_C__API
 void
 protobuf_c_service_destroy(ProtobufCService *service);
 
+/** Free a synchronous service. */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_destroy(ProtobufCSyncService *service);
+
+/**
+ * Call a method of a synchronous service: what the generated helpers do.
+ * `expected` is the descriptor of the service that the caller means to call.
+ * If `service` is not of that service, or `data` does not suit the method (an
+ * index out of range, an argument of the wrong kind or type), the service is not
+ * called: the result is INVALID_ARGUMENT, or for a method with a stream of
+ * responses a stream that fails with it, and a stream of requests is closed.
+ * So after this, `data->result` is filled in, or `*data->responses` is a
+ * stream (NULL only if there is no memory).
+ */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_invoke(ProtobufCSyncService *service,
+			       const ProtobufCServiceDescriptor *expected,
+			       const ProtobufCSyncInvokeData *data);
+
+/**
+ * Release a response of `service`. The message must be one of its responses.
+ * NULL is ignored; otherwise the message's descriptor is checked before
+ * `service->free_message` is called.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_free_message(ProtobufCSyncService *service,
+				     void *message);
+
+/** The `free_message` of a service whose responses are what
+ *  protobuf_c_message_free_unpacked() frees with the default allocator. */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_default_free_message(ProtobufCSyncService *service,
+					     ProtobufCMessage *message);
+
+/** Free the message of an error that a synchronous call returned, and clear
+ *  it to OK. */
+PROTOBUF_C__API
+void
+protobuf_c_sync_error_clear(ProtobufCError *error);
+
+/** Release the error and the response of `result` (as
+ *  protobuf_c_sync_service_free_message()), leaving it OK and empty. */
+PROTOBUF_C__API
+void
+protobuf_c_sync_call_result_clear(ProtobufCSyncService *service,
+				  ProtobufCSyncCallResult *result);
+
+/**
+ * For the generated helpers of a method with one response: return the response
+ * of `result` (NULL if it failed), moving the error to `*error_out`, which may
+ * be NULL if the caller does not want it (it is cleared). An error is released
+ * with protobuf_c_sync_error_clear(), a response with
+ * protobuf_c_sync_service_free_message().
+ */
+PROTOBUF_C__API
+ProtobufCMessage *
+protobuf_c_sync_call_result_take(ProtobufCSyncCallResult *result,
+				 ProtobufCError *error_out);
+
 /**
  * Look up a `ProtobufCMethodDescriptor` by name.
  *
@@ -1337,12 +1551,26 @@ protobuf_c_service_generated_init(
 
 PROTOBUF_C__API
 void
-protobuf_c_service_invoke_internal(
-	ProtobufCService *service,
-	unsigned method_index,
-	const ProtobufCMessage *input,
-	ProtobufCClosure closure,
-	void *closure_data);
+protobuf_c_service_invoke_internal(ProtobufCService *service,
+				   const ProtobufCInvokeData *data);
+
+/** As protobuf_c_service_generated_init(), for a ProtobufCSyncService. */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_generated_init(
+	ProtobufCSyncService *service,
+	const ProtobufCServiceDescriptor *descriptor,
+	void (*destroy)(ProtobufCSyncService *));
+
+/**
+ * The `invoke` of generated synchronous services: it calls the method of the
+ * service's own struct, which has one function per method after the
+ * ProtobufCSyncService, with the signatures the generated code gives them.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_sync_service_invoke_internal(ProtobufCSyncService *service,
+					const ProtobufCSyncInvokeData *data);
 
 /**@}*/
 

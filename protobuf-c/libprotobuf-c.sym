@@ -16,6 +16,15 @@ global:
         protobuf_c_service_destroy;
         protobuf_c_service_generated_init;
         protobuf_c_service_invoke_internal;
+        protobuf_c_sync_service_destroy;
+        protobuf_c_sync_service_invoke;
+        protobuf_c_sync_service_free_message;
+        protobuf_c_sync_service_default_free_message;
+        protobuf_c_sync_service_generated_init;
+        protobuf_c_sync_service_invoke_internal;
+        protobuf_c_sync_error_clear;
+        protobuf_c_sync_call_result_clear;
+        protobuf_c_sync_call_result_take;
         protobuf_c_version;
         protobuf_c_version_number;
 local:
@@ -33,4 +42,23 @@ global:
         protobuf_c_message_validate_utf8;
         protobuf_c_validate_utf8;
         protobuf_c_validate_utf8_strict;
+} LIBPROTOBUF_C_1.3.0;
+
+LIBPROTOBUF_C_2.0.0 {
+global:
+        protobuf_c_pull_stream_alloc;
+        protobuf_c_pull_stream_alloc_failed;
+        protobuf_c_pull_stream_close;
+        protobuf_c_pull_stream_free;
+        protobuf_c_pull_stream_free_message;
+        protobuf_c_pull_stream_get_message;
+        protobuf_c_pull_stream_ready;
+        protobuf_c_push_stream_alloc;
+        protobuf_c_push_stream_cancel;
+        protobuf_c_push_stream_discard;
+        protobuf_c_push_stream_end;
+        protobuf_c_push_stream_error;
+        protobuf_c_push_stream_free;
+        protobuf_c_push_stream_message;
+        protobuf_c_push_stream_pause;
 } LIBPROTOBUF_C_1.3.0;

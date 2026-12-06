@@ -289,7 +289,6 @@ bool CGenerator::Generate(const google::protobuf::FileDescriptor* file,
 
   // -----------------------------------------------------------------
 
-
   std::string basename = StripProto(file->name());
   basename.append(".pb-c");
 
