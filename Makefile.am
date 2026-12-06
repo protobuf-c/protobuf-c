@@ -663,7 +663,7 @@ EXTRA_DIST += \
 CLEANFILES += $(BUILT_SOURCES)
 
 dist-hook:
-	rm -f `find $(distdir) -name '*.pb-c.[ch]' -o -name '*.pb.cc' -o -name '*.pb.h'`
+	rm -f `find $(distdir) \( -name '*.pb-c.[ch]' -o -name '*.pb.cc' -o -name '*.pb.h' \) ! -path '$(distdir)/protobuf-c/google/protobuf/descriptor.pb-c.[ch]'`
 
 install-data-hook:
 	$(MKDIR_P) $(DESTDIR)$(includedir)/google/protobuf-c
