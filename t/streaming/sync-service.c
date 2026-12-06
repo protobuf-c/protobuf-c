@@ -154,7 +154,7 @@ responses_stream(int n, int times, ProtobufCPullStream *requests)
 /* ---- the service ---- */
 
 static Streaming__Rsp *
-my_unary(Streaming__Counter_SyncService *s, const Streaming__Req *in,
+my_unary(Streaming__Counter_SyncSvc *s, const Streaming__Req *in,
 	 ProtobufCError *error)
 {
 	(void) s;
@@ -169,7 +169,7 @@ my_unary(Streaming__Counter_SyncService *s, const Streaming__Req *in,
 }
 
 static ProtobufCPullStream *
-my_down(Streaming__Counter_SyncService *s, const Streaming__Req *in)
+my_down(Streaming__Counter_SyncSvc *s, const Streaming__Req *in)
 {
 	(void) s;
 	if (in->n == 99) {
@@ -184,7 +184,7 @@ my_down(Streaming__Counter_SyncService *s, const Streaming__Req *in)
 }
 
 static Streaming__Rsp *
-my_up(Streaming__Counter_SyncService *s, ProtobufCPullStream *requests,
+my_up(Streaming__Counter_SyncSvc *s, ProtobufCPullStream *requests,
       ProtobufCError *error)
 {
 	int sum = 0;
@@ -215,7 +215,7 @@ my_up(Streaming__Counter_SyncService *s, ProtobufCPullStream *requests,
 }
 
 static ProtobufCPullStream *
-my_both(Streaming__Counter_SyncService *s, ProtobufCPullStream *requests)
+my_both(Streaming__Counter_SyncSvc *s, ProtobufCPullStream *requests)
 {
 	(void) s;
 	return responses_stream(0, 10, requests);
@@ -224,7 +224,7 @@ my_both(Streaming__Counter_SyncService *s, ProtobufCPullStream *requests)
 static int frees_by_service;
 
 static void
-my_free_message(ProtobufCSyncService *s, ProtobufCMessage *m)
+my_free_message(ProtobufCSyncSvc *s, ProtobufCMessage *m)
 {
 	(void) s;
 	frees_by_service++;
@@ -235,38 +235,38 @@ my_free_message(ProtobufCSyncService *s, ProtobufCMessage *m)
 /* ---- the tests ---- */
 
 static void
-test_unary(ProtobufCSyncService *svc)
+test_unary(ProtobufCSyncSvc *svc)
 {
 	Streaming__Req in = STREAMING__REQ__INIT;
 	ProtobufCError err = { PROTOBUF_C_ERROR_OK, NULL };
 	Streaming__Rsp *rsp;
 
 	in.n = 21;
-	rsp = streaming__counter__unary__sync(svc, &in, &err);
+	rsp = streaming__counter__sync_svc__unary(svc, &in, &err);
 	assert(rsp != NULL && rsp->n == 42);
 	assert(err.code == PROTOBUF_C_ERROR_OK && err.message == NULL);
-	protobuf_c_sync_service_free_message(svc, rsp);
+	protobuf_c_sync_svc_free_message(svc, rsp);
 
 	in.n = -1;
-	rsp = streaming__counter__unary__sync(svc, &in, &err);
+	rsp = streaming__counter__sync_svc__unary(svc, &in, &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_NOT_FOUND);
 	assert(strcmp(err.message, "negative") == 0);
 	protobuf_c_sync_error_clear(&err);
 	assert(err.code == PROTOBUF_C_ERROR_OK && err.message == NULL);
 
 	in.n = 1000;
-	rsp = streaming__counter__unary__sync(svc, &in, &err);
+	rsp = streaming__counter__sync_svc__unary(svc, &in, &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_INTERNAL);
 	protobuf_c_sync_error_clear(&err);
 
 	/* the error may be left out; the response may be NULL to free */
 	in.n = -1;
-	assert(streaming__counter__unary__sync(svc, &in, NULL) == NULL);
-	protobuf_c_sync_service_free_message(svc, NULL);
+	assert(streaming__counter__sync_svc__unary(svc, &in, NULL) == NULL);
+	protobuf_c_sync_svc_free_message(svc, NULL);
 }
 
 static void
-test_down(ProtobufCSyncService *svc)
+test_down(ProtobufCSyncSvc *svc)
 {
 	Streaming__Req in = STREAMING__REQ__INIT;
 	ProtobufCPullStream *s;
@@ -275,7 +275,7 @@ test_down(ProtobufCSyncService *svc)
 	int sum = 0, n = 0;
 
 	in.n = 4;
-	s = streaming__counter__down__sync(svc, &in);
+	s = streaming__counter__sync_svc__down(svc, &in);
 	assert(s != NULL);
 	while (protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_MESSAGE) {
@@ -287,7 +287,7 @@ test_down(ProtobufCSyncService *svc)
 	protobuf_c_pull_stream_close(s);
 
 	in.n = 99;			/* a stream that fails at once */
-	s = streaming__counter__down__sync(svc, &in);
+	s = streaming__counter__sync_svc__down(svc, &in);
 	assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_ERROR);
 	assert(e.code == PROTOBUF_C_ERROR_NOT_FOUND &&
@@ -295,14 +295,14 @@ test_down(ProtobufCSyncService *svc)
 	protobuf_c_pull_stream_close(s);
 
 	in.n = -1;			/* the method gave none */
-	s = streaming__counter__down__sync(svc, &in);
+	s = streaming__counter__sync_svc__down(svc, &in);
 	assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_ERROR);
 	assert(e.code == PROTOBUF_C_ERROR_INTERNAL);
 	protobuf_c_pull_stream_close(s);
 
 	in.n = 3;			/* closing early cancels */
-	s = streaming__counter__down__sync(svc, &in);
+	s = streaming__counter__sync_svc__down(svc, &in);
 	assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_MESSAGE);
 	protobuf_c_pull_stream_free_message(s, m);
@@ -310,18 +310,18 @@ test_down(ProtobufCSyncService *svc)
 }
 
 static void
-test_up(ProtobufCSyncService *svc)
+test_up(ProtobufCSyncSvc *svc)
 {
 	ProtobufCError err;
 	Streaming__Rsp *rsp;
 	int before = requests_closed;
 
-	rsp = streaming__counter__up__sync(svc, requests_stream(5, 0), &err);
+	rsp = streaming__counter__sync_svc__up(svc, requests_stream(5, 0), &err);
 	assert(rsp != NULL && rsp->n == 15 && err.code == PROTOBUF_C_ERROR_OK);
-	protobuf_c_sync_service_free_message(svc, rsp);
+	protobuf_c_sync_svc_free_message(svc, rsp);
 	assert(requests_closed == before + 1);
 
-	rsp = streaming__counter__up__sync(svc, requests_stream(3, 1), &err);
+	rsp = streaming__counter__sync_svc__up(svc, requests_stream(3, 1), &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_DATA_LOSS);
 	assert(strcmp(err.message, "damaged") == 0);	/* copied: the stream is gone */
 	protobuf_c_sync_error_clear(&err);
@@ -329,9 +329,9 @@ test_up(ProtobufCSyncService *svc)
 }
 
 static void
-test_both(ProtobufCSyncService *svc)
+test_both(ProtobufCSyncSvc *svc)
 {
-	ProtobufCPullStream *s = streaming__counter__both__sync(svc,
+	ProtobufCPullStream *s = streaming__counter__sync_svc__both(svc,
 						requests_stream(3, 0));
 	ProtobufCMessage *m;
 	ProtobufCError e;
@@ -347,7 +347,7 @@ test_both(ProtobufCSyncService *svc)
 	assert(requests_closed == before + 1);
 
 	/* the requests fail: so do the responses */
-	s = streaming__counter__both__sync(svc, requests_stream(2, 1));
+	s = streaming__counter__sync_svc__both(svc, requests_stream(2, 1));
 	assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_MESSAGE);
 	protobuf_c_pull_stream_free_message(s, m);
@@ -360,10 +360,10 @@ test_both(ProtobufCSyncService *svc)
 }
 
 static void
-test_checks(ProtobufCSyncService *svc)
+test_checks(ProtobufCSyncSvc *svc)
 {
 	/* a service of another kind (here: the helper is given the wrong one) */
-	Streaming__Other_SyncService other = { STREAMING__OTHER__SYNC_BASE_INIT };
+	Streaming__Other_SyncSvc other = { STREAMING__OTHER__SYNC_SVC_BASE_INIT };
 	Streaming__Req in = STREAMING__REQ__INIT;
 	ProtobufCError err;
 	ProtobufCSyncCallResult result = { { PROTOBUF_C_ERROR_OK, NULL }, NULL };
@@ -374,12 +374,12 @@ test_checks(ProtobufCSyncService *svc)
 	ProtobufCError e;
 	int before = requests_closed;
 
-	assert(streaming__counter__unary__sync(&other.base, &in, &err) == NULL);
+	assert(streaming__counter__sync_svc__unary(&other.base, &in, &err) == NULL);
 	assert(err.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 	protobuf_c_sync_error_clear(&err);
 
 	/* a stream of requests is closed even when the call is refused */
-	s = streaming__counter__both__sync(&other.base, requests_stream(1, 0));
+	s = streaming__counter__sync_svc__both(&other.base, requests_stream(1, 0));
 	assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
 	       PROTOBUF_C_PULL_ERROR && e.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 	protobuf_c_pull_stream_close(s);
@@ -387,7 +387,7 @@ test_checks(ProtobufCSyncService *svc)
 
 	/* a method index that is out of range; an input of the wrong type */
 	data.method_index = 9;
-	protobuf_c_sync_service_invoke(svc, &streaming__counter__descriptor, &data);
+	protobuf_c_sync_svc_invoke(svc, &streaming__counter__svc_descriptor, &data);
 	assert(result.error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 	protobuf_c_sync_call_result_clear(svc, &result);
 	{
@@ -395,18 +395,18 @@ test_checks(ProtobufCSyncService *svc)
 
 		data.method_index = 0;
 		data.input = &wrong.base;
-		protobuf_c_sync_service_invoke(svc,
-				&streaming__counter__descriptor, &data);
+		protobuf_c_sync_svc_invoke(svc,
+				&streaming__counter__svc_descriptor, &data);
 		assert(result.error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 		protobuf_c_sync_call_result_clear(svc, &result);
 	}
 	/* a method the service does not implement */
 	{
-		Streaming__Counter_SyncService empty;
+		Streaming__Counter_SyncSvc empty;
 
-		streaming__counter__sync_init(&empty, NULL);
+		streaming__counter__sync_svc_init(&empty, NULL);
 		in.n = 1;
-		assert(streaming__counter__unary__sync(&empty.base, &in, &err) == NULL);
+		assert(streaming__counter__sync_svc__unary(&empty.base, &in, &err) == NULL);
 		assert(err.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
 		protobuf_c_sync_error_clear(&err);
 	}
@@ -415,7 +415,7 @@ test_checks(ProtobufCSyncService *svc)
 static int destroyed;
 
 static void
-my_destroy(Streaming__Counter_SyncService *s)
+my_destroy(Streaming__Counter_SyncSvc *s)
 {
 	(void) s;
 	destroyed++;
@@ -424,11 +424,11 @@ my_destroy(Streaming__Counter_SyncService *s)
 int
 main(void)
 {
-	Streaming__Counter_SyncService svc = STREAMING__COUNTER__SYNC_INIT(my_);
-	Streaming__Counter_SyncService init_svc;
+	Streaming__Counter_SyncSvc svc = STREAMING__COUNTER__SYNC_SVC_INIT(my_);
+	Streaming__Counter_SyncSvc init_svc;
 
 	svc.base.free_message = my_free_message;
-	svc.base.destroy = (void (*)(ProtobufCSyncService *)) my_destroy;
+	svc.base.destroy = (void (*)(ProtobufCSyncSvc *)) my_destroy;
 	test_unary(&svc.base);
 	test_down(&svc.base);
 	test_up(&svc.base);
@@ -436,13 +436,13 @@ main(void)
 	test_checks(&svc.base);
 	assert(responses_live == 0);	/* everything was released */
 	assert(frees_by_service > 0);	/* by the service's own hook */
-	protobuf_c_sync_service_destroy(&svc.base);
+	protobuf_c_sync_svc_destroy(&svc.base);
 	assert(destroyed == 1);
 
 	/* __sync_init sets the default hook: and nothing implemented */
-	streaming__counter__sync_init(&init_svc, NULL);
+	streaming__counter__sync_svc_init(&init_svc, NULL);
 	assert(init_svc.base.free_message ==
-	       protobuf_c_sync_service_default_free_message);
+	       protobuf_c_sync_svc_default_free_message);
 	assert(init_svc.unary == NULL);
 
 	printf("sync-service: ok (%d streams)\n", streams_closed);

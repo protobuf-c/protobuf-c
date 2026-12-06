@@ -133,8 +133,8 @@ static const ProtobufCError negative = {
 static const ProtobufCError cancelled = { PROTOBUF_C_ERROR_CANCELLED, NULL };
 
 static void
-my_unary(Streaming__Counter_Service *s, const Streaming__Req *in,
-	 Streaming__Rsp_Closure cl, void *d)
+my_unary(Streaming__Counter_Svc *s, const Streaming__Req *in,
+	 Streaming__Rsp_SvcClosure cl, void *d)
 {
 	Streaming__Rsp rsp = STREAMING__RSP__INIT;
 	(void) s;
@@ -200,7 +200,7 @@ count_down(ProtobufCPushStream *responses)
 
 /* server streaming: n, n-1, ..., 1 */
 static void
-my_down(Streaming__Counter_Service *s, const Streaming__Req *in,
+my_down(Streaming__Counter_Svc *s, const Streaming__Req *in,
 	ProtobufCPushStream *responses)
 {
 	Producer *w;
@@ -222,7 +222,7 @@ my_down(Streaming__Counter_Service *s, const Streaming__Req *in,
 
 /* client streaming: the sum, if all of it arrives */
 typedef struct {
-	Streaming__Rsp_Closure cl;
+	Streaming__Rsp_SvcClosure cl;
 	void *d;
 	int sum;
 } Upload;
@@ -266,8 +266,8 @@ upload_destroy(ProtobufCPushStream *s)
 static int reject_uploads;
 
 static void
-my_up(Streaming__Counter_Service *s, ProtobufCPushStream *requests,
-      Streaming__Rsp_Closure cl, void *d)
+my_up(Streaming__Counter_Svc *s, ProtobufCPushStream *requests,
+      Streaming__Rsp_SvcClosure cl, void *d)
 {
 	Upload *u;
 	(void) s;
@@ -311,7 +311,7 @@ echo_error(ProtobufCPushStream *s, const ProtobufCError *e)
 }
 
 static void
-my_both(Streaming__Counter_Service *s, ProtobufCPushStream *requests,
+my_both(Streaming__Counter_Svc *s, ProtobufCPushStream *requests,
 	ProtobufCPushStream *responses)
 {
 	(void) s;
@@ -326,7 +326,7 @@ my_both(Streaming__Counter_Service *s, ProtobufCPushStream *requests,
 static void
 test_descriptor(void)
 {
-	const ProtobufCServiceDescriptor *d = &streaming__counter__descriptor;
+	const ProtobufCSvcDescriptor *d = &streaming__counter__svc_descriptor;
 	static const unsigned want[] = {
 		0,
 		PROTOBUF_C_METHOD_OUTPUT_STREAMING,
@@ -336,27 +336,28 @@ test_descriptor(void)
 	};
 	unsigned i;
 
-	assert(d->n_methods == 4);
+	assert(d->service == &streaming__counter__descriptor);
+	assert(d->service->n_methods == 4);
 	for (i = 0; i < 4; i++)
-		assert(d->methods[i].flags == want[i]);
+		assert(protobuf_c_svc_descriptor_method_flags(d, i) == want[i]);
 }
 
 static void
-test_unary(ProtobufCService *s)
+test_unary(ProtobufCSvc *s)
 {
 	Streaming__Req req = STREAMING__REQ__INIT;
 	Outcome o = { 0, 0, PROTOBUF_C_ERROR_OK };
 
 	req.n = 41;
-	streaming__counter__unary(s, &req, on_rsp, &o);
+	streaming__counter__svc__unary(s, &req, on_rsp, &o);
 	assert(o.calls == 1 && o.value == 42);
 	req.n = -1;
-	streaming__counter__unary(s, &req, on_rsp, &o);
+	streaming__counter__svc__unary(s, &req, on_rsp, &o);
 	assert(o.calls == 2 && o.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 }
 
 static void
-test_server_streaming(ProtobufCService *s)
+test_server_streaming(ProtobufCSvc *s)
 {
 	Streaming__Req req = STREAMING__REQ__INIT;
 
@@ -365,7 +366,7 @@ test_server_streaming(ProtobufCService *s)
 
 		req.n = 4;
 		producers_freed = 0;
-		streaming__counter__down(s, &req, sink_stream(&k));
+		streaming__counter__svc__down(s, &req, sink_stream(&k));
 		assert(k.n == 4 && k.sum == 10 && k.ended == 1 && !k.errors);
 		assert(k.destroyed == 1 && producers_freed == 1);
 	}
@@ -374,7 +375,7 @@ test_server_streaming(ProtobufCService *s)
 
 		req.n = -1;
 		producers_freed = 0;
-		streaming__counter__down(s, &req, sink_stream(&k));
+		streaming__counter__svc__down(s, &req, sink_stream(&k));
 		assert(k.n == 0 && !k.ended && k.errors == 1);
 		assert(k.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 		assert(k.destroyed == 1);
@@ -386,7 +387,7 @@ test_server_streaming(ProtobufCService *s)
 		k.cancel_after = 2;
 		req.n = 100;
 		producers_freed = 0;
-		streaming__counter__down(s, &req, sink_stream(&k));
+		streaming__counter__svc__down(s, &req, sink_stream(&k));
 		assert(k.n == 2 && !k.ended && k.errors == 1);
 		assert(k.code == PROTOBUF_C_ERROR_CANCELLED);
 		assert(k.destroyed == 1 && producers_freed == 1);
@@ -399,7 +400,7 @@ test_server_streaming(ProtobufCService *s)
 		req.n = 5;
 		producers_freed = 0;
 		responses = sink_stream(&k);
-		streaming__counter__down(s, &req, responses);
+		streaming__counter__svc__down(s, &req, responses);
 		assert(k.n == 3 && !k.ended && !k.errors);
 		assert(k.destroyed == 0 && producers_freed == 0);
 		assert(held == responses);
@@ -412,7 +413,7 @@ test_server_streaming(ProtobufCService *s)
 }
 
 static void
-test_client_streaming(ProtobufCService *s)
+test_client_streaming(ProtobufCSvc *s)
 {
 	Streaming__Req req = STREAMING__REQ__INIT;
 	Streaming__Rsp wrong = STREAMING__RSP__INIT;
@@ -421,7 +422,7 @@ test_client_streaming(ProtobufCService *s)
 	int i;
 
 	up = request_stream();
-	streaming__counter__up(s, up, on_rsp, &o);
+	streaming__counter__svc__up(s, up, on_rsp, &o);
 	/* a message of the wrong type is refused */
 	assert(!protobuf_c_push_stream_message(up, &wrong.base));
 	for (i = 1; i <= 3; i++) {
@@ -435,7 +436,7 @@ test_client_streaming(ProtobufCService *s)
 
 	/* an upload that fails is never mistaken for a complete one */
 	up = request_stream();
-	streaming__counter__up(s, up, on_rsp, &o);
+	streaming__counter__svc__up(s, up, on_rsp, &o);
 	protobuf_c_push_stream_message(up, &req.base);
 	protobuf_c_push_stream_error(up, &cancelled);
 	assert(o.calls == 2 && o.code == PROTOBUF_C_ERROR_CANCELLED);
@@ -445,7 +446,7 @@ test_client_streaming(ProtobufCService *s)
 	/* rejected at once: the caller still writes and finishes */
 	reject_uploads = 1;
 	up = request_stream();
-	streaming__counter__up(s, up, on_rsp, &o);
+	streaming__counter__svc__up(s, up, on_rsp, &o);
 	assert(o.calls == 3 && o.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 	assert(protobuf_c_push_stream_message(up, &req.base));
 	protobuf_c_push_stream_end(up);
@@ -458,14 +459,14 @@ test_client_streaming(ProtobufCService *s)
 }
 
 static void
-test_bidi(ProtobufCService *s)
+test_bidi(ProtobufCSvc *s)
 {
 	Streaming__Req req = STREAMING__REQ__INIT;
 	Sink k = { 0 }, f = { 0 };
 	ProtobufCPushStream *both;
 
 	both = request_stream();
-	streaming__counter__both(s, both, sink_stream(&k));
+	streaming__counter__svc__both(s, both, sink_stream(&k));
 	req.n = 5;
 	protobuf_c_push_stream_message(both, &req.base);
 	assert(k.n == 1 && k.sum == 10 && !k.ended);
@@ -473,7 +474,7 @@ test_bidi(ProtobufCService *s)
 	assert(k.ended == 1 && !k.errors && k.destroyed == 1);
 
 	both = request_stream();
-	streaming__counter__both(s, both, sink_stream(&f));
+	streaming__counter__svc__both(s, both, sink_stream(&f));
 	protobuf_c_push_stream_error(both, &cancelled);
 	assert(f.errors == 1 && f.code == PROTOBUF_C_ERROR_CANCELLED);
 	assert(streams_live == 0);
@@ -631,13 +632,94 @@ test_pull(void)
 	assert(streams_live == 0);
 }
 
+/*
+ * The old service types, generated as in protobuf-c 1.x for the same service:
+ * `stream` is ignored, so every method takes one input and gives one response.
+ */
+static int old_calls;
+
+static void
+old_reply(const Streaming__Req *in, Streaming__Rsp_Closure cl, void *d)
+{
+	Streaming__Rsp rsp = STREAMING__RSP__INIT;
+
+	old_calls++;
+	rsp.n = in->n * 10;
+	cl(&rsp, d);
+}
+
+static void
+old_unary(Streaming__Counter_Service *s, const Streaming__Req *in,
+	  Streaming__Rsp_Closure cl, void *d)
+{
+	(void) s;
+	old_reply(in, cl, d);
+}
+
+static void
+old_down(Streaming__Counter_Service *s, const Streaming__Req *in,
+	 Streaming__Rsp_Closure cl, void *d)
+{
+	(void) s;
+	old_reply(in, cl, d);
+}
+
+static void
+old_up(Streaming__Counter_Service *s, const Streaming__Req *in,
+       Streaming__Rsp_Closure cl, void *d)
+{
+	(void) s;
+	old_reply(in, cl, d);
+}
+
+static void
+old_both(Streaming__Counter_Service *s, const Streaming__Req *in,
+	 Streaming__Rsp_Closure cl, void *d)
+{
+	(void) s;
+	old_reply(in, cl, d);
+}
+
+static void
+old_on_rsp(const Streaming__Rsp *rsp, void *d)
+{
+	*(int *) d = rsp->n;
+}
+
+static void
+test_old_service(void)
+{
+	Streaming__Counter_Service svc = STREAMING__COUNTER__INIT(old_);
+	Streaming__Req req = STREAMING__REQ__INIT;
+	int got = 0;
+
+	req.n = 4;
+	/* the descriptor is the 1.x one: a method has just a name and two types */
+	assert(sizeof(ProtobufCMethodDescriptor) ==
+	       sizeof(const char *) + 2 * sizeof(const void *));
+	assert(streaming__counter__descriptor.n_methods == 4);
+	/* all four are called alike, whatever the .proto says */
+	streaming__counter__unary(&svc.base, &req, old_on_rsp, &got);
+	assert(got == 40);
+	got = 0;
+	streaming__counter__down(&svc.base, &req, old_on_rsp, &got);
+	assert(got == 40);
+	got = 0;
+	streaming__counter__up(&svc.base, &req, old_on_rsp, &got);
+	assert(got == 40);
+	got = 0;
+	streaming__counter__both(&svc.base, &req, old_on_rsp, &got);
+	assert(got == 40 && old_calls == 4);
+}
+
 int
 main(void)
 {
-	Streaming__Counter_Service svc = STREAMING__COUNTER__INIT(my_);
-	ProtobufCService *s = &svc.base;
+	Streaming__Counter_Svc svc = STREAMING__COUNTER__SVC_INIT(my_);
+	ProtobufCSvc *s = &svc.base;
 
 	test_descriptor();
+	test_old_service();
 	test_unary(s);
 	test_server_streaming(s);
 	test_client_streaming(s);

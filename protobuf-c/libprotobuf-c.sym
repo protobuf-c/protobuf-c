@@ -36,7 +36,7 @@ global:
         protobuf_c_empty_string;
 } LIBPROTOBUF_C_1.0.0;
 
-LIBPROTOBUF_C_2.0.0 {
+LIBPROTOBUF_C_1.6.0 {
 global:
         protobuf_c_pull_stream_alloc;
         protobuf_c_pull_stream_alloc_failed;
@@ -53,4 +53,17 @@ global:
         protobuf_c_push_stream_free;
         protobuf_c_push_stream_message;
         protobuf_c_push_stream_pause;
+        protobuf_c_svc_descriptor_method_flags;
+        protobuf_c_svc_destroy;
+        protobuf_c_svc_generated_init;
+        protobuf_c_svc_invoke_internal;
+        protobuf_c_sync_call_result_clear;
+        protobuf_c_sync_call_result_take;
+        protobuf_c_sync_error_clear;
+        protobuf_c_sync_svc_default_free_message;
+        protobuf_c_sync_svc_destroy;
+        protobuf_c_sync_svc_free_message;
+        protobuf_c_sync_svc_generated_init;
+        protobuf_c_sync_svc_invoke;
+        protobuf_c_sync_svc_invoke_internal;
 } LIBPROTOBUF_C_1.3.0;
