@@ -268,7 +268,11 @@ t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h 
 BUILT_SOURCES += \
 	t/manifest/manifest.stamp
 CLEANFILES += \
-	t/manifest/manifest.stamp
+	t/manifest/manifest.stamp \
+	t/manifest/a.pb-c.c t/manifest/a.pb-c.h \
+	t/manifest/b.pb-c.c t/manifest/b.pb-c.h \
+	t/manifest/sub/c.pb-c.c t/manifest/sub/c.pb-c.h \
+	mt-manifests.pb-c.c mt-manifests.pb-c.h
 EXTRA_DIST += \
 	t/manifest/a.proto t/manifest/b.proto t/manifest/sub/c.proto
 
@@ -322,7 +326,10 @@ t/describe/a1.pb-c.c t/describe/a1.pb-c.h t/describe/a2.pb-c.c t/describe/a2.pb-
 BUILT_SOURCES += \
 	t/describe/describe.stamp
 CLEANFILES += \
-	t/describe/describe.stamp t/describe/protoc.desc t/describe/ours.desc
+	t/describe/describe.stamp t/describe/protoc.desc t/describe/ours.desc \
+	t/describe/a1.pb-c.c t/describe/a1.pb-c.h t/describe/a2.pb-c.c t/describe/a2.pb-c.h \
+	t/describe/b1.pb-c.c t/describe/b1.pb-c.h t/describe/b2.pb-c.c t/describe/b2.pb-c.h \
+	t/describe/main.pb-c.c t/describe/main.pb-c.h
 EXTRA_DIST += \
 	t/describe/a1.proto t/describe/a2.proto t/describe/b1.proto \
 	t/describe/b2.proto t/describe/main.proto
