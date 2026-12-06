@@ -80,13 +80,6 @@ counts(ProtobufCRegistry *reg, int *messages, int *enums, int *services)
 
 /* ---- tests ---- */
 
-/* All the manifests of the run, as the generated mt__register_all() used to. */
-static protobuf_c_boolean
-register_all(ProtobufCRegistry *reg)
-{
-	return protobuf_c_registry_add_manifests(reg, mt__n_manifests, mt__manifests);
-}
-
 static void
 test_the_manifests(void)
 {
@@ -129,7 +122,7 @@ test_register_all(void)
 	ProtobufCRegistryNamespace *core;
 	int m, e, s;
 
-	test_assert(register_all(reg));
+	test_assert(mt__register_all(reg));
 	counts(reg, &m, &e, &s);
 	test_assert(m == 7 && e == 3 && s == 1);
 	test_assert(protobuf_c_registry_find_message(reg, "mt.core.Point") == &mt__core__point__descriptor);
@@ -152,7 +145,7 @@ test_register_all(void)
 	       protobuf_c_registry_namespace_n_services(core) == 1);
 
 	/* again, and by pieces: the same descriptors are fine */
-	test_assert(register_all(reg));
+	test_assert(mt__register_all(reg));
 	test_assert(protobuf_c_registry_add_manifest(reg, mt__manifests[0]));
 	test_assert(protobuf_c_registry_add_manifests(reg, 2, mt__manifests + 1));
 	counts(reg, &m, &e, &s);
@@ -178,7 +171,7 @@ test_conflicts(void)
 
 	/* another descriptor of the name "mt.core.Line": nothing of the run goes in */
 	test_assert(protobuf_c_registry_add_message(reg, &other));
-	test_assert(!register_all(reg));
+	test_assert(!mt__register_all(reg));
 	test_assert(strstr(protobuf_c_registry_error(reg), "mt.core.Line") != NULL);
 	test_assert(protobuf_c_registry_find_message(reg, "mt.core.Point") == NULL);
 	test_assert(protobuf_c_registry_find_message(reg, "mt.extra.Scene") == NULL);
@@ -194,7 +187,7 @@ test_conflicts(void)
 
 		e2.name = "mt.core.Point";
 		test_assert(protobuf_c_registry_add_enum(reg, &e2));
-		test_assert(!register_all(reg));
+		test_assert(!mt__register_all(reg));
 		counts(reg, &m, &e, &s);
 		test_assert(m == 0 && e == 1 && s == 0);
 	}
@@ -265,7 +258,7 @@ test_memory(void)
 		c.fail_after = fail;
 		reg = protobuf_c_registry_new(&a);
 		if (reg != NULL) {
-			if (register_all(reg)) {
+			if (mt__register_all(reg)) {
 				int m, e, s;
 
 				n_ok++;

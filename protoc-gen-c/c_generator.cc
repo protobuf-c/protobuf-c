@@ -196,13 +196,17 @@ void GenerateManifestsFiles(
       "#ifndef $guard$\n"
       "#define $guard$\n"
       "\n"
-      "#include <protobuf-c/protobuf-c.h>\n"
+      "#include <protobuf-c/protobuf-c-registry.h>\n"
       "\n"
       "PROTOBUF_C__BEGIN_DECLS\n"
       "\n"
       "/* The manifests, in the order that protoc was given the files. */\n"
       "extern const ProtobufCManifest *const $tag$__manifests[];\n"
       "extern const size_t $tag$__n_manifests;\n"
+      "\n"
+      "/* Adds the descriptors of all the files to the registry (as\n"
+      " * protobuf_c_registry_add_manifests() does: all or none). */\n"
+      "protobuf_c_boolean $tag$__register_all(ProtobufCRegistry *registry);\n"
       "\n"
       "PROTOBUF_C__END_DECLS\n"
       "\n"
@@ -229,6 +233,14 @@ void GenerateManifestsFiles(
       printer.Print("};\n");
     }
     printer.Print(vars, "const size_t $tag$__n_manifests = $n$;\n");
+    printer.Print(vars,
+      "\n"
+      "protobuf_c_boolean\n"
+      "$tag$__register_all(ProtobufCRegistry *registry)\n"
+      "{\n"
+      "  return protobuf_c_registry_add_manifests(registry, $tag$__n_manifests,\n"
+      "                                           $tag$__manifests);\n"
+      "}\n");
   }
 }
 
