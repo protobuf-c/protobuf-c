@@ -83,15 +83,20 @@ namespace protobuf_c {
 class FileGenerator {
  public:
   // See generator.cc for the meaning of dllexport_decl.
+  // If manifest_tag is not empty, the file gets a ProtobufCManifest.
   explicit FileGenerator(const google::protobuf::FileDescriptor* file,
-                         const std::string& dllexport_decl);
+                         const std::string& dllexport_decl,
+                         const std::string& manifest_tag = "");
   ~FileGenerator();
 
   void GenerateHeader(google::protobuf::io::Printer* printer);
   void GenerateSource(google::protobuf::io::Printer* printer);
 
  private:
+  void GenerateManifest(google::protobuf::io::Printer* printer);
+
   const google::protobuf::FileDescriptor* file_;
+  std::string manifest_tag_;
 
   std::unique_ptr<std::unique_ptr<MessageGenerator>[]> message_generators_;
   std::unique_ptr<std::unique_ptr<EnumGenerator>[]> enum_generators_;

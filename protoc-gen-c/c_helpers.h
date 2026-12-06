@@ -160,6 +160,11 @@ inline FieldLabel GetFieldLabel(const google::protobuf::FieldDescriptor* field) 
   return LABEL_OPTIONAL;
 }
 
+// The name of the manifest of a file compiled with the generator option
+// manifest-tag: <tag>__<file name as an identifier>__manifest.
+std::string ManifestName(const std::string& tag,
+                         const google::protobuf::FileDescriptor* file);
+
 // return 'required', 'optional', or 'repeated'
 std::string GetLabelName(FieldLabel label);
 
