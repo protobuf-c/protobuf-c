@@ -84,7 +84,8 @@ endif()
 get_filename_component(MAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR} PATH)
 set(TEST_DIR ${MAIN_DIR}/t)
 
-add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c)
+add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-streams.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -261,6 +262,23 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/streaming/streaming.proto
+                          t/streaming/streaming.pb-c.c
+                          t/streaming/streaming.pb-c.h)
+    add_executable(
+      test-streaming ${TEST_DIR}/streaming/streaming.c
+                     t/streaming/streaming.pb-c.c t/streaming/streaming.pb-c.h)
+    target_include_directories(test-streaming PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-streaming protobuf-c)
+
+    add_executable(
+      test-sync-service ${TEST_DIR}/streaming/sync-service.c
+                        t/streaming/streaming.pb-c.c t/streaming/streaming.pb-c.h)
+    target_include_directories(test-sync-service PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-sync-service protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -294,9 +312,11 @@ install(
   RUNTIME DESTINATION bin)
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
-install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h DESTINATION include)
+install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h DESTINATION include)
 install(
   FILES ${CMAKE_CURRENT_BINARY_DIR}/protobuf-c.pdb
   DESTINATION lib
@@ -344,12 +364,15 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-streaming test-streaming)
+  add_test(test-sync-service test-sync-service)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      test-issue220 test-issue251 test-streaming test-sync-service
+      test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

@@ -85,12 +85,18 @@ class ServiceGenerator {
   void GenerateInitMacros(google::protobuf::io::Printer* printer);
   void GenerateDescriptorDeclarations(google::protobuf::io::Printer* printer);
   void GenerateCallersDeclarations(google::protobuf::io::Printer* printer);
+  // The same for ProtobufCSyncService.
+  void GenerateSyncVfuncs(google::protobuf::io::Printer* printer);
+  void GenerateSyncInitMacros(google::protobuf::io::Printer* printer);
+  void GenerateSyncCallersDeclarations(google::protobuf::io::Printer* printer);
 
   // Source file stuff.
   void GenerateCFile(google::protobuf::io::Printer* printer);
   void GenerateServiceDescriptor(google::protobuf::io::Printer* printer);
   void GenerateInit(google::protobuf::io::Printer* printer);
   void GenerateCallersImplementations(google::protobuf::io::Printer* printer);
+  void GenerateSyncInit(google::protobuf::io::Printer* printer);
+  void GenerateSyncCallersImplementations(google::protobuf::io::Printer* printer);
 
   const google::protobuf::ServiceDescriptor* descriptor_;
   std::map<std::string, std::string> vars_;
