@@ -150,8 +150,18 @@ const char* DeclaredTypeMethodName(google::protobuf::FieldDescriptor::Type type)
 // Convert a file name into a valid identifier.
 std::string FilenameIdentifier(compat::StringView filename);
 
+// A field's cardinality. Newer protobuf releases have no
+// FieldDescriptor::label(), only is_required() and is_repeated().
+enum FieldLabel { LABEL_REQUIRED, LABEL_OPTIONAL, LABEL_REPEATED };
+
+inline FieldLabel GetFieldLabel(const google::protobuf::FieldDescriptor* field) {
+  if (field->is_repeated()) return LABEL_REPEATED;
+  if (field->is_required()) return LABEL_REQUIRED;
+  return LABEL_OPTIONAL;
+}
+
 // return 'required', 'optional', or 'repeated'
-std::string GetLabelName(google::protobuf::FieldDescriptor::Label label);
+std::string GetLabelName(FieldLabel label);
 
 // write IntRanges entries for a bunch of sorted values.
 // returns the number of ranges there are to bsearch.
