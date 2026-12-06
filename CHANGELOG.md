@@ -1,3 +1,10 @@
+# Unreleased
+
+## What's Changed
+* protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+* Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+* build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed
