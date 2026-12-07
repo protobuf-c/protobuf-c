@@ -1236,6 +1236,111 @@ test_generated_default_instance(void)
 	}
 }
 
+/* Parse `text`; it must fail with `code` (wherever). */
+static void
+parse_fails(const char *text, ProtobufCRegistryErrorCode code)
+{
+	ProtobufCRegistry *reg = protobuf_c_registry_new(NULL);
+	ProtobufCRegistryResult r;
+
+	if (protobuf_c_registry_parse_proto_string(reg, strlen(text), text, &r))
+		fprintf(stderr, "parsed, but should not: %s\n", text);
+	test_assert(r.code != PROTOBUF_C_REGISTRY_OK);
+	if (r.code != code)
+		fprintf(stderr, "for: %s\n got error %d: %s\nwant %d\n", text,
+			(int) r.code, r.message, (int) code);
+	test_assert(r.code == code && r.message[0] != '\0');
+	protobuf_c_registry_result_clear(&r);
+	protobuf_c_registry_free(reg);
+}
+
+static const ProtobufCFieldDescriptor *
+field_of(ProtobufCRegistry *reg, const char *message, const char *field)
+{
+	const ProtobufCMessageDescriptor *d = protobuf_c_registry_find_message(reg, message);
+
+	test_assert(d != NULL);
+	return protobuf_c_message_descriptor_get_field_by_name(d, field);
+}
+
+/* Escapes in string defaults, defaults of floating types written as
+ * integers or as inf and nan, services with options. */
+static void
+test_defaults_and_escapes(void)
+{
+	static const char text[] =
+		"syntax = \"proto2\"; package de;\n"
+		"message M {\n"
+		"  optional string esc = 1 [default = \"\\a\\b\\f\\n\\r\\t\\v\\\\\\'\\\"\\x41\\101\"];\n"
+		"  optional string uni = 2 [default = \"\\u00e9\\u20ac\\U0001F600\"];\n"
+		"  optional double di = 3 [default = 3];\n"
+		"  optional float fi = 4 [default = -2];\n"
+		"  optional double dinf = 5 [default = inf];\n"
+		"  optional double dninf = 6 [default = -inf];\n"
+		"  optional float fnan = 7 [default = nan];\n"
+		"  optional double dexp = 8 [default = 1.5e3];\n"
+		"  optional int32 neg = 9 [default = -0x10];\n"
+		"}\n"
+		"message A {} message B {}\n"
+		"service S {\n"
+		"  option deprecated = true;\n"
+		"  rpc One(A) returns (B) { option deprecated = true; }\n"
+		"  rpc Two(A) returns (B) {}\n"
+		"  rpc Three(A) returns (B);\n"
+		"}\n";
+	ProtobufCRegistry *reg = protobuf_c_registry_new(NULL);
+	const ProtobufCFieldDescriptor *f;
+	const ProtobufCSvcDescriptor *svc;
+
+	parse_ok(reg, text, NULL);
+	f = field_of(reg, "de.M", "esc");
+	test_assert(f != NULL && f->default_value != NULL &&
+	       strcmp(f->default_value, "\a\b\f\n\r\t\v\\'\"AA") == 0);
+	f = field_of(reg, "de.M", "uni");
+	test_assert(f != NULL && strcmp(f->default_value,
+				   "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80") == 0);
+	f = field_of(reg, "de.M", "di");
+	test_assert(f != NULL && *(const double *) f->default_value == 3.0);
+	f = field_of(reg, "de.M", "fi");
+	test_assert(f != NULL && *(const float *) f->default_value == -2.0f);
+	f = field_of(reg, "de.M", "dinf");
+	test_assert(f != NULL && *(const double *) f->default_value > 1e308);
+	f = field_of(reg, "de.M", "dninf");
+	test_assert(f != NULL && *(const double *) f->default_value < -1e308);
+	f = field_of(reg, "de.M", "fnan");
+	test_assert(f != NULL && *(const float *) f->default_value !=
+		    *(const float *) f->default_value);
+	f = field_of(reg, "de.M", "dexp");
+	test_assert(f != NULL && *(const double *) f->default_value == 1500.0);
+	f = field_of(reg, "de.M", "neg");
+	test_assert(f != NULL && *(const int32_t *) f->default_value == -16);
+	svc = protobuf_c_registry_find_service(reg, "de.S");
+	test_assert(svc != NULL && svc->service->n_methods == 3);
+	protobuf_c_registry_free(reg);
+}
+
+static void
+test_more_errors(void)
+{
+	/* a service name twice; a method whose types are not there */
+	parse_fails("message A{} service S { rpc M(A) returns (A); } service S { }",
+		    PROTOBUF_C_REGISTRY_ERROR_DUPLICATE);
+	parse_fails("service S { rpc M(Nope) returns (Nope); }",
+		    PROTOBUF_C_REGISTRY_ERROR_UNRESOLVED);
+	parse_fails("message A{} service S { rpc M(A) returns (Nope); }",
+		    PROTOBUF_C_REGISTRY_ERROR_UNRESOLVED);
+	/* a negative number in `reserved`, a bad `syntax`, bad defaults */
+	parse_fails("message A { reserved -1; }", PROTOBUF_C_REGISTRY_ERROR_SYNTAX);
+	parse_fails("syntax = proto2; message A {}", PROTOBUF_C_REGISTRY_ERROR_SYNTAX);
+	parse_fails("message A { optional double d = 1 [default = \"x\"]; }",
+		    PROTOBUF_C_REGISTRY_ERROR_OPTION);
+	parse_fails("message A { optional int32 d = 1 [default = 1.5]; }",
+		    PROTOBUF_C_REGISTRY_ERROR_OPTION);
+	parse_fails("message A { optional bool d = 1 [default = 2]; }",
+		    PROTOBUF_C_REGISTRY_ERROR_OPTION);
+	parse_fails("package a.; message A {}", PROTOBUF_C_REGISTRY_ERROR_SYNTAX);
+}
+
 int
 main(void)
 {
@@ -1245,6 +1350,8 @@ main(void)
 	test_scoping();
 	test_registry_behavior();
 	test_misc_syntax();
+	test_defaults_and_escapes();
+	test_more_errors();
 	test_memory();
 	test_fuzz();
 	test_default_instance();

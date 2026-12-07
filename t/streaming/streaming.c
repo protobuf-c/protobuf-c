@@ -712,6 +712,95 @@ test_old_service(void)
 	assert(got == 40 && old_calls == 4);
 }
 
+/* The default allocator, discarding a stream, and a stream that has failed. */
+static void
+test_more_streams(void)
+{
+	ProtobufCPushStream *ps;
+	ProtobufCPullStream *pl;
+	ProtobufCMessage *m;
+	ProtobufCError e;
+	ProtobufCError failure = { PROTOBUF_C_ERROR_UNAVAILABLE, "gone" };
+	Streaming__Rsp rsp = STREAMING__RSP__INIT;
+
+	/* NULL allocator: malloc and free */
+	protobuf_c_push_stream_free(
+		protobuf_c_push_stream_alloc(&streaming__rsp__descriptor, NULL));
+	protobuf_c_pull_stream_free(
+		protobuf_c_pull_stream_alloc(&streaming__rsp__descriptor, NULL));
+
+	/* a discarding stream accepts anything, and is released by its end */
+	ps = protobuf_c_push_stream_alloc(&streaming__rsp__descriptor, &counting);
+	protobuf_c_push_stream_discard(ps);
+	rsp.n = 3;
+	assert(protobuf_c_push_stream_message(ps, &rsp.base));
+	protobuf_c_push_stream_error(ps, &cancelled);
+	ps = protobuf_c_push_stream_alloc(&streaming__rsp__descriptor, &counting);
+	protobuf_c_push_stream_discard(ps);
+	protobuf_c_push_stream_end(ps);
+	assert(streams_live == 0);
+
+	/* a stream that fails at once, with and without a text; its messages
+	 * (there are none) are released through it */
+	pl = protobuf_c_pull_stream_alloc_failed(&streaming__rsp__descriptor,
+						 NULL, &failure);
+	assert(pl != NULL);
+	assert(protobuf_c_pull_stream_get_message(pl, &m, &e) ==
+	       PROTOBUF_C_PULL_ERROR);
+	assert(e.code == PROTOBUF_C_ERROR_UNAVAILABLE &&
+	       strcmp(e.message, "gone") == 0);
+	protobuf_c_pull_stream_free_message(pl, &rsp.base);
+	protobuf_c_pull_stream_close(pl);
+	failure.message = NULL;
+	pl = protobuf_c_pull_stream_alloc_failed(&streaming__rsp__descriptor,
+						 NULL, &failure);
+	assert(protobuf_c_pull_stream_get_message(pl, &m, &e) ==
+	       PROTOBUF_C_PULL_ERROR && e.code == PROTOBUF_C_ERROR_UNAVAILABLE);
+	protobuf_c_pull_stream_close(pl);
+}
+
+/* The generated init and destroy of the new service types, and of the old. */
+static int svc_destroyed, old_destroyed;
+
+static void
+svc_destroy_hook(Streaming__Counter_AsyncSvc *s)
+{
+	(void) s;
+	svc_destroyed++;
+}
+
+static void
+old_destroy_hook(Streaming__Counter_Service *s)
+{
+	(void) s;
+	old_destroyed++;
+}
+
+static void
+test_init_and_destroy(void)
+{
+	Streaming__Counter_AsyncSvc svc;
+	Streaming__Counter_Service old;
+	Streaming__Req req = STREAMING__REQ__INIT;
+	int got = 0;
+
+	streaming__counter__async_svc_init(&svc, svc_destroy_hook);
+	assert(svc.base.descriptor == &streaming__counter__svc_descriptor);
+	svc.unary = my_unary;
+	test_unary(&svc.base);
+	protobuf_c_async_svc_destroy(&svc.base);
+	assert(svc_destroyed == 1);
+
+	streaming__counter__init(&old, old_destroy_hook);
+	assert(old.base.descriptor == &streaming__counter__descriptor);
+	old.unary = old_unary;
+	req.n = 2;
+	streaming__counter__unary(&old.base, &req, old_on_rsp, &got);
+	assert(got == 20);
+	protobuf_c_service_destroy(&old.base);
+	assert(old_destroyed == 1);
+}
+
 int
 main(void)
 {
@@ -725,6 +814,8 @@ main(void)
 	test_client_streaming(s);
 	test_bidi(s);
 	test_pull();
+	test_more_streams();
+	test_init_and_destroy();
 	puts("streaming: ok");
 	return 0;
 }
