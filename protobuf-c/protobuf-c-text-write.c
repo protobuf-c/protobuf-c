@@ -460,7 +460,7 @@ key_compare(const ProtobufCMessage *a, const ProtobufCMessage *b, const Protobuf
 		return strcmp(sa != NULL ? sa : "", sb != NULL ? sb : "");
 	}
 	case PROTOBUF_C_TYPE_BOOL:
-		return !*(const protobuf_c_boolean *) pa - !*(const protobuf_c_boolean *) pb;
+		return (*(const protobuf_c_boolean *) pa != 0) - (*(const protobuf_c_boolean *) pb != 0);
 	case PROTOBUF_C_TYPE_INT32: case PROTOBUF_C_TYPE_SINT32: case PROTOBUF_C_TYPE_SFIXED32: {
 		int32_t x, y;
 
