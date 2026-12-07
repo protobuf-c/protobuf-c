@@ -81,7 +81,7 @@ static std::string MethodFlags(const google::protobuf::MethodDescriptor* method)
 }
 
 // The parameters after `service`, which depend on the kind of method (see
-// ProtobufCInvokeData). Requests always come before responses.
+// ProtobufCAsyncInvokeData). Requests always come before responses.
 static std::vector<std::string> Parameters(const google::protobuf::MethodDescriptor* method) {
   std::vector<std::string> params;
   if (method->client_streaming()) {
@@ -94,7 +94,7 @@ static std::vector<std::string> Parameters(const google::protobuf::MethodDescrip
     params.push_back("ProtobufCPushStream *responses");
   } else {
     params.push_back(FullNameToC(method->output_type()->full_name(),
-                                 method->output_type()->file()) + "_SvcClosure closure");
+                                 method->output_type()->file()) + "_AsyncSvcClosure closure");
     params.push_back("void *closure_data");
   }
   return params;
@@ -417,10 +417,10 @@ void ServiceGenerator::GenerateSyncSvcCallersDeclarations(google::protobuf::io::
 void ServiceGenerator::GenerateSvcVfuncs(google::protobuf::io::Printer* printer)
 {
   printer->Print(vars_,
-		 "typedef struct $cname$_Svc $cname$_Svc;\n"
-		 "struct $cname$_Svc\n"
+		 "typedef struct $cname$_AsyncSvc $cname$_AsyncSvc;\n"
+		 "struct $cname$_AsyncSvc\n"
 		 "{\n"
-		 "  ProtobufCSvc base;\n");
+		 "  ProtobufCAsyncSvc base;\n");
   for (int i = 0; i < descriptor_->method_count(); i++) {
     const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
     std::string lcname = CamelToLower(method->name());
@@ -429,24 +429,24 @@ void ServiceGenerator::GenerateSvcVfuncs(google::protobuf::io::Printer* printer)
     {
       std::string head = "  void (*" + lcname + ")(";
       std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + vars_["cname"] + "_Svc *service", pad,
+      PrintSignature(printer, head + vars_["cname"] + "_AsyncSvc *service", pad,
                      method, ");\n");
     }
   }
   printer->Print(vars_,
 		 "};\n");
   printer->Print(vars_,
-		 "typedef void (*$cname$_SvcDestroy)($cname$_Svc *);\n"
-		 "void $lcfullname$__svc_init ($cname$_Svc *service,\n"
-		 "     $lcfullpadd$        $cname$_SvcDestroy destroy);\n");
+		 "typedef void (*$cname$_AsyncSvcDestroy)($cname$_AsyncSvc *);\n"
+		 "void $lcfullname$__async_svc_init ($cname$_AsyncSvc *service,\n"
+		 "     $lcfullpadd$        $cname$_AsyncSvcDestroy destroy);\n");
 }
 void ServiceGenerator::GenerateSvcInitMacros(google::protobuf::io::Printer* printer)
 {
   printer->Print(vars_,
-		 "#define $ucfullname$__SVC_BASE_INIT \\\n"
-		 "    { &$lcfullname$__svc_descriptor, protobuf_c_svc_invoke_internal, NULL }\n"
-		 "#define $ucfullname$__SVC_INIT(function_prefix__) \\\n"
-		 "    { $ucfullname$__SVC_BASE_INIT");
+		 "#define $ucfullname$__ASYNC_SVC_BASE_INIT \\\n"
+		 "    { &$lcfullname$__svc_descriptor, protobuf_c_async_svc_invoke_internal, NULL }\n"
+		 "#define $ucfullname$__ASYNC_SVC_INIT(function_prefix__) \\\n"
+		 "    { $ucfullname$__ASYNC_SVC_BASE_INIT");
   for (int i = 0; i < descriptor_->method_count(); i++) {
     const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
     std::string lcname = CamelToLower(method->name());
@@ -467,9 +467,9 @@ void ServiceGenerator::GenerateSvcCallersDeclarations(google::protobuf::io::Prin
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
     {
-      std::string head = "void " + lcfullname + "__svc__" + lcname + "(";
+      std::string head = "void " + lcfullname + "__async_svc__" + lcname + "(";
       std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + "ProtobufCSvc *service", pad, method,
+      PrintSignature(printer, head + "ProtobufCAsyncSvc *service", pad, method,
                      ");\n");
     }
   }
@@ -524,12 +524,12 @@ void ServiceGenerator::GenerateSyncSvcCallersImplementations(google::protobuf::i
 void ServiceGenerator::GenerateSvcInit(google::protobuf::io::Printer* printer)
 {
   printer->Print(vars_,
-		 "void $lcfullname$__svc_init ($cname$_Svc *service,\n"
-		 "     $lcfullpadd$        $cname$_SvcDestroy destroy)\n"
+		 "void $lcfullname$__async_svc_init ($cname$_AsyncSvc *service,\n"
+		 "     $lcfullpadd$        $cname$_AsyncSvcDestroy destroy)\n"
 		 "{\n"
-		 "  protobuf_c_svc_generated_init (&service->base,\n"
+		 "  protobuf_c_async_svc_generated_init (&service->base,\n"
 		 "                                     &$lcfullname$__svc_descriptor,\n"
-		 "                                     (ProtobufCSvcDestroy) destroy);\n"
+		 "                                     (ProtobufCAsyncSvcDestroy) destroy);\n"
 		 "}\n");
 }
 
@@ -542,13 +542,13 @@ void ServiceGenerator::GenerateSvcCallersImplementations(google::protobuf::io::P
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
     {
-      std::string head = "void " + lcfullname + "__svc__" + lcname + "(";
+      std::string head = "void " + lcfullname + "__async_svc__" + lcname + "(";
       std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + "ProtobufCSvc *service", pad, method,
+      PrintSignature(printer, head + "ProtobufCAsyncSvc *service", pad, method,
                      ")\n{\n");
     }
     std::string body =
-        "  ProtobufCInvokeData data = { sizeof(ProtobufCInvokeData), " +
+        "  ProtobufCAsyncInvokeData data = { sizeof(ProtobufCAsyncInvokeData), " +
         SimpleItoa(i) + ",\n";
     body += "    ";
     body += method->client_streaming() ? "NULL, requests"
@@ -557,7 +557,7 @@ void ServiceGenerator::GenerateSvcCallersImplementations(google::protobuf::io::P
     body += method->server_streaming() ? "responses" : "NULL";
     body += ",\n    ";
     body += method->server_streaming() ? "NULL, NULL"
-                                       : "(ProtobufCSvcClosure) closure, closure_data";
+                                       : "(ProtobufCAsyncSvcClosure) closure, closure_data";
     body += " };\n";
     body += "  assert(service->descriptor == &" + lcfullname + "__svc_descriptor);\n";
     body += "  service->invoke(service, &data);\n}\n";
