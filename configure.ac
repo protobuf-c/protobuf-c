@@ -96,6 +96,23 @@ fi
 protoc_major=`echo "$PROTOBUF_VERSION" | sed -n 's/^libprotoc \([[0-9]]*\)\..*/\1/p'`
 AM_CONDITIONAL([TEST_EDITIONS],
                [test "x$enable_protoc" != "xno" && test -n "$protoc_major" && test "$protoc_major" -ge 27])
+# The tests of the well-known types generate code for the .proto files that
+# come with protoc, which must be able to find them.
+wkt_found=no
+if test "x$enable_protoc" != "xno" && test -n "$PROTOC"; then
+  AC_MSG_CHECKING([whether protoc finds the well-known type .proto files])
+  cat > conftest-wkt.proto <<WKTEOF
+syntax = "proto3";
+import "google/protobuf/timestamp.proto";
+message ConftestWkt { google.protobuf.Timestamp t = 1; }
+WKTEOF
+  if "$PROTOC" --descriptor_set_out=conftest-wkt.desc -I. conftest-wkt.proto >/dev/null 2>&1; then
+    wkt_found=yes
+  fi
+  rm -f conftest-wkt.proto conftest-wkt.desc
+  AC_MSG_RESULT([$wkt_found])
+fi
+AM_CONDITIONAL([TEST_JSON_WKT], [test "x$wkt_found" = "xyes"])
 AM_CONDITIONAL([BUILD_COMPILER], [test "x$enable_protoc" != "xno"])
 AM_CONDITIONAL([CROSS_COMPILING], [test "x$cross_compiling" != "xno"])
 

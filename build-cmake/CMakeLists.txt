@@ -92,7 +92,11 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-descriptors.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c)
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -473,6 +477,61 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-sync-service protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/json/json.proto t/json/json.pb-c.c
+                          t/json/json.pb-c.h)
+    generate_test_sources(${TEST_DIR}/json/json-proto2.proto
+                          t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
+    add_executable(test-json ${TEST_DIR}/json/json.c t/json/json.pb-c.c
+                             t/json/json.pb-c.h t/json/json-proto2.pb-c.c
+                             t/json/json-proto2.pb-c.h)
+    target_include_directories(test-json PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-json protobuf-c)
+    # The well-known type tests need the .proto files that come with protoc.
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/conftest-wkt.proto
+         "syntax = \"proto3\";\nimport \"google/protobuf/timestamp.proto\";\nmessage ConftestWkt { google.protobuf.Timestamp t = 1; }\n")
+    if(TARGET protobuf::protoc)
+      get_target_property(WKT_PROTOC protobuf::protoc LOCATION)
+    else()
+      set(WKT_PROTOC ${PROTOBUF_PROTOC_EXECUTABLE})
+    endif()
+    execute_process(
+      COMMAND ${WKT_PROTOC}
+              --descriptor_set_out=${CMAKE_CURRENT_BINARY_DIR}/conftest-wkt.desc
+              -I${CMAKE_CURRENT_BINARY_DIR} conftest-wkt.proto
+      RESULT_VARIABLE WKT_PROTOC_RESULT OUTPUT_QUIET ERROR_QUIET)
+    if(WKT_PROTOC_RESULT EQUAL 0)
+      set(TEST_JSON_WKT TRUE)
+      set(WKT_NAMES any duration empty field_mask struct timestamp wrappers)
+      set(WKT_SOURCES)
+      foreach(wkt ${WKT_NAMES})
+        generate_test_sources(google/protobuf/${wkt}.proto
+                              google/protobuf/${wkt}.pb-c.c
+                              google/protobuf/${wkt}.pb-c.h)
+        list(APPEND WKT_SOURCES google/protobuf/${wkt}.pb-c.c
+                                google/protobuf/${wkt}.pb-c.h)
+      endforeach()
+      generate_test_sources(${TEST_DIR}/json/json-wkt.proto
+                            t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h)
+      add_executable(test-json-wkt ${TEST_DIR}/json/json-wkt.c
+                     t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h
+                     t/json/json.pb-c.c t/json/json.pb-c.h ${WKT_SOURCES})
+      target_include_directories(test-json-wkt PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_link_libraries(test-json-wkt protobuf-c)
+      add_executable(test-text-any ${TEST_DIR}/text/text-any.c
+                     t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h
+                     t/json/json.pb-c.c t/json/json.pb-c.h ${WKT_SOURCES})
+      target_include_directories(test-text-any PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_link_libraries(test-text-any protobuf-c)
+    endif()
+    add_executable(test-text ${TEST_DIR}/text/text.c t/json/json.pb-c.c
+                   t/json/json.pb-c.h t/json/json-proto2.pb-c.c
+                   t/json/json-proto2.pb-c.h)
+    target_include_directories(test-text PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-text protobuf-c)
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -510,6 +569,8 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-error.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-json.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-text.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
@@ -590,6 +651,12 @@ if(BUILD_TESTS)
   endif()
   add_test(test-streaming test-streaming)
   add_test(test-sync-service test-sync-service)
+  add_test(test-json test-json)
+  add_test(test-text test-text)
+  if(TEST_JSON_WKT)
+    add_test(test-json-wkt test-json-wkt)
+    add_test(test-text-any test-text-any)
+  endif()
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -601,6 +668,8 @@ if(BUILD_TESTS)
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
       test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
+      test-issue220 test-issue251 test-json test-version
+      test-issue220 test-issue251 test-json test-text test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

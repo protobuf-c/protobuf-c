@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package json_wkt;
+
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+message W {
+  google.protobuf.Timestamp ts = 1;
+  google.protobuf.Duration dur = 2;
+  google.protobuf.FieldMask mask = 3;
+  google.protobuf.Int32Value i32 = 4;
+  google.protobuf.UInt32Value u32 = 5;
+  google.protobuf.Int64Value i64 = 6;
+  google.protobuf.UInt64Value u64 = 7;
+  google.protobuf.FloatValue flt = 8;
+  google.protobuf.DoubleValue dbl = 9;
+  google.protobuf.BoolValue flag = 10;
+  google.protobuf.StringValue str = 11;
+  google.protobuf.BytesValue data = 12;
+  google.protobuf.Struct st = 13;
+  google.protobuf.Value val = 14;
+  google.protobuf.ListValue list = 15;
+  google.protobuf.Any any = 16;
+  google.protobuf.Empty empty = 17;
+  repeated google.protobuf.Timestamp tss = 18;
+  repeated google.protobuf.Value vals = 19;
+  map<string, google.protobuf.Duration> durs = 20;
+  google.protobuf.NullValue nothing = 21;
+  oneof either {
+    google.protobuf.Value either_val = 22;
+    string either_str = 23;
+  }
+}
+
+message Payload {
+  string name = 1;
+  int32 n = 2;
+}

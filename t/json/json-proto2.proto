@@ -1,0 +1,15 @@
+syntax = "proto2";
+
+package json_test2;
+
+enum Mode {
+  OFF = 0;
+  ON = 1;
+}
+
+message Req {
+  required int32 a = 1;
+  optional Mode mode = 2;
+  optional string text = 3;
+  repeated Mode modes = 4;
+}
