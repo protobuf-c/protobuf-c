@@ -366,7 +366,7 @@ void MessageGenerator::GenerateClosureTypedef(google::protobuf::io::Printer* pri
 		 "typedef void (*$name$_Closure)\n"
 		 "                 (const $name$ *message,\n"
 		 "                  void *closure_data);\n"
-		 "typedef void (*$name$_SvcClosure)\n"
+		 "typedef void (*$name$_AsyncSvcClosure)\n"
 		 "                 (const $name$ *message,\n"
 		 "                  const ProtobufCError *error,\n"
 		 "                  void *closure_data);\n");

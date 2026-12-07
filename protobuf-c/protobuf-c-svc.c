@@ -194,7 +194,7 @@ size_t foo__bar__baz_bah__pack_to_buffer
  * protobuf_c_message_free_unpacked().
  */
 
-/* Services that stream: ProtobufCSvc, ProtobufCSyncSvc. */
+/* Services that stream: ProtobufCAsyncSvc, ProtobufCSyncSvc. */
 
 #include <assert.h>
 #include <stdlib.h>
@@ -211,20 +211,20 @@ size_t foo__bar__baz_bah__pack_to_buffer
 /* A generated service's virtual methods, as stored; and their real shapes. */
 typedef void (*SvcGenericHandler)(void);
 typedef void (*UnaryHandler)(void *service, const ProtobufCMessage *input,
-			     ProtobufCSvcClosure closure, void *closure_data);
+			     ProtobufCAsyncSvcClosure closure, void *closure_data);
 typedef void (*ServerStreamingHandler)(void *service,
 				       const ProtobufCMessage *input,
 				       ProtobufCPushStream *responses);
 typedef void (*ClientStreamingHandler)(void *service,
 				       ProtobufCPushStream *requests,
-				       ProtobufCSvcClosure closure,
+				       ProtobufCAsyncSvcClosure closure,
 				       void *closure_data);
 typedef void (*BidiHandler)(void *service, ProtobufCPushStream *requests,
 			    ProtobufCPushStream *responses);
 
 void
-protobuf_c_svc_invoke_internal(ProtobufCSvc *service,
-				   const ProtobufCInvokeData *data)
+protobuf_c_async_svc_invoke_internal(ProtobufCAsyncSvc *service,
+				   const ProtobufCAsyncInvokeData *data)
 {
 	const ProtobufCMethodDescriptor *method;
 	SvcGenericHandler *handlers;
@@ -288,18 +288,18 @@ protobuf_c_svc_invoke_internal(ProtobufCSvc *service,
 }
 
 void
-protobuf_c_svc_generated_init(ProtobufCSvc *service,
+protobuf_c_async_svc_generated_init(ProtobufCAsyncSvc *service,
 				  const ProtobufCSvcDescriptor *descriptor,
-				  ProtobufCSvcDestroy destroy)
+				  ProtobufCAsyncSvcDestroy destroy)
 {
 	ASSERT_IS_SVC_DESCRIPTOR(descriptor);
 	service->descriptor = descriptor;
 	service->destroy = destroy;
-	service->invoke = protobuf_c_svc_invoke_internal;
+	service->invoke = protobuf_c_async_svc_invoke_internal;
 	memset(service + 1, 0, descriptor->service->n_methods * sizeof(SvcGenericHandler));
 }
 
-void protobuf_c_svc_destroy(ProtobufCSvc *service)
+void protobuf_c_async_svc_destroy(ProtobufCAsyncSvc *service)
 {
 	service->destroy(service);
 }

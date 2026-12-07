@@ -199,7 +199,7 @@ size_t foo__bar__baz_bah__pack_to_buffer
 
 /**
  * \file
- * Services that can stream, and report errors: ProtobufCSvc, ProtobufCSyncSvc
+ * Services that can stream, and report errors: ProtobufCAsyncSvc, ProtobufCSyncSvc
  * and ProtobufCSvcDescriptor. (ProtobufCService, in protobuf-c.h, is as it was
  * in protobuf-c 1.x.) Generated headers that have services include this.
  */
@@ -210,13 +210,13 @@ size_t foo__bar__baz_bah__pack_to_buffer
 PROTOBUF_C__BEGIN_DECLS
 
 /**
- * The outcome of a call of a ProtobufCSvc with one response: exactly one of
+ * The outcome of a call of a ProtobufCAsyncSvc with one response: exactly one of
  * `response` and `error` is non-NULL. Called exactly once.
  */
-typedef void (*ProtobufCSvcClosure)(const ProtobufCMessage *response,
+typedef void (*ProtobufCAsyncSvcClosure)(const ProtobufCMessage *response,
 				    const ProtobufCError *error,
 				    void *closure_data);
-typedef void (*ProtobufCSvcDestroy)(ProtobufCSvc *);
+typedef void (*ProtobufCAsyncSvcDestroy)(ProtobufCAsyncSvc *);
 
 /** Bits of the flags of a method (see ProtobufCSvcDescriptor): the client sends a stream. */
 #define PROTOBUF_C_METHOD_INPUT_STREAMING	(1u << 0)
@@ -228,7 +228,7 @@ typedef void (*ProtobufCSvcDestroy)(ProtobufCSvc *);
 #define PROTOBUF_C__SVC_DESCRIPTOR_MAGIC	0x2a4a8c1d
 
 /**
- * What a ProtobufCSvc or ProtobufCSyncSvc knows about its service that a
+ * What a ProtobufCAsyncSvc or ProtobufCSyncSvc knows about its service that a
  * ProtobufCServiceDescriptor (which is as it was in protobuf-c 1.x) does not:
  * which methods stream. Generated next to the ProtobufCServiceDescriptor as
  * `<service>__svc_descriptor`, and pointing to it.
@@ -251,7 +251,7 @@ struct ProtobufCSvcDescriptor {
 };
 
 /**
- * The arguments of ProtobufCSvc::invoke(). Which are used depends on the
+ * The arguments of ProtobufCAsyncSvc::invoke(). Which are used depends on the
  * kind of method, as its descriptor says; the others are NULL:
  *
  *     kind              input  requests  responses  closure
@@ -267,25 +267,25 @@ struct ProtobufCSvcDescriptor {
  * at the end: read one only if `struct_size` covers it.
  */
 typedef struct {
-	size_t struct_size;		/**< sizeof(ProtobufCInvokeData) */
+	size_t struct_size;		/**< sizeof(ProtobufCAsyncInvokeData) */
 	unsigned method_index;
 	const ProtobufCMessage *input;
 	ProtobufCPushStream *requests;
 	ProtobufCPushStream *responses;
-	ProtobufCSvcClosure closure;
+	ProtobufCAsyncSvcClosure closure;
 	void *closure_data;
-} ProtobufCInvokeData;
+} ProtobufCAsyncInvokeData;
 
 /**
  * An instance of a service whose methods take callbacks (and may have streams).
  * Unlike ProtobufCService, which is as it was in protobuf-c 1.x, only this type
  * and ProtobufCSyncSvc can call or implement a streaming method.
  */
-struct ProtobufCSvc {
+struct ProtobufCAsyncSvc {
 	/** Service descriptor. */
 	const ProtobufCSvcDescriptor *descriptor;
 	/**
-	 * Call a method; see ProtobufCInvokeData for what is passed.
+	 * Call a method; see ProtobufCAsyncInvokeData for what is passed.
 	 *
 	 * The outcome always arrives exactly once: through `closure`, or by the
 	 * end() or error() of `responses`, possibly before invoke() returns.
@@ -294,10 +294,10 @@ struct ProtobufCSvc {
 	 * The caller must then finish that stream, even if the outcome has
 	 * already arrived; an error on it cancels the call.
 	 */
-	void (*invoke)(ProtobufCSvc *service,
-		       const ProtobufCInvokeData *data);
+	void (*invoke)(ProtobufCAsyncSvc *service,
+		       const ProtobufCAsyncInvokeData *data);
 	/** Function to destroy the service. */
-	void (*destroy)(ProtobufCSvc *service);
+	void (*destroy)(ProtobufCAsyncSvc *service);
 };
 
 /**
@@ -339,7 +339,7 @@ typedef struct {
 
 /**
  * An instance of a service whose methods wait: the same methods as a
- * ProtobufCSvc, for a caller that has nothing to do until the answer
+ * ProtobufCAsyncSvc, for a caller that has nothing to do until the answer
  * comes. A method with one response returns it (or an error), and one with
  * many gives a ProtobufCPullStream to read them from. A service of either
  * sort may be built on the other; that is up to whoever provides the service.
@@ -435,23 +435,23 @@ ProtobufCMessage *
 protobuf_c_sync_call_result_take(ProtobufCSyncCallResult *result,
 				 ProtobufCError *error_out);
 
-/** As protobuf_c_service_generated_init(), for a ProtobufCSvc. */
+/** As protobuf_c_service_generated_init(), for a ProtobufCAsyncSvc. */
 PROTOBUF_C__API
 void
-protobuf_c_svc_generated_init(
-	ProtobufCSvc *service,
+protobuf_c_async_svc_generated_init(
+	ProtobufCAsyncSvc *service,
 	const ProtobufCSvcDescriptor *descriptor,
-	ProtobufCSvcDestroy destroy);
+	ProtobufCAsyncSvcDestroy destroy);
 
 /**
  * The `invoke` of generated services: it calls the method of the service's
- * own struct, which has one function per method after the ProtobufCSvc, with
+ * own struct, which has one function per method after the ProtobufCAsyncSvc, with
  * the signatures the generated code gives them.
  */
 PROTOBUF_C__API
 void
-protobuf_c_svc_invoke_internal(ProtobufCSvc *service,
-			       const ProtobufCInvokeData *data);
+protobuf_c_async_svc_invoke_internal(ProtobufCAsyncSvc *service,
+			       const ProtobufCAsyncInvokeData *data);
 
 /** As protobuf_c_service_generated_init(), for a ProtobufCSyncSvc. */
 PROTOBUF_C__API
@@ -471,10 +471,10 @@ void
 protobuf_c_sync_svc_invoke_internal(ProtobufCSyncSvc *service,
 				    const ProtobufCSyncInvokeData *data);
 
-/** Free a service made with protobuf_c_svc_generated_init(). */
+/** Free a service made with protobuf_c_async_svc_generated_init(). */
 PROTOBUF_C__API
 void
-protobuf_c_svc_destroy(ProtobufCSvc *service);
+protobuf_c_async_svc_destroy(ProtobufCAsyncSvc *service);
 
 /**
  * The streaming flags of method `method_index` (bits of
