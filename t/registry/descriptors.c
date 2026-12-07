@@ -247,6 +247,109 @@ test_damaged(const uint8_t *data, size_t len)
 	free(copy);
 }
 
+/* ---- describing: defaults, and json_name when a descriptor has none ---- */
+
+static const Google__Protobuf__FieldDescriptorProto *
+field_proto(const Google__Protobuf__FileDescriptorSet *set, const char *message,
+	    const char *field)
+{
+	size_t i, j, k;
+
+	for (i = 0; i < set->n_file; i++)
+		for (j = 0; j < set->file[i]->n_message_type; j++) {
+			const Google__Protobuf__DescriptorProto *m = set->file[i]->message_type[j];
+
+			if (strcmp(m->name, message) != 0)
+				continue;
+			for (k = 0; k < m->n_field; k++)
+				if (strcmp(m->field[k]->name, field) == 0)
+					return m->field[k];
+		}
+	return NULL;
+}
+
+static const char *
+default_text(const Google__Protobuf__FileDescriptorSet *set, const char *message,
+	     const char *field)
+{
+	const Google__Protobuf__FieldDescriptorProto *f = field_proto(set, message, field);
+
+	test_assert(f != NULL);
+	return f->default_value != NULL ? f->default_value : "";
+}
+
+static void
+test_describe_defaults(void)
+{
+	const ProtobufCMessageDescriptor *list[] = {
+		&pt2__defaults__descriptor, &pt2__shapes__descriptor };
+	ProtobufCDescriptorList l = { 0 };
+	Google__Protobuf__FileDescriptorSet *set;
+	ProtobufCMessageDescriptor copy;
+	ProtobufCFieldDescriptor *fields;
+	const ProtobufCMessageDescriptor *copy_list[1];
+	float f_nan = (float) (0.0 / 0.0);
+	double d_ninf = -1.0 / 0.0;
+	size_t i;
+
+	l.n_messages = 2;
+	l.messages = list;
+	set = protobuf_c_file_descriptor_set_new(&l, NULL);
+	test_assert(set != NULL);
+	test_assert(strcmp(default_text(set, "Defaults", "i32"), "-5") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "i64"), "9007199254740993") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "u32"), "16") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "u64"), "18446744073709551615") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "s32"), "-7") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "s64"), "-9") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "f32"), "3") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "f64"), "4") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "sf32"), "-1") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "sf64"), "-2") == 0);
+	test_assert(atof(default_text(set, "Defaults", "flt")) == 1.5);
+	test_assert(atof(default_text(set, "Defaults", "dbl")) == -2250.0);
+	test_assert(strcmp(default_text(set, "Defaults", "flag"), "true") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "str"), "he said \"hi\"\n") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "data"), "\\001\\002\\377") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "level"), "HIGH") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "octal"), "8") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "joined"), "abc") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "plain"), "") == 0);
+	/* a name from the .proto file is kept as it is */
+	test_assert(strcmp(field_proto(set, "Shapes", "renamed")->json_name, "CustomName") == 0);
+	protobuf_c_descriptor_proto_free(set);
+
+	/* a descriptor from older generated code has no json_name: the name
+	 * is lowerCamelCase of the field's; and defaults that are not finite */
+	fields = malloc(pt2__defaults__descriptor.n_fields * sizeof *fields);
+	test_assert(fields != NULL);
+	memcpy(fields, pt2__defaults__descriptor.fields,
+	       pt2__defaults__descriptor.n_fields * sizeof *fields);
+	for (i = 0; i < pt2__defaults__descriptor.n_fields; i++) {
+		fields[i].json_name = NULL;
+		if (strcmp(fields[i].name, "flt") == 0)
+			fields[i].default_value = &f_nan;
+		else if (strcmp(fields[i].name, "dbl") == 0)
+			fields[i].default_value = &d_ninf;
+		else if (strcmp(fields[i].name, "level2") == 0)
+			fields[i].name = "snake_case_name";
+	}
+	copy = pt2__defaults__descriptor;
+	copy.fields = fields;
+	copy_list[0] = &copy;
+	l.n_messages = 1;
+	l.messages = copy_list;
+	set = protobuf_c_file_descriptor_set_new(&l, NULL);
+	test_assert(set != NULL);
+	test_assert(strcmp(field_proto(set, "Defaults", "snake_case_name")->json_name,
+			   "snakeCaseName") == 0);
+	test_assert(strcmp(field_proto(set, "Defaults", "i32")->json_name, "i32") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "flt"), "nan") == 0);
+	test_assert(strcmp(default_text(set, "Defaults", "dbl"), "-inf") == 0);
+	protobuf_c_descriptor_proto_free(set);
+	free(fields);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -274,6 +377,7 @@ main(int argc, char **argv)
 	test_group(grp, glen);
 	test_damaged(data, len);
 	test_damaged(ed, elen);
+	test_describe_defaults();
 	free(data);
 	free(ed);
 	free(grp);
