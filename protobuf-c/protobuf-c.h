@@ -362,7 +362,7 @@ struct ProtobufCMethodDescriptor;
 struct ProtobufCService;
 struct ProtobufCServiceDescriptor;
 struct ProtobufCSyncSvc;
-struct ProtobufCSvc;
+struct ProtobufCAsyncSvc;
 struct ProtobufCSvcDescriptor;
 
 typedef struct ProtobufCAllocator ProtobufCAllocator;
@@ -382,7 +382,7 @@ typedef struct ProtobufCPullStream ProtobufCPullStream;	/* opaque here */
 typedef struct ProtobufCService ProtobufCService;
 typedef struct ProtobufCServiceDescriptor ProtobufCServiceDescriptor;
 typedef struct ProtobufCSyncSvc ProtobufCSyncSvc;
-typedef struct ProtobufCSvc ProtobufCSvc;
+typedef struct ProtobufCAsyncSvc ProtobufCAsyncSvc;
 typedef struct ProtobufCSvcDescriptor ProtobufCSvcDescriptor;
 typedef struct ProtobufCPushStream ProtobufCPushStream;	/* opaque here */
 
@@ -745,7 +745,7 @@ struct ProtobufCMethodDescriptor {
 
 /**
  * An instance of a service, as in protobuf-c 1.x: no streams and no errors
- * (see ProtobufCSvc for those).
+ * (see ProtobufCAsyncSvc for those).
  */
 struct ProtobufCService {
 	/** Service descriptor. */

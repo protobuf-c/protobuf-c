@@ -54,9 +54,9 @@ global:
         protobuf_c_push_stream_message;
         protobuf_c_push_stream_pause;
         protobuf_c_svc_descriptor_method_flags;
-        protobuf_c_svc_destroy;
-        protobuf_c_svc_generated_init;
-        protobuf_c_svc_invoke_internal;
+        protobuf_c_async_svc_destroy;
+        protobuf_c_async_svc_generated_init;
+        protobuf_c_async_svc_invoke_internal;
         protobuf_c_sync_call_result_clear;
         protobuf_c_sync_call_result_take;
         protobuf_c_sync_error_clear;

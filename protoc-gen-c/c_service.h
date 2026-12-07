@@ -85,7 +85,7 @@ class ServiceGenerator {
   void GenerateInitMacros(google::protobuf::io::Printer* printer);
   void GenerateDescriptorDeclarations(google::protobuf::io::Printer* printer);
   void GenerateCallersDeclarations(google::protobuf::io::Printer* printer);
-  // The same for ProtobufCSvc and ProtobufCSyncSvc (which can stream).
+  // The same for ProtobufCAsyncSvc and ProtobufCSyncSvc (which can stream).
   void GenerateSvcVfuncs(google::protobuf::io::Printer* printer);
   void GenerateSvcInitMacros(google::protobuf::io::Printer* printer);
   void GenerateSvcCallersDeclarations(google::protobuf::io::Printer* printer);
