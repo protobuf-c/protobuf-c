@@ -253,6 +253,21 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue220/issue220.proto
 
+# Paths of 1.x that the other tests do not reach: malformed input, failing
+# allocation, lookups that find nothing, a generated service's init and destroy
+check_PROGRAMS += \
+	t/coverage/coverage
+TESTS += \
+	t/coverage/coverage
+t_coverage_coverage_SOURCES = \
+	t/coverage/coverage.c \
+	t/test.pb-c.c \
+	t/test-full.pb-c.c
+t_coverage_coverage_LDADD = \
+	protobuf-c/libprotobuf-c.la
+EXTRA_DIST += \
+	t/coverage/coverage.c
+
 # Issue #251
 check_PROGRAMS += \
 	t/issue251/issue251
