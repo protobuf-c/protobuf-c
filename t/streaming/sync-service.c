@@ -409,7 +409,30 @@ test_checks(ProtobufCSyncSvc *svc)
 		assert(streaming__counter__sync_svc__unary(&empty.base, &in, &err) == NULL);
 		assert(err.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
 		protobuf_c_sync_error_clear(&err);
+
+		/* ... nor a method that takes a stream of requests: it is
+		 * closed, and the answer is the same */
+		before = requests_closed;
+		assert(streaming__counter__sync_svc__up(&empty.base,
+							requests_stream(1, 0),
+							&err) == NULL);
+		assert(err.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
+		assert(requests_closed == before + 1);
+		protobuf_c_sync_error_clear(&err);
+		before = requests_closed;
+		s = streaming__counter__sync_svc__both(&empty.base,
+						       requests_stream(1, 0));
+		assert(protobuf_c_pull_stream_get_message(s, &m, &e) ==
+		       PROTOBUF_C_PULL_ERROR &&
+		       e.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
+		protobuf_c_pull_stream_close(s);
+		assert(requests_closed == before + 1);
 	}
+	/* no place for the outcome: nothing is called, nothing crashes */
+	data.method_index = 0;
+	data.input = (const ProtobufCMessage *) &in;
+	data.result = NULL;
+	protobuf_c_sync_svc_invoke(svc, &streaming__counter__svc_descriptor, &data);
 }
 
 static int destroyed;
@@ -444,6 +467,17 @@ main(void)
 	assert(init_svc.base.free_message ==
 	       protobuf_c_sync_svc_default_free_message);
 	assert(init_svc.unary == NULL);
+	{	/* and releases a response with protobuf_c_message_free_unpacked() */
+		static const uint8_t packed[] = { 0x08, 0x05 };
+		ProtobufCMessage *m = protobuf_c_message_unpack(
+			&streaming__rsp__descriptor, NULL, sizeof packed, packed);
+		ProtobufCSyncCallResult result = { { PROTOBUF_C_ERROR_OK, NULL }, m };
+
+		assert(m != NULL);
+		protobuf_c_sync_svc_free_message(&init_svc.base, NULL);
+		protobuf_c_sync_call_result_clear(&init_svc.base, &result);
+		assert(result.response == NULL);
+	}
 
 	printf("sync-service: ok (%d streams)\n", streams_closed);
 	return 0;
