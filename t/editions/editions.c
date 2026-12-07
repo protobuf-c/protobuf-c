@@ -539,6 +539,17 @@ test_closed_enums_proto2(void)
 	       && m->r[1] == EDITIONS__PROTO2_E__P2_A);
 	assert(m->base.n_unknown_fields == 2);
 	editions__proto2_enums__free_unpacked(m, NULL);
+
+	/* a packed closed enum whose last varint is cut short is an error,
+	 * not an unknown field */
+	{
+		static const uint8_t cut[] = { 0x12, 0x02, 0x01, 0x80 };
+		static const uint8_t cut_first[] = { 0x12, 0x01, 0x80 };
+
+		assert(editions__proto2_enums__unpack(NULL, sizeof(cut), cut) == NULL);
+		assert(editions__proto2_enums__unpack(NULL, sizeof(cut_first),
+						      cut_first) == NULL);
+	}
 }
 
 /* The descriptors record the json_name of every field, and mark the fields that are maps. */
@@ -561,6 +572,15 @@ test_json_name_and_map(void)
 	       f->label == PROTOBUF_C_LABEL_REPEATED && f->type == PROTOBUF_C_TYPE_MESSAGE);
 	f = protobuf_c_message_descriptor_get_field_by_name(d, "children");
 	assert(f != NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
+
+	/* the lookup by JSON name finds what it should, and only that */
+	f = protobuf_c_message_descriptor_get_field_by_json_name(d, "snakeCaseName", 13);
+	assert(f != NULL && strcmp(f->name, "snake_case_name") == 0);
+	f = protobuf_c_message_descriptor_get_field_by_json_name(d, "customName", 10);
+	assert(f != NULL && strcmp(f->name, "renamed") == 0);
+	assert(protobuf_c_message_descriptor_get_field_by_json_name(d, "snakeCaseNam", 12) == NULL);
+	assert(protobuf_c_message_descriptor_get_field_by_json_name(d, "snake_case_name", 15) == NULL);
+	assert(protobuf_c_message_descriptor_get_field_by_json_name(d, "", 0) == NULL);
 }
 
 /* Generated descriptors point at a default instance, which is what init and
