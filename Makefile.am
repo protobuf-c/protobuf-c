@@ -46,7 +46,9 @@ lib_LTLIBRARIES += \
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
 	protobuf-c/protobuf-c-registry.h \
+	protobuf-c/protobuf-c-error.h \
 	protobuf-c/protobuf-c-streams.h \
+	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c.proto
 
 # google/protobuf/descriptor.proto, compiled into the library, so that the
@@ -60,6 +62,7 @@ EXTRA_DIST += \
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
 	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-error.h \
 	protobuf-c/protobuf-c-streams.c \
 	protobuf-c/protobuf-c-streams.h \
 	protobuf-c/protobuf-c-registry.c \
@@ -71,7 +74,9 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-registry-descriptors.c \
 	protobuf-c/protobuf-c-registry-describe.c \
 	protobuf-c/google/protobuf/descriptor.pb-c.c \
-	protobuf-c/google/protobuf/descriptor.pb-c.h
+	protobuf-c/google/protobuf/descriptor.pb-c.h \
+	protobuf-c/protobuf-c-svc.c \
+	protobuf-c/protobuf-c-svc.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
