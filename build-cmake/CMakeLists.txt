@@ -92,13 +92,11 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-descriptors.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c)
-add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-json.c)
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-json.c
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
-                      ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c)
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
