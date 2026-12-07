@@ -257,7 +257,7 @@ static ProtobufCAllocator counting = { counting_alloc, counting_free, NULL };
 static void
 test_builder(const char *want_path, const char *out_path)
 {
-	const ProtobufCServiceDescriptor *service = &rc__deep__thing__descriptor;
+	const ProtobufCSvcDescriptor *service = &rc__deep__thing__svc_descriptor;
 	ProtobufCDescriptorList list = { 0 };
 	static uint8_t buf[1 << 16];
 	size_t len, i, n_ra = 0;

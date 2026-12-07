@@ -390,12 +390,13 @@ void FileGenerator::GenerateManifest(google::protobuf::io::Printer* printer) {
       enum_symbols.push_back(
         DescriptorSymbol(messages[m]->enum_type(i)->full_name(), file_));
   for (int i = 0; i < file_->service_count(); i++)
-    service_symbols.push_back(DescriptorSymbol(file_->service(i)->full_name(), file_));
+    service_symbols.push_back(
+      "&" + FullNameToLower(file_->service(i)->full_name(), file_) + "__svc_descriptor");
 
   printer->Print("\n/* The descriptors of this file. */\n");
   PrintList(printer, name, "messages", "ProtobufCMessageDescriptor", message_symbols);
   PrintList(printer, name, "enums", "ProtobufCEnumDescriptor", enum_symbols);
-  PrintList(printer, name, "services", "ProtobufCServiceDescriptor", service_symbols);
+  PrintList(printer, name, "services", "ProtobufCSvcDescriptor", service_symbols);
   printer->Print("const ProtobufCManifest $name$ =\n{\n  sizeof(ProtobufCManifest),\n",
                  "name", name);
   PrintMembers(printer, name, "messages", message_symbols.size());

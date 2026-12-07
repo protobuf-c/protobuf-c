@@ -16,7 +16,7 @@
 #define INNER (&reg__sub__outer__inner__descriptor)
 #define OTHER (&reg__sub__other__descriptor)
 #define COLOR (&reg__sub__color__descriptor)
-#define SVC (&reg__sub__svc__descriptor)
+#define SVC (&reg__sub__svc__svc_descriptor)
 #define TOP (&reg__top__descriptor)
 #define ROOTLESS (&rootless__descriptor)
 
@@ -213,11 +213,11 @@ collect_enum(const ProtobufCEnumDescriptor *d, void *data)
 }
 
 static protobuf_c_boolean
-collect_service(const ProtobufCServiceDescriptor *d, void *data)
+collect_service(const ProtobufCSvcDescriptor *d, void *data)
 {
 	Names *n = data;
 
-	n->names[n->n++] = d->name;
+	n->names[n->n++] = d->service->name;
 	return 1;
 }
 
@@ -271,11 +271,13 @@ test_conflicts_and_bad_names(void)
 	ProtobufCRegistry *r = protobuf_c_registry_new(NULL);
 	ProtobufCMessageDescriptor copy = *OUTER;
 	ProtobufCEnumDescriptor ecopy = *COLOR;
-	ProtobufCServiceDescriptor scopy = *SVC;
+	ProtobufCServiceDescriptor sinner = *SVC->service;
+	ProtobufCSvcDescriptor scopy = *SVC;
 
 	test_assert(protobuf_c_registry_add_message(r, OUTER));
 	test_assert(protobuf_c_registry_add_enum(r, COLOR));
 	test_assert(protobuf_c_registry_add_service(r, SVC));
+	scopy.service = &sinner;
 
 	/* the same name from another descriptor, even an identical copy */
 	test_assert(!protobuf_c_registry_add_message(r, &copy));
@@ -286,7 +288,7 @@ test_conflicts_and_bad_names(void)
 	ecopy.name = "reg.sub.Outer";
 	test_assert(!protobuf_c_registry_add_enum(r, &ecopy));
 	test_assert(strstr(protobuf_c_registry_error(r), "used by a message") != NULL);
-	scopy.name = "reg.sub.Color";
+	sinner.name = "reg.sub.Color";
 	test_assert(!protobuf_c_registry_add_service(r, &scopy));
 	test_assert(strstr(protobuf_c_registry_error(r), "used by a enum") != NULL);
 	copy.name = "reg.sub.Svc";

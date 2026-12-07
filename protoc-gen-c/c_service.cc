@@ -61,8 +61,6 @@
 
 // Modified to implement C code by Dave Benson.
 
-#include <string>
-#include <vector>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -71,7 +69,7 @@
 
 namespace protobuf_c {
 
-// ProtobufCMethodDescriptor::flags for a method.
+// The streaming flags of a method (see ProtobufCSvcDescriptor).
 static std::string MethodFlags(const google::protobuf::MethodDescriptor* method) {
   std::string flags;
   if (method->client_streaming()) flags = "PROTOBUF_C_METHOD_INPUT_STREAMING";
@@ -96,7 +94,7 @@ static std::vector<std::string> Parameters(const google::protobuf::MethodDescrip
     params.push_back("ProtobufCPushStream *responses");
   } else {
     params.push_back(FullNameToC(method->output_type()->full_name(),
-                                 method->output_type()->file()) + "_Closure closure");
+                                 method->output_type()->file()) + "_SvcClosure closure");
     params.push_back("void *closure_data");
   }
   return params;
@@ -161,60 +159,12 @@ void ServiceGenerator::GenerateMainHFile(google::protobuf::io::Printer* printer)
   GenerateVfuncs(printer);
   GenerateInitMacros(printer);
   GenerateCallersDeclarations(printer);
-  GenerateSyncVfuncs(printer);
-  GenerateSyncInitMacros(printer);
-  GenerateSyncCallersDeclarations(printer);
-}
-void ServiceGenerator::GenerateSyncVfuncs(google::protobuf::io::Printer* printer)
-{
-  printer->Print(vars_,
-		 "typedef struct $cname$_SyncService $cname$_SyncService;\n"
-		 "struct $cname$_SyncService\n"
-		 "{\n"
-		 "  ProtobufCSyncService base;\n");
-  for (int i = 0; i < descriptor_->method_count(); i++) {
-    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
-    std::string head = "  " + SyncReturnType(method) + "(*" +
-        CamelToLower(method->name()) + ")(";
-    std::string pad(head.size(), ' ');
-    std::string text = head + vars_["cname"] + "_SyncService *service";
-    for (const std::string& param : SyncParameters(method))
-      text += ",\n" + pad + param;
-    printer->PrintRaw(text + ");\n");
-  }
-  printer->Print(vars_,
-		 "};\n"
-		 "typedef void (*$cname$_SyncServiceDestroy)($cname$_SyncService *);\n"
-		 "void $lcfullname$__sync_init ($cname$_SyncService *service,\n"
-		 "     $lcfullpadd$             $cname$_SyncServiceDestroy destroy);\n");
-}
-void ServiceGenerator::GenerateSyncInitMacros(google::protobuf::io::Printer* printer)
-{
-  printer->Print(vars_,
-		 "#define $ucfullname$__SYNC_BASE_INIT \\\n"
-		 "    { &$lcfullname$__descriptor, protobuf_c_sync_service_invoke_internal, \\\n"
-		 "      protobuf_c_sync_service_default_free_message, NULL }\n"
-		 "#define $ucfullname$__SYNC_INIT(function_prefix__) \\\n"
-		 "    { $ucfullname$__SYNC_BASE_INIT");
-  for (int i = 0; i < descriptor_->method_count(); i++) {
-    vars_["method"] = CamelToLower(descriptor_->method(i)->name());
-    printer->Print(vars_, ",\\\n      function_prefix__ ## $method$");
-  }
-  printer->Print(vars_, "  }\n");
-}
-void ServiceGenerator::GenerateSyncCallersDeclarations(google::protobuf::io::Printer* printer)
-{
-  std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
-  for (int i = 0; i < descriptor_->method_count(); i++) {
-    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
-    std::string head = SyncReturnType(method) + lcfullname + "__" +
-        CamelToLower(method->name()) + "__sync(";
-    std::string pad(head.size(), ' ');
-    std::string text = head + "ProtobufCSyncService *service";
-    for (const std::string& param : SyncParameters(method))
-      text += ",\n" + pad + param;
-    printer->PrintRaw(text + ");\n");
-  }
+  GenerateSvcVfuncs(printer);
+  GenerateSvcInitMacros(printer);
+  GenerateSvcCallersDeclarations(printer);
+  GenerateSyncSvcVfuncs(printer);
+  GenerateSyncSvcInitMacros(printer);
+  GenerateSyncSvcCallersDeclarations(printer);
 }
 void ServiceGenerator::GenerateVfuncs(google::protobuf::io::Printer* printer)
 {
@@ -228,12 +178,13 @@ void ServiceGenerator::GenerateVfuncs(google::protobuf::io::Printer* printer)
     std::string lcname = CamelToLower(method->name());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
-    {
-      std::string head = "  void (*" + lcname + ")(";
-      std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + vars_["cname"] + "_Service *service", pad,
-                     method, ");\n");
-    }
+    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
+    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
+    printer->Print(vars_,
+                   "  void (*$method$)($cname$_Service *service,\n"
+                   "         $metpad$  const $input_typename$ *input,\n"
+                   "         $metpad$  $output_typename$_Closure closure,\n"
+                   "         $metpad$  void *closure_data);\n");
   }
   printer->Print(vars_,
 		 "};\n");
@@ -268,18 +219,21 @@ void ServiceGenerator::GenerateCallersDeclarations(google::protobuf::io::Printer
     std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
-    {
-      std::string head = "void " + lcfullname + "__" + lcname + "(";
-      std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + "ProtobufCService *service", pad, method,
-                     ");\n");
-    }
+    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
+    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
+    vars_["padddddddddddddddddd"] = ConvertToSpaces(lcfullname + "__" + lcname);
+    printer->Print(vars_,
+                   "void $lcfullname$__$method$(ProtobufCService *service,\n"
+                   "     $padddddddddddddddddd$ const $input_typename$ *input,\n"
+                   "     $padddddddddddddddddd$ $output_typename$_Closure closure,\n"
+                   "     $padddddddddddddddddd$ void *closure_data);\n");
   }
 }
 
 void ServiceGenerator::GenerateDescriptorDeclarations(google::protobuf::io::Printer* printer)
 {
-  printer->Print(vars_, "extern const ProtobufCServiceDescriptor $lcfullname$__descriptor;\n");
+  printer->Print(vars_, "extern const ProtobufCServiceDescriptor $lcfullname$__descriptor;\n"
+                        "extern const ProtobufCSvcDescriptor $lcfullname$__svc_descriptor;\n");
 }
 
 
@@ -287,56 +241,13 @@ void ServiceGenerator::GenerateDescriptorDeclarations(google::protobuf::io::Prin
 void ServiceGenerator::GenerateCFile(google::protobuf::io::Printer* printer)
 {
   GenerateServiceDescriptor(printer);
+  GenerateSvcDescriptor(printer);
   GenerateCallersImplementations(printer);
   GenerateInit(printer);
-  GenerateSyncInit(printer);
-  GenerateSyncCallersImplementations(printer);
-}
-void ServiceGenerator::GenerateSyncInit(google::protobuf::io::Printer* printer)
-{
-  printer->Print(vars_,
-		 "void $lcfullname$__sync_init ($cname$_SyncService *service,\n"
-		 "     $lcfullpadd$             $cname$_SyncServiceDestroy destroy)\n"
-		 "{\n"
-		 "  protobuf_c_sync_service_generated_init (&service->base,\n"
-		 "                                          &$lcfullname$__descriptor,\n"
-		 "                                          (void (*)(ProtobufCSyncService *)) destroy);\n"
-		 "}\n");
-}
-void ServiceGenerator::GenerateSyncCallersImplementations(google::protobuf::io::Printer* printer)
-{
-  std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
-  for (int i = 0; i < descriptor_->method_count(); i++) {
-    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
-    std::string head = SyncReturnType(method) + lcfullname + "__" +
-        CamelToLower(method->name()) + "__sync(";
-    std::string pad(head.size(), ' ');
-    std::string text = head + "ProtobufCSyncService *service";
-    for (const std::string& param : SyncParameters(method))
-      text += ",\n" + pad + param;
-    text += ")\n{\n";
-    bool in = method->client_streaming(), out = method->server_streaming();
-    if (out) {
-      text += "  ProtobufCPullStream *responses = NULL;\n";
-    } else {
-      text += "  ProtobufCSyncCallResult result = { { PROTOBUF_C_ERROR_OK, NULL }, NULL };\n";
-    }
-    text += "  ProtobufCSyncInvokeData data = { sizeof(ProtobufCSyncInvokeData), " +
-        SimpleItoa(i) + ",\n    ";
-    text += in ? "NULL, requests" : "(const ProtobufCMessage *) input, NULL";
-    text += ",\n    ";
-    text += out ? "NULL, &responses" : "&result, NULL";
-    text += " };\n";
-    text += "  protobuf_c_sync_service_invoke(service, &" + lcfullname +
-        "__descriptor, &data);\n";
-    if (out) {
-      text += "  return responses;\n}\n";
-    } else {
-      text += "  return (" + SyncReturnType(method) +
-          ") protobuf_c_sync_call_result_take(&result, error);\n}\n";
-    }
-    printer->PrintRaw(text);
-  }
+  GenerateSvcCallersImplementations(printer);
+  GenerateSvcInit(printer);
+  GenerateSyncSvcInit(printer);
+  GenerateSyncSvcCallersImplementations(printer);
 }
 void ServiceGenerator::GenerateInit(google::protobuf::io::Printer* printer)
 {
@@ -376,13 +287,12 @@ void ServiceGenerator::GenerateServiceDescriptor(google::protobuf::io::Printer* 
     vars_["method"] = std::string(method->name());
     vars_["input_descriptor"] = "&" + FullNameToLower(method->input_type()->full_name(), method->input_type()->file()) + "__descriptor";
     vars_["output_descriptor"] = "&" + FullNameToLower(method->output_type()->full_name(), method->output_type()->file()) + "__descriptor";
-    vars_["method_flags"] = MethodFlags(method);
     if (optimize_code_size) {
       printer->Print(vars_,
-          "  { NULL, $input_descriptor$, $output_descriptor$, $method_flags$ }, /* CODE_SIZE */\n");
+          "  { NULL, $input_descriptor$, $output_descriptor$ }, /* CODE_SIZE */\n");
     } else {
       printer->Print(vars_,
-          "  { \"$method$\", $input_descriptor$, $output_descriptor$, $method_flags$ },\n");
+          "  { \"$method$\", $input_descriptor$, $output_descriptor$ },\n");
     }
     mi_array.push_back({i, method->name()});
   }
@@ -436,10 +346,205 @@ void ServiceGenerator::GenerateCallersImplementations(google::protobuf::io::Prin
     std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
     vars_["method"] = lcname;
     vars_["metpad"] = ConvertToSpaces(lcname);
+    vars_["input_typename"] = FullNameToC(method->input_type()->full_name(), method->input_type()->file());
+    vars_["output_typename"] = FullNameToC(method->output_type()->full_name(), method->output_type()->file());
+    vars_["padddddddddddddddddd"] = ConvertToSpaces(lcfullname + "__" + lcname);
+    vars_["index"] = SimpleItoa(i);
+
+    printer->Print(vars_,
+                   "void $lcfullname$__$method$(ProtobufCService *service,\n"
+                   "     $padddddddddddddddddd$ const $input_typename$ *input,\n"
+                   "     $padddddddddddddddddd$ $output_typename$_Closure closure,\n"
+                   "     $padddddddddddddddddd$ void *closure_data)\n"
+		   "{\n"
+		   "  assert(service->descriptor == &$lcfullname$__descriptor);\n"
+		   "  service->invoke(service, $index$, (const ProtobufCMessage *) input, (ProtobufCClosure) closure, closure_data);\n"
+		   "}\n");
+  }
+}
+
+void ServiceGenerator::GenerateSyncSvcVfuncs(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "typedef struct $cname$_SyncSvc $cname$_SyncSvc;\n"
+		 "struct $cname$_SyncSvc\n"
+		 "{\n"
+		 "  ProtobufCSyncSvc base;\n");
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string head = "  " + SyncReturnType(method) + "(*" +
+        CamelToLower(method->name()) + ")(";
+    std::string pad(head.size(), ' ');
+    std::string text = head + vars_["cname"] + "_SyncSvc *service";
+    for (const std::string& param : SyncParameters(method))
+      text += ",\n" + pad + param;
+    printer->PrintRaw(text + ");\n");
+  }
+  printer->Print(vars_,
+		 "};\n"
+		 "typedef void (*$cname$_SyncSvcDestroy)($cname$_SyncSvc *);\n"
+		 "void $lcfullname$__sync_svc_init ($cname$_SyncSvc *service,\n"
+		 "     $lcfullpadd$             $cname$_SyncSvcDestroy destroy);\n");
+}
+void ServiceGenerator::GenerateSyncSvcInitMacros(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "#define $ucfullname$__SYNC_SVC_BASE_INIT \\\n"
+		 "    { &$lcfullname$__svc_descriptor, protobuf_c_sync_svc_invoke_internal, \\\n"
+		 "      protobuf_c_sync_svc_default_free_message, NULL }\n"
+		 "#define $ucfullname$__SYNC_SVC_INIT(function_prefix__) \\\n"
+		 "    { $ucfullname$__SYNC_SVC_BASE_INIT");
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    vars_["method"] = CamelToLower(descriptor_->method(i)->name());
+    printer->Print(vars_, ",\\\n      function_prefix__ ## $method$");
+  }
+  printer->Print(vars_, "  }\n");
+}
+void ServiceGenerator::GenerateSyncSvcCallersDeclarations(google::protobuf::io::Printer* printer)
+{
+  std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string head = SyncReturnType(method) + lcfullname + "__sync_svc__" +
+        CamelToLower(method->name()) + "(";
+    std::string pad(head.size(), ' ');
+    std::string text = head + "ProtobufCSyncSvc *service";
+    for (const std::string& param : SyncParameters(method))
+      text += ",\n" + pad + param;
+    printer->PrintRaw(text + ");\n");
+  }
+}
+void ServiceGenerator::GenerateSvcVfuncs(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "typedef struct $cname$_Svc $cname$_Svc;\n"
+		 "struct $cname$_Svc\n"
+		 "{\n"
+		 "  ProtobufCSvc base;\n");
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string lcname = CamelToLower(method->name());
+    vars_["method"] = lcname;
+    vars_["metpad"] = ConvertToSpaces(lcname);
     {
-      std::string head = "void " + lcfullname + "__" + lcname + "(";
+      std::string head = "  void (*" + lcname + ")(";
       std::string pad(head.size(), ' ');
-      PrintSignature(printer, head + "ProtobufCService *service", pad, method,
+      PrintSignature(printer, head + vars_["cname"] + "_Svc *service", pad,
+                     method, ");\n");
+    }
+  }
+  printer->Print(vars_,
+		 "};\n");
+  printer->Print(vars_,
+		 "typedef void (*$cname$_SvcDestroy)($cname$_Svc *);\n"
+		 "void $lcfullname$__svc_init ($cname$_Svc *service,\n"
+		 "     $lcfullpadd$        $cname$_SvcDestroy destroy);\n");
+}
+void ServiceGenerator::GenerateSvcInitMacros(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "#define $ucfullname$__SVC_BASE_INIT \\\n"
+		 "    { &$lcfullname$__svc_descriptor, protobuf_c_svc_invoke_internal, NULL }\n"
+		 "#define $ucfullname$__SVC_INIT(function_prefix__) \\\n"
+		 "    { $ucfullname$__SVC_BASE_INIT");
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string lcname = CamelToLower(method->name());
+    vars_["method"] = lcname;
+    vars_["metpad"] = ConvertToSpaces(lcname);
+    printer->Print(vars_,
+                   ",\\\n      function_prefix__ ## $method$");
+  }
+  printer->Print(vars_,
+		 "  }\n");
+}
+void ServiceGenerator::GenerateSvcCallersDeclarations(google::protobuf::io::Printer* printer)
+{
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string lcname = CamelToLower(method->name());
+    std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
+    vars_["method"] = lcname;
+    vars_["metpad"] = ConvertToSpaces(lcname);
+    {
+      std::string head = "void " + lcfullname + "__svc__" + lcname + "(";
+      std::string pad(head.size(), ' ');
+      PrintSignature(printer, head + "ProtobufCSvc *service", pad, method,
+                     ");\n");
+    }
+  }
+}
+
+void ServiceGenerator::GenerateSyncSvcInit(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "void $lcfullname$__sync_svc_init ($cname$_SyncSvc *service,\n"
+		 "     $lcfullpadd$             $cname$_SyncSvcDestroy destroy)\n"
+		 "{\n"
+		 "  protobuf_c_sync_svc_generated_init (&service->base,\n"
+		 "                                          &$lcfullname$__svc_descriptor,\n"
+		 "                                          (void (*)(ProtobufCSyncSvc *)) destroy);\n"
+		 "}\n");
+}
+void ServiceGenerator::GenerateSyncSvcCallersImplementations(google::protobuf::io::Printer* printer)
+{
+  std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string head = SyncReturnType(method) + lcfullname + "__sync_svc__" +
+        CamelToLower(method->name()) + "(";
+    std::string pad(head.size(), ' ');
+    std::string text = head + "ProtobufCSyncSvc *service";
+    for (const std::string& param : SyncParameters(method))
+      text += ",\n" + pad + param;
+    text += ")\n{\n";
+    bool in = method->client_streaming(), out = method->server_streaming();
+    if (out) {
+      text += "  ProtobufCPullStream *responses = NULL;\n";
+    } else {
+      text += "  ProtobufCSyncCallResult result = { { PROTOBUF_C_ERROR_OK, NULL }, NULL };\n";
+    }
+    text += "  ProtobufCSyncInvokeData data = { sizeof(ProtobufCSyncInvokeData), " +
+        SimpleItoa(i) + ",\n    ";
+    text += in ? "NULL, requests" : "(const ProtobufCMessage *) input, NULL";
+    text += ",\n    ";
+    text += out ? "NULL, &responses" : "&result, NULL";
+    text += " };\n";
+    text += "  protobuf_c_sync_svc_invoke(service, &" + lcfullname +
+        "__svc_descriptor, &data);\n";
+    if (out) {
+      text += "  return responses;\n}\n";
+    } else {
+      text += "  return (" + SyncReturnType(method) +
+          ") protobuf_c_sync_call_result_take(&result, error);\n}\n";
+    }
+    printer->PrintRaw(text);
+  }
+}
+void ServiceGenerator::GenerateSvcInit(google::protobuf::io::Printer* printer)
+{
+  printer->Print(vars_,
+		 "void $lcfullname$__svc_init ($cname$_Svc *service,\n"
+		 "     $lcfullpadd$        $cname$_SvcDestroy destroy)\n"
+		 "{\n"
+		 "  protobuf_c_svc_generated_init (&service->base,\n"
+		 "                                     &$lcfullname$__svc_descriptor,\n"
+		 "                                     (ProtobufCSvcDestroy) destroy);\n"
+		 "}\n");
+}
+
+void ServiceGenerator::GenerateSvcCallersImplementations(google::protobuf::io::Printer* printer)
+{
+  for (int i = 0; i < descriptor_->method_count(); i++) {
+    const google::protobuf::MethodDescriptor* method = descriptor_->method(i);
+    std::string lcname = CamelToLower(method->name());
+    std::string lcfullname = FullNameToLower(descriptor_->full_name(), descriptor_->file());
+    vars_["method"] = lcname;
+    vars_["metpad"] = ConvertToSpaces(lcname);
+    {
+      std::string head = "void " + lcfullname + "__svc__" + lcname + "(";
+      std::string pad(head.size(), ' ');
+      PrintSignature(printer, head + "ProtobufCSvc *service", pad, method,
                      ")\n{\n");
     }
     std::string body =
@@ -452,12 +557,46 @@ void ServiceGenerator::GenerateCallersImplementations(google::protobuf::io::Prin
     body += method->server_streaming() ? "responses" : "NULL";
     body += ",\n    ";
     body += method->server_streaming() ? "NULL, NULL"
-                                       : "(ProtobufCClosure) closure, closure_data";
+                                       : "(ProtobufCSvcClosure) closure, closure_data";
     body += " };\n";
-    body += "  assert(service->descriptor == &" + lcfullname + "__descriptor);\n";
+    body += "  assert(service->descriptor == &" + lcfullname + "__svc_descriptor);\n";
     body += "  service->invoke(service, &data);\n}\n";
     printer->PrintRaw(body);
   }
+}
+
+
+// The streaming flags of the methods, and the ProtobufCSvcDescriptor.
+void ServiceGenerator::GenerateSvcDescriptor(google::protobuf::io::Printer* printer)
+{
+  int n_methods = descriptor_->method_count();
+  bool any = false;
+
+  for (int i = 0; i < n_methods; i++) {
+    if (descriptor_->method(i)->client_streaming() ||
+        descriptor_->method(i)->server_streaming()) {
+      any = true;
+    }
+  }
+  if (any) {
+    printer->Print(vars_, "static const unsigned $lcfullname$__svc_method_flags[$n_methods$] =\n"
+                          "{\n");
+    for (int i = 0; i < n_methods; i++) {
+      vars_["method_flags"] = MethodFlags(descriptor_->method(i));
+      printer->Print(vars_, "  $method_flags$,\n");
+    }
+    printer->Print(vars_, "};\n");
+  }
+  printer->Print(vars_, "const ProtobufCSvcDescriptor $lcfullname$__svc_descriptor =\n"
+                        "{\n"
+                        "  PROTOBUF_C__SVC_DESCRIPTOR_MAGIC,\n"
+                        "  sizeof(ProtobufCSvcDescriptor),\n"
+                        "  &$lcfullname$__descriptor,\n");
+  if (any)
+    printer->Print(vars_, "  $lcfullname$__svc_method_flags\n");
+  else
+    printer->Print("  NULL\n");
+  printer->Print("};\n");
 }
 
 }  // namespace protobuf_c

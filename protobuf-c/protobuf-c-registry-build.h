@@ -129,7 +129,8 @@ struct Service {
 	Method *methods, **methods_tail;
 	size_t n_methods;
 	ProtobufCServiceDescriptor *desc;
-	const ProtobufCServiceDescriptor *existing;	/* an identical one */
+	ProtobufCSvcDescriptor *svc;
+	const ProtobufCSvcDescriptor *existing;	/* an identical one */
 };
 
 typedef struct Range {
