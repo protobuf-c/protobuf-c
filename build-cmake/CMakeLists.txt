@@ -566,6 +566,15 @@ if(BUILD_PROTOC)
     target_include_directories(test-oneof-default PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-oneof-default protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/bool-wire-type/bool-wire-type.proto
+                          t/bool-wire-type/bool-wire-type.pb-c.c
+                          t/bool-wire-type/bool-wire-type.pb-c.h)
+    add_executable(test-bool-wire-type ${TEST_DIR}/bool-wire-type/bool-wire-type.c
+                   t/bool-wire-type/bool-wire-type.pb-c.c
+                   t/bool-wire-type/bool-wire-type.pb-c.h)
+    target_include_directories(test-bool-wire-type PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-bool-wire-type protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -695,6 +704,7 @@ if(BUILD_TESTS)
   add_test(test-coverage test-coverage)
   add_test(test-merge-oneof test-merge-oneof)
   add_test(test-oneof-default test-oneof-default)
+  add_test(test-bool-wire-type test-bool-wire-type)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -705,7 +715,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-coverage test-oneof-default test-merge-oneof test-manifest
+      test-issue220 test-issue251 test-binary-data test-coverage test-bool-wire-type test-oneof-default test-merge-oneof test-manifest
       test-registry test-registry-parse test-describe test-streaming
       test-sync-service test-json test-text test-version
       PROPERTIES

@@ -439,6 +439,23 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/oneof-default/oneof-default.proto
 
+# A bool must be a varint
+check_PROGRAMS += \
+	t/bool-wire-type/bool-wire-type
+TESTS += \
+	t/bool-wire-type/bool-wire-type
+t_bool_wire_type_bool_wire_type_SOURCES = \
+	t/bool-wire-type/bool-wire-type.c \
+	t/bool-wire-type/bool-wire-type.pb-c.c
+t_bool_wire_type_bool_wire_type_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/bool-wire-type/bool-wire-type.pb-c.c t/bool-wire-type/bool-wire-type.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/bool-wire-type/bool-wire-type.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/bool-wire-type/bool-wire-type.proto
+BUILT_SOURCES += \
+	t/bool-wire-type/bool-wire-type.pb-c.c t/bool-wire-type/bool-wire-type.pb-c.h
+EXTRA_DIST += \
+	t/bool-wire-type/bool-wire-type.proto
+
 # Issue #204
 check_PROGRAMS += \
 	t/issue204/issue204
