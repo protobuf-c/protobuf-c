@@ -2172,6 +2172,7 @@ test_error (void)
   protobuf_c_error_add_detail (&error, &first_key, newer);
   assert (protobuf_c_error_get_detail (&error, &first_key) == newer);
   assert (protobuf_c_error_get_detail (&error, &second_key) == text);
+  assert (error.details->flags == 0 && error.details->reserved == NULL);
   protobuf_c_error_clear (&error);
   assert (n_details_destroyed == 2);
   assert (error.details == NULL && error.flags == 0 && error.message == NULL);

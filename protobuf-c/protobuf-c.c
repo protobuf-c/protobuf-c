@@ -285,6 +285,8 @@ protobuf_c_error_add_detail(ProtobufCError *error,
 	detail->key = key;
 	detail->data = data;
 	detail->next = error->details;
+	detail->flags = 0;
+	detail->reserved = NULL;
 	error->details = detail;
 }
 
