@@ -2702,6 +2702,8 @@ parse_required_member(ScannedMember *scanned_member,
 		*(uint64_t *) member = parse_fixed_uint64(data);
 		return TRUE;
 	case PROTOBUF_C_TYPE_BOOL:
+		if (wire_type != PROTOBUF_C_WIRE_TYPE_VARINT)
+			return FALSE;
 		*(protobuf_c_boolean *) member = parse_boolean(len, data);
 		return TRUE;
 	case PROTOBUF_C_TYPE_STRING: {

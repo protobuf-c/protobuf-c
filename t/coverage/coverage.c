@@ -532,9 +532,6 @@ test_wrong_wire_types(void)
 				assert(m != NULL);
 				protobuf_c_message_free_unpacked(m, &counting);
 				assert(live == 0);
-			} else if (f->type == PROTOBUF_C_TYPE_BOOL) {
-				/* bool does not look at the wire type */
-				may_succeed(d, data, len);
 			} else {
 				must_fail(d, data, len);
 			}
@@ -563,8 +560,7 @@ test_one_type_as_another(void)
 
 			if (as->fields[0].id != 1)
 				continue;
-			if (wire_type_of(as->fields[0].type) == wire ||
-			    as->fields[0].type == PROTOBUF_C_TYPE_BOOL)
+			if (wire_type_of(as->fields[0].type) == wire)
 				may_succeed(as, data, len);
 			else
 				must_fail(as, data, len);
