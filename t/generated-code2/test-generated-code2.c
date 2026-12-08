@@ -3,6 +3,7 @@
 #include <string.h>
 #include "t/test-full.pb-c.h"
 #include "t/test-optimized.pb-c.h"
+#include <protobuf-c/protobuf-c-message-unpack.h>
 #include "t/generated-code2/test-full-cxx-output.inc"
 
 #pragma GCC diagnostic push
@@ -2110,6 +2111,201 @@ test_error (void)
   assert (error.code == PROTOBUF_C_ERROR_OK && error.reserved == NULL);
 }
 
+/* `n` messages inside each other, the innermost empty */
+static uint8_t *
+nest_messages (size_t n, size_t *len_out)
+{
+  size_t cap = n * 6 + 8, at = cap, i;
+  uint8_t *buf = malloc (cap);
+
+  for (i = 1; i < n; i++)
+    {
+      uint8_t head[8];
+      size_t v = cap - at, k = 0;
+
+      head[k++] = 0x0a;			/* child */
+      do
+        {
+          head[k++] = (v & 0x7f) | (v > 0x7f ? 0x80 : 0);
+          v >>= 7;
+        }
+      while (v != 0);
+      at -= k;
+      memcpy (buf + at, head, k);
+    }
+  *len_out = cap - at;
+  memmove (buf, buf + at, cap - at);
+  return buf;
+}
+
+static ProtobufCMessage *
+unpack_nested (size_t n, unsigned max_depth, ProtobufCError *error)
+{
+  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+  size_t len;
+  uint8_t *data = nest_messages (n, &len);
+  ProtobufCMessage *rv;
+
+  options.max_depth = max_depth;
+  rv = protobuf_c_message_unpack_with_options (&foo__test_mess_recursive__descriptor,
+                                               &options, len, data, error);
+  free (data);
+  return rv;
+}
+
+static void
+test_unpack_depth (void)
+{
+  static const struct { size_t n; unsigned max_depth; int ok; } cases[] = {
+    { 101, 0, 1 }, { 102, 0, 0 },	/* 100 below the first */
+    { 2, 1, 1 }, { 3, 1, 0 },
+    { 1000, 1000, 1 },
+    { 200000, 0, 0 },			/* once a stack overflow */
+  };
+  ProtobufCError error;
+  size_t i, len;
+  uint8_t *data;
+  ProtobufCMessage *m;
+
+  for (i = 0; i < sizeof (cases) / sizeof (cases[0]); i++)
+    {
+      m = unpack_nested (cases[i].n, cases[i].max_depth, &error);
+      assert ((m != NULL) == cases[i].ok);
+      assert (error.code == (cases[i].ok ? PROTOBUF_C_ERROR_OK
+                                         : PROTOBUF_C_ERROR_OUT_OF_RANGE));
+      protobuf_c_message_free_unpacked (m, NULL);
+      protobuf_c_error_clear (&error);
+    }
+
+  /* protobuf_c_message_unpack() has the same limit */
+  data = nest_messages (101, &len);
+  m = protobuf_c_message_unpack (&foo__test_mess_recursive__descriptor, NULL, len, data);
+  assert (m != NULL);
+  protobuf_c_message_free_unpacked (m, NULL);
+  free (data);
+  data = nest_messages (102, &len);
+  assert (protobuf_c_message_unpack (&foo__test_mess_recursive__descriptor,
+                                     NULL, len, data) == NULL);
+  free (data);
+}
+
+static Foo__TestMessRecursive *
+unpack_recursive (int flags, size_t len, const void *data, ProtobufCError *error)
+{
+  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+
+  options.flags = flags;
+  return (Foo__TestMessRecursive *) protobuf_c_message_unpack_with_options
+    (&foo__test_mess_recursive__descriptor, &options, len, data, error);
+}
+
+static void
+test_unpack_options (void)
+{
+  const int mismatched = PROTOBUF_C_UNPACK_MISMATCHED_AS_UNKNOWN;
+  const int discard = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;
+  /* n as fixed32, and kids as a varint */
+  static const uint8_t wrong[] = { 0x1d, 1, 0, 0, 0, 0x10, 7 };
+  /* f unpacked, then packed: both are right */
+  static const uint8_t fixed[] = { 0x25, 1, 0, 0, 0, 0x22, 4, 2, 0, 0, 0 };
+  static const uint8_t unknown[] = { 0x78, 5, 0x18, 9 };
+  static const uint8_t cut[] = { 0x18, 0x80 };
+  static const uint8_t cut_unknown[] = { 0x7a, 9, 'x' };
+  static const uint8_t required_wrong[] = { 0xd5, 0x02, 1, 0, 0, 0 };
+  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+  Foo__TestMessRecursive *m;
+  ProtobufCError error;
+  uint8_t out[16];
+
+  assert (unpack_recursive (0, sizeof (wrong), wrong, &error) == NULL);
+  assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT && error.message != NULL);
+  protobuf_c_error_clear (&error);
+
+  m = unpack_recursive (mismatched, sizeof (wrong), wrong, &error);
+  assert (m != NULL && error.code == PROTOBUF_C_ERROR_OK);
+  assert (!m->has_n && m->n_kids == 0 && m->base.n_unknown_fields == 2);
+  assert (protobuf_c_message_pack (&m->base, out) == sizeof (wrong));
+  assert (memcmp (out, wrong, sizeof (wrong)) == 0);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  m = unpack_recursive (mismatched | discard, sizeof (wrong), wrong, NULL);
+  assert (m != NULL && !m->has_n && m->base.n_unknown_fields == 0);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  m = unpack_recursive (mismatched, sizeof (fixed), fixed, NULL);
+  assert (m != NULL && m->n_f == 2 && m->f[0] == 1 && m->f[1] == 2);
+  assert (m->base.n_unknown_fields == 0);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  m = unpack_recursive (0, sizeof (unknown), unknown, NULL);
+  assert (m != NULL && m->base.n_unknown_fields == 1 && m->n == 9);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+  m = unpack_recursive (discard, sizeof (unknown), unknown, NULL);
+  assert (m != NULL && m->base.n_unknown_fields == 0 && m->n == 9);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  assert (unpack_recursive (0, sizeof (cut), cut, &error) == NULL);
+  assert (strcmp (error.message, "unterminated varint") == 0);
+  assert (unpack_recursive (discard, sizeof (cut_unknown), cut_unknown, &error) == NULL);
+  assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+
+  /* a required field that is unknown is a missing one */
+  assert (protobuf_c_message_unpack_with_options
+            (&foo__test_mess_required_int32__descriptor, NULL, 0, NULL, &error) == NULL);
+  assert (strcmp (error.message, "missing required field") == 0);
+  options.flags = mismatched;
+  assert (protobuf_c_message_unpack_with_options
+            (&foo__test_mess_required_int32__descriptor, &options,
+             sizeof (required_wrong), required_wrong, &error) == NULL);
+  assert (strcmp (error.message, "missing required field") == 0);
+}
+
+static void *
+no_memory_alloc (void *allocator_data, size_t size)
+{
+  int *left = allocator_data;
+
+  if (*left == 0)
+    return NULL;
+  --*left;
+  return malloc (size);
+}
+
+static void
+no_memory_free (void *allocator_data, void *data)
+{
+  (void) allocator_data;
+  free (data);
+}
+
+static void
+test_unpack_no_memory (void)
+{
+  /* child { n: 1 }, an unknown field */
+  static const uint8_t data[] = { 0x0a, 2, 0x18, 1, 0x78, 5 };
+  int allowed;
+
+  for (allowed = 0; ; allowed++)
+    {
+      int left = allowed;
+      ProtobufCAllocator allocator = { no_memory_alloc, no_memory_free, &left };
+      ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+      ProtobufCError error;
+      ProtobufCMessage *m;
+
+      options.allocator = &allocator;
+      m = protobuf_c_message_unpack_with_options (&foo__test_mess_recursive__descriptor,
+                                                  &options, sizeof (data), data, &error);
+      if (m != NULL)
+        {
+          assert (allowed > 0 && error.code == PROTOBUF_C_ERROR_OK);
+          protobuf_c_message_free_unpacked (m, &allocator);
+          return;
+        }
+      assert (error.code == PROTOBUF_C_ERROR_RESOURCE_EXHAUSTED);
+    }
+}
+
 static void test_required_fields_bitmap(void)
 {
   const uint8_t source[] = {
@@ -2420,6 +2616,9 @@ static Test tests[] =
   { "test freeing NULL", test_message_free_null },
 
   { "test errors", test_error },
+  { "test unpack depth", test_unpack_depth },
+  { "test unpack options", test_unpack_options },
+  { "test unpack without memory", test_unpack_no_memory },
 };
 #define n_tests (sizeof(tests)/sizeof(Test))
 

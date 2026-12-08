@@ -47,12 +47,14 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
 	protobuf-c/protobuf-c-secure-buffer.h \
 	protobuf-c/protobuf-c-error.h \
+	protobuf-c/protobuf-c-message-unpack.h \
 	protobuf-c/protobuf-c.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
 	protobuf-c/protobuf-c.h \
 	protobuf-c/protobuf-c-error.h \
+	protobuf-c/protobuf-c-message-unpack.h \
 	protobuf-c/protobuf-c-secure-buffer.c \
 	protobuf-c/protobuf-c-secure-buffer.h
 

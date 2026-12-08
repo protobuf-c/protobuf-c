@@ -300,6 +300,7 @@ install(
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-error.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-message-unpack.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
