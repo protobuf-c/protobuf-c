@@ -1,5 +1,5 @@
 /*
- * Benchmark of the JSON reader and writer of protobuf-c-text-formats.
+ * Benchmark of the JSON parser and printer of protobuf-c-text-formats.
  *
  *   bench-c [-n ITERATIONS] FILE.jsonl
  *
@@ -14,11 +14,11 @@
  *   read-64k     feed() in pieces of 64 KiB
  *   read-4k      feed() in pieces of 4 KiB
  *   read-line    one feed() per line (what a string-at-a-time parser sees)
- *   read-secure  like read-whole, but with PROTOBUF_C_JSON_READER_SECURE
- *   write        protobuf_c_json_write() of every message into one buffer (compact)
+ *   read-secure  like read-whole, but with PROTOBUF_C_JSON_PARSER_SECURE
+ *   write        protobuf_c_json_print() of every message into one buffer (compact)
  *   write-pretty, write-fractured   the same in those formats
- *   text-write   protobuf_c_text_write() of every message (compact, one line each)
- *   text-read    protobuf_c_text_reader of each of those texts (one reader per message)
+ *   text-write   protobuf_c_text_print() of every message (compact, one line each)
+ *   text-read    protobuf_c_text_parser of each of those texts (one parser per message)
  */
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
@@ -98,13 +98,13 @@ text_on_message(const ProtobufCMessage *m, void *user_data)
 static size_t
 read_all(const char *data, size_t len, long piece, unsigned flags, Sink *sink)
 {
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
 	o.descriptor = &bench__record__descriptor;
 	o.on_message = on_message;
 	o.user_data = sink;
 	o.flags = flags;
-	ProtobufCJsonReader *r = protobuf_c_json_reader_new(&o);
-	if (!r) die("cannot make a reader");
+	ProtobufCJsonParser *r = protobuf_c_json_parser_new(&o);
+	if (!r) die("cannot make a parser");
 	sink->count = 0;
 	size_t pos = 0;
 	while (pos < len) {
@@ -117,16 +117,16 @@ read_all(const char *data, size_t len, long piece, unsigned flags, Sink *sink)
 		} else {
 			n = len - pos < (size_t) piece ? len - pos : (size_t) piece;
 		}
-		if (!protobuf_c_json_reader_feed(r, data + pos, n)) {
-			const ProtobufCJsonError *e = protobuf_c_json_reader_error(r);
+		if (!protobuf_c_json_parser_feed(r, data + pos, n)) {
+			const ProtobufCJsonError *e = protobuf_c_json_parser_error(r);
 			fprintf(stderr, "bench-c: line %llu: %s\n",
 				(unsigned long long) e->line, e->message);
 			exit(1);
 		}
 		pos += n;
 	}
-	if (!protobuf_c_json_reader_finish(r)) die("input ends in the middle of a value");
-	protobuf_c_json_reader_free(r);
+	if (!protobuf_c_json_parser_finish(r)) die("input ends in the middle of a value");
+	protobuf_c_json_parser_free(r);
 	return sink->count;
 }
 
@@ -134,17 +134,17 @@ read_all(const char *data, size_t len, long piece, unsigned flags, Sink *sink)
 static size_t
 read_docs(const char *data, size_t len, unsigned flags)
 {
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
 	o.descriptor = &bench__record__descriptor;
 	o.flags = flags;
-	ProtobufCJsonReader *r = protobuf_c_json_reader_new(&o);
-	if (!r) die("cannot make a reader");
+	ProtobufCJsonParser *r = protobuf_c_json_parser_new(&o);
+	if (!r) die("cannot make a parser");
 	size_t count = 0;
 	const char *p = data;
 	for (;;) {
 		const char *end;
-		if (!protobuf_c_json_reader_feed_document(r, p, len - (size_t) (p - data), &end)) {
-			const ProtobufCJsonError *e = protobuf_c_json_reader_error(r);
+		if (!protobuf_c_json_parser_feed_document(r, p, len - (size_t) (p - data), &end)) {
+			const ProtobufCJsonError *e = protobuf_c_json_parser_error(r);
 			if (e->code == PROTOBUF_C_JSON_ERROR_NONE) break;
 			fprintf(stderr, "bench-c: %s\n", e->message);
 			exit(1);
@@ -152,7 +152,7 @@ read_docs(const char *data, size_t len, unsigned flags)
 		count++;
 		p = end;
 	}
-	protobuf_c_json_reader_free(r);
+	protobuf_c_json_parser_free(r);
 	return count;
 }
 
@@ -178,7 +178,7 @@ main(int argc, char **argv)
 
 	static const struct { const char *name; long piece; unsigned flags; } reads[] = {
 		{ "read-whole", 0, 0 }, { "read-64k", 65536, 0 }, { "read-4k", 4096, 0 },
-		{ "read-line", -1, 0 }, { "read-secure", 0, PROTOBUF_C_JSON_READER_SECURE },
+		{ "read-line", -1, 0 }, { "read-secure", 0, PROTOBUF_C_JSON_PARSER_SECURE },
 	};
 	size_t msgs = 0;
 	/* BENCH_ONLY=read-whole runs just that read test (to profile it) */
@@ -203,7 +203,7 @@ main(int argc, char **argv)
 		double best = 1e30;
 		for (int i = 0; i < iters; i++) {
 			double t0 = now();
-			msgs = read_docs(data, len, secure ? PROTOBUF_C_JSON_READER_SECURE : 0);
+			msgs = read_docs(data, len, secure ? PROTOBUF_C_JSON_PARSER_SECURE : 0);
 			double dt = now() - t0;
 			if (dt < best) best = dt;
 		}
@@ -226,13 +226,13 @@ main(int argc, char **argv)
 	}
 	double best = 1e30;
 	size_t outbytes = 0;
-	static const struct { const char *name; ProtobufCJsonWriteFormat format; } formats[] = {
-		{ "write", PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT },
-		{ "write-pretty", PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY },
-		{ "write-fractured", PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED }
+	static const struct { const char *name; ProtobufCJsonPrintFormat format; } formats[] = {
+		{ "write", PROTOBUF_C_JSON_PRINT_FORMAT_COMPACT },
+		{ "write-pretty", PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY },
+		{ "write-fractured", PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED }
 	};
 	for (size_t f = 0; f < sizeof formats / sizeof formats[0]; f++) {
-		ProtobufCJsonWriteOptions wopt = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
+		ProtobufCJsonPrintOptions wopt = PROTOBUF_C_JSON_PRINT_OPTIONS_INIT;
 
 		wopt.format = formats[f].format;
 		best = 1e30;
@@ -241,7 +241,7 @@ main(int argc, char **argv)
 			ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad2);
 			double t0 = now();
 			for (size_t i = 0; i < msgs; i++) {
-				if (!protobuf_c_json_write(&recs[i]->base, (ProtobufCBuffer *) &out, &wopt))
+				if (!protobuf_c_json_print(&recs[i]->base, (ProtobufCBuffer *) &out, &wopt))
 					die("write failed");
 				protobuf_c_buffer_simple_append(&out.base, 1, (const uint8_t *) "\n");
 			}
@@ -255,12 +255,12 @@ main(int argc, char **argv)
 
 	/* The text format: write every message, then read the texts back. */
 	{
-		ProtobufCTextWriteOptions wo = PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT;
+		ProtobufCTextPrintOptions wo = PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT;
 		uint8_t pad3[1];
 		ProtobufCBufferSimple tb = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad3);
 		size_t *offs = malloc((msgs + 1) * sizeof *offs);
 
-		wo.flags = PROTOBUF_C_TEXT_WRITE_SINGLE_LINE;
+		wo.flags = PROTOBUF_C_TEXT_PRINT_SINGLE_LINE;
 		best = 1e30;
 		for (int it = 0; it < iters; it++) {
 			uint8_t pad4[1];
@@ -269,7 +269,7 @@ main(int argc, char **argv)
 
 			for (size_t i = 0; i < msgs; i++) {
 				offs[i] = out.len;
-				if (!protobuf_c_text_write(&recs[i]->base, (ProtobufCBuffer *) &out, &wo))
+				if (!protobuf_c_text_print(&recs[i]->base, (ProtobufCBuffer *) &out, &wo))
 					die("text write failed");
 			}
 			offs[msgs] = out.len;
@@ -291,19 +291,19 @@ main(int argc, char **argv)
 			double t0 = now();
 
 			for (size_t i = 0; i < msgs; i++) {
-				ProtobufCTextReaderOptions ro = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
+				ProtobufCTextParserOptions ro = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
 				Sink sk = { 0 };
 
 				ro.descriptor = &bench__record__descriptor;
 				ro.on_message = text_on_message;
 				ro.user_data = &sk;
-				ProtobufCTextReader *tr = protobuf_c_text_reader_new(&ro);
-				if (!tr || !protobuf_c_text_reader_feed(tr, tb.data + offs[i], offs[i + 1] - offs[i]) ||
-				    !protobuf_c_text_reader_finish(tr)) {
-					if (tr) fprintf(stderr, "bench-c: text: %s\n", protobuf_c_text_reader_error(tr)->message);
+				ProtobufCTextParser *tr = protobuf_c_text_parser_new(&ro);
+				if (!tr || !protobuf_c_text_parser_feed(tr, tb.data + offs[i], offs[i + 1] - offs[i]) ||
+				    !protobuf_c_text_parser_finish(tr)) {
+					if (tr) fprintf(stderr, "bench-c: text: %s\n", protobuf_c_text_parser_error(tr)->message);
 					die("text read failed");
 				}
-				protobuf_c_text_reader_free(tr);
+				protobuf_c_text_parser_free(tr);
 				n += sk.count;
 			}
 			double dt = now() - t0;

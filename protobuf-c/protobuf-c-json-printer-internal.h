@@ -26,22 +26,22 @@
  */
 
 /*
- * The JSON writer's parts (not installed).
+ * The JSON printer's parts (not installed).
  *
- * A writer is an object (JsonWriter) with write() and destroy(), made for
+ * A printer is an object (JsonPrinter) with print() and destroy(), made for
  * the format in the options. What they share is the walk over a message,
  * which knows the JSON of the protobuf types (names, well-known types, base64,
- * number and string text) and none of the layout: it calls the writer's hooks
+ * number and string text) and none of the layout: it calls the printer's hooks
  * where a layout matters (a container opens or closes, a member begins, a
  * name ends) and where a token (a name or a value) begins and ends. The
- * compact and pretty writers (protobuf-c-json-write-stream.c) put the
- * layout in the text as it goes; the fractured writer
- * (protobuf-c-json-write-fractured.c) keeps the tokens and decides the
+ * compact and pretty printers (protobuf-c-json-printer-stream.c) put the
+ * layout in the text as it goes; the fractured printer
+ * (protobuf-c-json-printer-fractured.c) keeps the tokens and decides the
  * layout when it has them all.
  */
 
-#ifndef PROTOBUF_C_JSON_WRITE_INTERNAL_H
-#define PROTOBUF_C_JSON_WRITE_INTERNAL_H
+#ifndef PROTOBUF_C_JSON_PRINT_INTERNAL_H
+#define PROTOBUF_C_JSON_PRINT_INTERNAL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -60,13 +60,13 @@ typedef enum {
 	TOK_NAME		/* a member name or map key: ends with name_end() */
 } TokKind;
 
-typedef struct JsonWriter JsonWriter;
+typedef struct JsonPrinter JsonPrinter;
 
 /* Where the walk writes its text: a staging buffer in front of a ProtobufCBuffer. */
 typedef struct {
 	ProtobufCBuffer *buffer;
-	JsonWriter *w;
-	unsigned flags;			/* ProtobufCJsonWriteFlag */
+	JsonPrinter *w;
+	unsigned flags;			/* ProtobufCJsonPrintFlag */
 	unsigned depth;			/* of the containers that are open */
 	ProtobufCJsonResolveFn resolve;
 	void *resolve_data;
@@ -75,11 +75,11 @@ typedef struct {
 	char buf[512];
 } Out;
 
-struct JsonWriter {
+struct JsonPrinter {
 	/* Write the message to `buffer`; false if it cannot be written. */
-	int (*write)(JsonWriter *w, const ProtobufCMessage *message, ProtobufCBuffer *buffer);
-	/* Free the writer, and wipe it if it was secure. */
-	void (*destroy)(JsonWriter *w);
+	int (*print)(JsonPrinter *w, const ProtobufCMessage *message, ProtobufCBuffer *buffer);
+	/* Free the printer, and wipe it if it was secure. */
+	void (*destroy)(JsonPrinter *w);
 
 	/* The hooks of the walk (see above). `first` is true for the first
 	 * member or element of the container. open() is called before the
@@ -89,17 +89,17 @@ struct JsonWriter {
 	void (*close)(Out *o, int first, char c);
 	/* the name that was begun by tok_begin() is complete: the colon follows */
 	void (*name_end)(Out *o);
-	/* optional (NULL if the writer does not want them): a token begins; a
+	/* optional (NULL if the printer does not want them): a token begins; a
 	 * value token ends */
 	void (*tok_begin)(Out *o, TokKind kind);
 	void (*tok_end)(Out *o, TokKind kind);
 
-	ProtobufCJsonWriteOptions options;	/* a copy */
+	ProtobufCJsonPrintOptions options;	/* a copy */
 };
 
 /* ---- the text ---- */
 
-void json_out_init(Out *o, JsonWriter *w, ProtobufCBuffer *buffer);
+void json_out_init(Out *o, JsonPrinter *w, ProtobufCBuffer *buffer);
 void json_out_flush(Out *o);
 void json_out_write_slow(Out *o, const char *s, size_t n);
 
@@ -164,22 +164,22 @@ out_punct(Out *o, const ProtobufCJsonColors *c, char ch)
 }
 
 /* Walk the message, calling the hooks of o->w. False if it cannot be written
- * (see protobuf_c_json_write()). */
-int json_write_walk(Out *o, const ProtobufCMessage *message);
+ * (see protobuf_c_json_print()). */
+int json_print_walk(Out *o, const ProtobufCMessage *message);
 
 /* Zero memory so that the compiler cannot drop the stores. */
-void json_write_wipe(void *p, size_t n);
+void json_print_wipe(void *p, size_t n);
 
-/* The compact or pretty writer. */
+/* The compact or pretty printer. */
 typedef struct {
-	JsonWriter base;
+	JsonPrinter base;
 	int colored;		/* the open token began with a color, which its end must reset */
-} JsonStreamWriter;
+} JsonStreamPrinter;
 
-/* The writers. The streaming one (compact or pretty) has no state of its own,
+/* The printers. The streaming one (compact or pretty) has no state of its own,
  * so it is set up in place; the others are allocated, and returned NULL if
  * memory runs out. */
-void json_stream_writer_init(JsonStreamWriter *w, const ProtobufCJsonWriteOptions *options);
-JsonWriter *json_fractured_writer_new(const ProtobufCJsonWriteOptions *options);
+void json_stream_printer_init(JsonStreamPrinter *w, const ProtobufCJsonPrintOptions *options);
+JsonPrinter *json_fractured_printer_new(const ProtobufCJsonPrintOptions *options);
 
 #endif

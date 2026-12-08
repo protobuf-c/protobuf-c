@@ -17,7 +17,7 @@ EXTRA_DIST += CHANGELOG.md
 EXTRA_DIST += ChangeLog.old
 
 AM_CPPFLAGS = \
-	-DPROTOBUF_C_TEXT_OPTIMIZED_FLOAT_WRITING=1 \
+	-DPROTOBUF_C_TEXT_OPTIMIZED_FLOAT_PRINTING=1 \
 	-include $(top_builddir)/config.h \
 	-I${top_srcdir}/protobuf-c \
 	-I${top_builddir} \
@@ -53,7 +53,7 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.h \
 	protobuf-c/protobuf-c-text.h \
-	protobuf-c/protobuf-c-text-write-helpers.h \
+	protobuf-c/protobuf-c-text-print-helpers.h \
 	protobuf-c/protobuf-c-yaml.h \
 	protobuf-c/protobuf-c.proto
 
@@ -83,22 +83,22 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/google/protobuf/descriptor.pb-c.h \
 	protobuf-c/protobuf-c-svc.c \
 	protobuf-c/protobuf-c-svc.h \
-	protobuf-c/protobuf-c-json-reader.c \
+	protobuf-c/protobuf-c-json-parser.c \
 	protobuf-c/protobuf-c-json-builder.h \
-	protobuf-c/protobuf-c-json-write.c \
-	protobuf-c/protobuf-c-json-write-stream.c \
-	protobuf-c/protobuf-c-json-write-fractured.c \
-	protobuf-c/protobuf-c-json-write-internal.h \
+	protobuf-c/protobuf-c-json-printer.c \
+	protobuf-c/protobuf-c-json-printer-stream.c \
+	protobuf-c/protobuf-c-json-printer-fractured.c \
+	protobuf-c/protobuf-c-json-printer-internal.h \
 	protobuf-c/protobuf-c-json-internal.h \
 	protobuf-c/protobuf-c-json.h \
-	protobuf-c/protobuf-c-yaml-write.c \
+	protobuf-c/protobuf-c-yaml-printer.c \
 	protobuf-c/protobuf-c-yaml.h \
-	protobuf-c/protobuf-c-text.c \
-	protobuf-c/protobuf-c-text-write.c \
-	protobuf-c/protobuf-c-text-write-helpers.c \
-	protobuf-c/protobuf-c-text-write-helpers.h \
-	protobuf-c/protobuf-c-text-read-helpers.c \
-	protobuf-c/protobuf-c-text-read-helpers.h \
+	protobuf-c/protobuf-c-text-parser.c \
+	protobuf-c/protobuf-c-text-printer.c \
+	protobuf-c/protobuf-c-text-print-helpers.c \
+	protobuf-c/protobuf-c-text-print-helpers.h \
+	protobuf-c/protobuf-c-text-parse-helpers.c \
+	protobuf-c/protobuf-c-text-parse-helpers.h \
 	protobuf-c/protobuf-c-text-pow5-table.h \
 	protobuf-c/protobuf-c-text-pow10-table.h \
 	protobuf-c/protobuf-c-text.h \
@@ -489,28 +489,28 @@ t_secure_buffer_secure_buffer_LDADD = \
 # JSON, text and YAML: helpers, the JSON builder, YAML, binary-data fields
 check_PROGRAMS += \
 	t/helpers/helpers \
-	t/helpers/read-helpers \
+	t/helpers/parse-helpers \
 	t/json/builder \
 	t/yaml/yaml \
 	t/bd/bd
 TESTS += \
 	t/helpers/helpers \
-	t/helpers/read-helpers \
+	t/helpers/parse-helpers \
 	t/json/builder \
 	t/yaml/yaml \
 	t/bd/bd
 t_helpers_helpers_SOURCES = t/helpers/helpers.c
 t_helpers_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
 # these test the insides, which the shared library does not export
-t_helpers_read_helpers_SOURCES = \
-	t/helpers/read-helpers.c \
-	protobuf-c/protobuf-c-text-read-helpers.c
-t_helpers_read_helpers_CPPFLAGS = $(AM_CPPFLAGS)
-t_helpers_read_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
+t_helpers_parse_helpers_SOURCES = \
+	t/helpers/parse-helpers.c \
+	protobuf-c/protobuf-c-text-parse-helpers.c
+t_helpers_parse_helpers_CPPFLAGS = $(AM_CPPFLAGS)
+t_helpers_parse_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
 t_json_builder_SOURCES = \
 	t/json/builder.c \
-	protobuf-c/protobuf-c-json-reader.c \
-	protobuf-c/protobuf-c-text-read-helpers.c \
+	protobuf-c/protobuf-c-json-parser.c \
+	protobuf-c/protobuf-c-text-parse-helpers.c \
 	t/json/json.pb-c.c \
 	t/json/json-proto2.pb-c.c
 t_json_builder_CPPFLAGS = $(AM_CPPFLAGS)
@@ -846,8 +846,8 @@ TESTS += \
 	t/text/text-any
 t_json_builder_wkt_SOURCES = \
 	t/json/builder-wkt.c \
-	protobuf-c/protobuf-c-json-reader.c \
-	protobuf-c/protobuf-c-text-read-helpers.c \
+	protobuf-c/protobuf-c-json-parser.c \
+	protobuf-c/protobuf-c-text-parse-helpers.c \
 	t/json/json-wkt.pb-c.c \
 	t/json/json.pb-c.c \
 	google/protobuf/any.pb-c.c \

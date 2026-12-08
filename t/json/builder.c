@@ -9,7 +9,7 @@
 #include <string.h>
 
 #include "protobuf-c/protobuf-c-json-builder.h"
-#include "protobuf-c/protobuf-c-text-write-helpers.h"
+#include "protobuf-c/protobuf-c-text-print-helpers.h"
 #include "t/json/json.pb-c.h"
 #include "t/test-assert.h"
 
@@ -75,7 +75,7 @@ static void
 b64(Builder *b, const char *bytes, size_t n)
 {
 	char enc[PROTOBUF_C_TEXT_BASE64_SIZE(64)];
-	size_t m = protobuf_c_text_write_base64(enc, (const uint8_t *) bytes, n);
+	size_t m = protobuf_c_text_print_base64(enc, (const uint8_t *) bytes, n);
 
 	OK(builder_append_string(b, enc, m / 2, 1, 0, has_bs(enc, m / 2)));
 	OK(builder_append_string(b, enc + m / 2, m - m / 2, 0, 1, has_bs(enc + m / 2, m - m / 2)));
@@ -246,7 +246,7 @@ test_moves(size_t min_pad, bool secure)
 	int round;
 
 	o.min_pad_size = min_pad;
-	o.flags = secure ? PROTOBUF_C_JSON_READER_SECURE : 0;
+	o.flags = secure ? PROTOBUF_C_JSON_PARSER_SECURE : 0;
 	b = builder_new(&json_test__all__descriptor, &o);
 	test_assert(b != NULL);
 
@@ -341,8 +341,8 @@ test_errors(void)
 
 	/* unknown fields, ignored: the builder skips whatever value they have */
 	o.max_depth = 0;
-	o.flags = PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_FIELDS |
-		  PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_ENUM_VALUES;
+	o.flags = PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_FIELDS |
+		  PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_ENUM_VALUES;
 	b = builder_new(&json_test__all__descriptor, &o);
 	OK(builder_begin_object(b));
 	name(b, "nope1"); num(b, "12");

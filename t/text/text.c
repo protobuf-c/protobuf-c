@@ -1,5 +1,5 @@
 /*
- * Tests for the text format reader and writer (protobuf-c-text.h).
+ * Tests for the text format parser and printer (protobuf-c-text.h).
  */
 
 #include "t/test-assert.h"
@@ -46,8 +46,8 @@ static int
 read_with(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *text, size_t chunk,
 	  Packed *p, ProtobufCTextError *err, ProtobufCAllocator *alloc)
 {
-	ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-	ProtobufCTextReader *r;
+	ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+	ProtobufCTextParser *r;
 	size_t len = strlen(text), i;
 	int ok = 1;
 
@@ -57,18 +57,18 @@ read_with(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *te
 	o.user_data = p;
 	o.flags = flags;
 	o.allocator = alloc;
-	r = protobuf_c_text_reader_new(&o);
+	r = protobuf_c_text_parser_new(&o);
 	test_assert(r != NULL);
 	if (chunk == 0)
 		chunk = len ? len : 1;
 	for (i = 0; ok && i < len; i += chunk)
-		ok = protobuf_c_text_reader_feed(r, text + i, len - i < chunk ? len - i : chunk);
+		ok = protobuf_c_text_parser_feed(r, text + i, len - i < chunk ? len - i : chunk);
 	if (ok)
-		ok = protobuf_c_text_reader_finish(r);
+		ok = protobuf_c_text_parser_finish(r);
 	if (err != NULL)
-		*err = *protobuf_c_text_reader_error(r);
-	test_assert(ok == (protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_NONE));
-	protobuf_c_text_reader_free(r);
+		*err = *protobuf_c_text_parser_error(r);
+	test_assert(ok == (protobuf_c_text_parser_error(r)->code == PROTOBUF_C_TEXT_ERROR_NONE));
+	protobuf_c_text_parser_free(r);
 	return ok;
 }
 
@@ -139,15 +139,15 @@ static Packed
 from_json(const ProtobufCMessageDescriptor *desc, const char *json)
 {
 	Packed p = { NULL, 0, 0, 0 };
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
+	ProtobufCJsonParser *r;
 
 	o.descriptor = desc;
 	o.on_message = (ProtobufCJsonMessageFn) keep_packed;
 	o.user_data = &p;
-	r = protobuf_c_json_reader_new(&o);
-	test_assert(protobuf_c_json_reader_feed(r, json, strlen(json)) && protobuf_c_json_reader_finish(r));
-	protobuf_c_json_reader_free(r);
+	r = protobuf_c_json_parser_new(&o);
+	test_assert(protobuf_c_json_parser_feed(r, json, strlen(json)) && protobuf_c_json_parser_finish(r));
+	protobuf_c_json_parser_free(r);
 	return p;
 }
 
@@ -162,11 +162,11 @@ text_of(const ProtobufCMessage *m, unsigned flags)
 {
 	uint8_t pad[64];
 	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-	ProtobufCTextWriteOptions o = PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT;
+	ProtobufCTextPrintOptions o = PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT;
 	char *rv;
 
 	o.flags = flags;
-	test_assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
+	test_assert(protobuf_c_text_print(m, (ProtobufCBuffer *) &out, &o));
 	rv = malloc(out.len + 1);
 	memcpy(rv, out.data, out.len);
 	rv[out.len] = '\0';
@@ -406,7 +406,7 @@ test_bools_and_enums(void)
 	text_error(ALL, 0, "color: -RED", PROTOBUF_C_TEXT_ERROR_TYPE, "RED");
 	text_error(ALL, 0, "color: \"RED\"", PROTOBUF_C_TEXT_ERROR_TYPE, "\"RED\"");
 	text_error(ALL, 0, "color: 1.5", PROTOBUF_C_TEXT_ERROR_TYPE, "1.5");
-	a = text_ok(ALL, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES,
+	a = text_ok(ALL, PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_ENUM_VALUES,
 		    "color: BLUE colors: [RED, BLUE]");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
 	test_assert(m->color == 0 && m->n_colors == 1);
@@ -513,7 +513,7 @@ test_errors_and_unknown(void)
 	text_error(ALL, 0, "[foo { ]: 1", PROTOBUF_C_TEXT_ERROR_SYNTAX, "[foo");
 
 	/* skipping what is not known, which must still be valid */
-	a = text_ok(ALL, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS,
+	a = text_ok(ALL, PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS,
 		"zero: 0 i32: 3 one: \"s\" \"t\" two: [1, 2, 3] three { a: 1 b { c: [x, y] } d: <e: -1> }\n"
 		"four [ {a: 1}, <b: 2> ] [ext.x]: 5 [type.googleapis.com/x.Y] { z: 1 } five: -inf six: -0x10;\n"
 		"seven: [] str: \"kept\"");
@@ -524,8 +524,8 @@ test_errors_and_unknown(void)
 		json_test__all__free_unpacked(m, NULL);
 	}
 	free(a.bytes);
-	text_error(ALL, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS, "unk { a: 1", PROTOBUF_C_TEXT_ERROR_SYNTAX, NULL);
-	text_error(ALL, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS, "unk: [1 2]", PROTOBUF_C_TEXT_ERROR_SYNTAX, "2");
+	text_error(ALL, PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS, "unk { a: 1", PROTOBUF_C_TEXT_ERROR_SYNTAX, NULL);
+	text_error(ALL, PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS, "unk: [1 2]", PROTOBUF_C_TEXT_ERROR_SYNTAX, "2");
 }
 
 static void
@@ -543,11 +543,11 @@ test_proto2(void)
 	free(a.bytes);
 	/* a required field */
 	text_error(d, 0, "mode: ON", PROTOBUF_C_TEXT_ERROR_REQUIRED, NULL);
-	a = text_ok(d, PROTOBUF_C_TEXT_READER_ALLOW_PARTIAL, "mode: ON");
+	a = text_ok(d, PROTOBUF_C_TEXT_PARSER_ALLOW_PARTIAL, "mode: ON");
 	free(a.bytes);
 	/* a closed enum has no number that it does not have */
 	text_error(d, 0, "a: 1 mode: 5", PROTOBUF_C_TEXT_ERROR_UNKNOWN_ENUM, "5");
-	a = text_ok(d, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES, "a: 1 mode: 5");
+	a = text_ok(d, PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_ENUM_VALUES, "a: 1 mode: 5");
 	m = json_test2__req__unpack(NULL, a.len, a.bytes);
 	test_assert(!m->has_mode);
 	json_test2__req__free_unpacked(m, NULL);
@@ -557,8 +557,8 @@ test_proto2(void)
 static void
 test_limits_and_abort(void)
 {
-	ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-	ProtobufCTextReader *r;
+	ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+	ProtobufCTextParser *r;
 	Packed p;
 
 	memset(&p, 0, sizeof p);
@@ -566,12 +566,12 @@ test_limits_and_abort(void)
 	o.on_message = keep_packed;
 	o.user_data = &p;
 	o.max_size = 20;
-	r = protobuf_c_text_reader_new(&o);
-	test_assert(protobuf_c_text_reader_feed(r, "i32: 1 ", 7));
-	test_assert(!protobuf_c_text_reader_feed(r, "str: \"0123456789abcdef\"", 23));
-	test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_LARGE);
-	test_assert(!protobuf_c_text_reader_finish(r));
-	protobuf_c_text_reader_free(r);
+	r = protobuf_c_text_parser_new(&o);
+	test_assert(protobuf_c_text_parser_feed(r, "i32: 1 ", 7));
+	test_assert(!protobuf_c_text_parser_feed(r, "str: \"0123456789abcdef\"", 23));
+	test_assert(protobuf_c_text_parser_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_LARGE);
+	test_assert(!protobuf_c_text_parser_finish(r));
+	protobuf_c_text_parser_free(r);
 
 	/* depth */
 	{
@@ -582,43 +582,43 @@ test_limits_and_abort(void)
 		memset(&p, 0, sizeof p);
 		o.max_size = 0;
 		o.max_depth = 3;
-		o.flags = PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS;
-		r = protobuf_c_text_reader_new(&o);
+		o.flags = PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS;
+		r = protobuf_c_text_parser_new(&o);
 		for (i = 0; i < 5; i++)
 			n += (size_t) snprintf(text + n, sizeof text - n, "zz { ");
-		test_assert(protobuf_c_text_reader_feed(r, text, n));
-		test_assert(!protobuf_c_text_reader_finish(r));
-		test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_DEEP);
-		protobuf_c_text_reader_free(r);
+		test_assert(protobuf_c_text_parser_feed(r, text, n));
+		test_assert(!protobuf_c_text_parser_finish(r));
+		test_assert(protobuf_c_text_parser_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_DEEP);
+		protobuf_c_text_parser_free(r);
 	}
-	/* the callback stops; the reader is done after finish */
+	/* the callback stops; the parser is done after finish */
 	memset(&p, 0, sizeof p);
 	p.stop = 1;
 	o.max_depth = 0;
 	o.flags = 0;
-	r = protobuf_c_text_reader_new(&o);
-	test_assert(protobuf_c_text_reader_feed(r, "i32: 1", 6));
-	test_assert(!protobuf_c_text_reader_finish(r));
-	test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_ABORTED && p.calls == 1);
-	test_assert(!protobuf_c_text_reader_feed(r, "x", 1));
-	protobuf_c_text_reader_free(r);
+	r = protobuf_c_text_parser_new(&o);
+	test_assert(protobuf_c_text_parser_feed(r, "i32: 1", 6));
+	test_assert(!protobuf_c_text_parser_finish(r));
+	test_assert(protobuf_c_text_parser_error(r)->code == PROTOBUF_C_TEXT_ERROR_ABORTED && p.calls == 1);
+	test_assert(!protobuf_c_text_parser_feed(r, "x", 1));
+	protobuf_c_text_parser_free(r);
 	o.on_message = NULL;
-	test_assert(protobuf_c_text_reader_new(&o) == NULL);
-	test_assert(protobuf_c_text_reader_new(NULL) == NULL);
-	protobuf_c_text_reader_free(NULL);
+	test_assert(protobuf_c_text_parser_new(&o) == NULL);
+	test_assert(protobuf_c_text_parser_new(NULL) == NULL);
+	protobuf_c_text_parser_free(NULL);
 
 	/* the one-call form */
 	{
-		ProtobufCTextReaderOptions o2 = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
+		ProtobufCTextParserOptions o2 = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
 		ProtobufCTextError err;
 
 		memset(&p, 0, sizeof p);
 		o2.descriptor = ALL;
 		o2.on_message = keep_packed;
 		o2.user_data = &p;
-		test_assert(protobuf_c_text_read(&o2, "i32: 5", 6, &err) && p.calls == 1 && err.code == 0);
-		test_assert(!protobuf_c_text_read(&o2, "i32: x", 6, &err) && err.code == PROTOBUF_C_TEXT_ERROR_TYPE);
-		test_assert(!protobuf_c_text_read(NULL, "", 0, &err));
+		test_assert(protobuf_c_text_parse(&o2, "i32: 5", 6, &err) && p.calls == 1 && err.code == 0);
+		test_assert(!protobuf_c_text_parse(&o2, "i32: x", 6, &err) && err.code == PROTOBUF_C_TEXT_ERROR_TYPE);
+		test_assert(!protobuf_c_text_parse(NULL, "", 0, &err));
 		free(p.bytes);
 	}
 }
@@ -626,7 +626,7 @@ test_limits_and_abort(void)
 /* ---- writing ---- */
 
 static void
-test_write(void)
+test_print(void)
 {
 	JsonTest__All all = JSON_TEST__ALL__INIT;
 	JsonTest__Inner inner = JSON_TEST__INNER__INIT;
@@ -639,7 +639,7 @@ test_write(void)
 	JsonTest__Inner *inners[2] = { &inner, &inner };
 
 	EXPECT_TEXT(&all, 0, "");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "");
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE, "");
 	all.i32 = -5;
 	all.u64 = UINT64_MAX;
 	all.flag = 1;
@@ -658,7 +658,7 @@ test_write(void)
 		"str: \"a\\\"b\\'c\\\\d\\n\\t\\001\\177\\303\\251\"\n"
 		"data: \"\\000\\\"\\377\"\n"
 		"color: GREEN\n");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_UTF8 | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_UTF8 | PROTOBUF_C_TEXT_PRINT_SINGLE_LINE,
 		"i32: -5 u64: 18446744073709551615 flt: 1e+30 dbl: 0.1 flag: true "
 		"str: \"a\\\"b\\'c\\\\d\\n\\t\\001\\177\xc3\xa9\" data: \"\\000\\\"\\377\" color: GREEN");
 	/* an enum number that has no name, repeated fields, messages */
@@ -682,7 +682,7 @@ test_write(void)
 		"inners {\n  name: \"n\"\n  value: 7\n}\n"
 		"inners {\n  name: \"n\"\n  value: 7\n}\n"
 		"colors: RED\ncolors: 9\n");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_LIST_SYNTAX | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_LIST_SYNTAX | PROTOBUF_C_TEXT_PRINT_SINGLE_LINE,
 		"inner { name: \"n\" value: 7 } ints: [1, -2, 3] strs: [\"a\", \"b\\n\"] "
 		"inners { name: \"n\" value: 7 } inners { name: \"n\" value: 7 } colors: [RED, 9]");
 	/* maps: in the order of the message, or by key */
@@ -694,16 +694,16 @@ test_write(void)
 	all.base.descriptor = ALL;
 	all.n_counts = 2;
 	all.counts = map_order;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE,
 		"counts { key: \"b\" value: 2 } counts { key: \"a\" value: 1 }");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_SORT_MAPS,
 		"counts { key: \"a\" value: 1 } counts { key: \"b\" value: 2 }");
 	/* defaults, on request */
 	{
 		JsonTest__Inner z = JSON_TEST__INNER__INIT;
 
 		EXPECT_TEXT(&z, 0, "");
-		EXPECT_TEXT(&z, PROTOBUF_C_TEXT_WRITE_EMIT_DEFAULTS, "name: \"\"\nvalue: 0\n");
+		EXPECT_TEXT(&z, PROTOBUF_C_TEXT_PRINT_EMIT_DEFAULTS, "name: \"\"\nvalue: 0\n");
 	}
 	/* a string that is not UTF-8 cannot be written */
 	{
@@ -713,7 +713,7 @@ test_write(void)
 		memset(&all, 0, sizeof all);
 		all.base.descriptor = ALL;
 		all.str = "bad \xff";
-		test_assert(!protobuf_c_text_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(!protobuf_c_text_print(&all.base, (ProtobufCBuffer *) &out, NULL));
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
 }
@@ -724,10 +724,10 @@ test_roundtrip(void)
 {
 	static const unsigned modes[] = {
 		0,
-		PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
-		PROTOBUF_C_TEXT_WRITE_UTF8 | PROTOBUF_C_TEXT_WRITE_LIST_SYNTAX,
-		PROTOBUF_C_TEXT_WRITE_EMIT_DEFAULTS | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
-		PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_LIST_SYNTAX | PROTOBUF_C_TEXT_WRITE_UTF8
+		PROTOBUF_C_TEXT_PRINT_SINGLE_LINE,
+		PROTOBUF_C_TEXT_PRINT_UTF8 | PROTOBUF_C_TEXT_PRINT_LIST_SYNTAX,
+		PROTOBUF_C_TEXT_PRINT_EMIT_DEFAULTS | PROTOBUF_C_TEXT_PRINT_SORT_MAPS,
+		PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_LIST_SYNTAX | PROTOBUF_C_TEXT_PRINT_UTF8
 	};
 	Packed j = from_json(ALL, big_json);
 	JsonTest__All *m = json_test__all__unpack(NULL, j.len, j.bytes);
@@ -738,7 +738,7 @@ test_roundtrip(void)
 		Packed back = text_ok(ALL, 0, text);
 		JsonTest__All *m2;
 
-		if (!(modes[k] & PROTOBUF_C_TEXT_WRITE_SORT_MAPS)) {
+		if (!(modes[k] & PROTOBUF_C_TEXT_PRINT_SORT_MAPS)) {
 			SAME_BYTES(back, j);
 		} else {
 			/* the maps are in another order: the same message */
@@ -756,7 +756,7 @@ test_roundtrip(void)
 	free(j.bytes);
 }
 
-/* ---- secure mode: the reader gives back only zeroes ---- */
+/* ---- secure mode: the parser gives back only zeroes ---- */
 
 typedef struct {
 	long live, freed_blocks, freed_nonzero;
@@ -823,8 +823,8 @@ run_secure(unsigned flags, size_t chunk, Checker *k)
 	static const char text[] =
 		"user: \"alice\" password: \"hunter2hunter2\" key: \"secretkey1234\"";
 	ProtobufCAllocator a = { chk_alloc, chk_free, k };
-	ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-	ProtobufCTextReader *r;
+	ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+	ProtobufCTextParser *r;
 	Spy spy = { 0 };
 	size_t i, len = sizeof text - 1;
 	unsigned char zero[64] = { 0 };
@@ -835,14 +835,14 @@ run_secure(unsigned flags, size_t chunk, Checker *k)
 	o.user_data = &spy;
 	o.flags = flags;
 	o.allocator = &a;
-	r = protobuf_c_text_reader_new(&o);
+	r = protobuf_c_text_parser_new(&o);
 	test_assert(r != NULL);
 	for (i = 0; i < len; i += chunk)
-		test_assert(protobuf_c_text_reader_feed(r, text + i, len - i < chunk ? len - i : chunk));
-	test_assert(protobuf_c_text_reader_finish(r) && spy.seen == 1);
+		test_assert(protobuf_c_text_parser_feed(r, text + i, len - i < chunk ? len - i : chunk));
+	test_assert(protobuf_c_text_parser_finish(r) && spy.seen == 1);
 	wiped = memcmp(spy.password, zero, 14) == 0 && memcmp(spy.key, zero, 13) == 0 &&
 		memcmp(spy.msg, zero, sizeof *spy.msg) == 0;
-	protobuf_c_text_reader_free(r);
+	protobuf_c_text_parser_free(r);
 	test_assert(k->live == 0);
 	return wiped;
 }
@@ -856,16 +856,16 @@ test_secure(void)
 	test_assert(!run_secure(0, 1000, &k));
 	test_assert(k.freed_nonzero > 0);
 	memset(&k, 0, sizeof k);
-	test_assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 1000, &k));
+	test_assert(run_secure(PROTOBUF_C_TEXT_PARSER_SECURE, 1000, &k));
 	test_assert(k.freed_blocks > 0 && k.freed_nonzero == 0);
 	memset(&k, 0, sizeof k);
-	test_assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 5, &k));
+	test_assert(run_secure(PROTOBUF_C_TEXT_PARSER_SECURE, 5, &k));
 	test_assert(k.freed_nonzero == 0);
 	/* also when the text is bad and there is a lot of it */
 	{
 		ProtobufCAllocator a = { chk_alloc, chk_free, &k };
-		ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-		ProtobufCTextReader *r;
+		ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+		ProtobufCTextParser *r;
 		Packed p;
 		char *big = malloc(80000), *q = big;
 		int i;
@@ -875,15 +875,15 @@ test_secure(void)
 		o.descriptor = ALL;
 		o.on_message = keep_packed;
 		o.user_data = &p;
-		o.flags = PROTOBUF_C_TEXT_READER_SECURE;
+		o.flags = PROTOBUF_C_TEXT_PARSER_SECURE;
 		o.allocator = &a;
-		r = protobuf_c_text_reader_new(&o);
+		r = protobuf_c_text_parser_new(&o);
 		for (i = 0; i < 3000; i++)
 			q += snprintf(q, 40, "strs: \"password-%d\" ", i);
 		q += snprintf(q, 20, "i32: oops");
-		test_assert(protobuf_c_text_reader_feed(r, big, (size_t) (q - big)));
-		test_assert(!protobuf_c_text_reader_finish(r));
-		protobuf_c_text_reader_free(r);
+		test_assert(protobuf_c_text_parser_feed(r, big, (size_t) (q - big)));
+		test_assert(!protobuf_c_text_parser_finish(r));
+		protobuf_c_text_parser_free(r);
 		test_assert(k.live == 0 && k.freed_nonzero == 0);
 		free(big);
 	}
@@ -931,7 +931,7 @@ test_fuzz(void)
 			Packed q;
 
 			test_assert(m != NULL);
-			w = text_of(&m->base, (unsigned) (it % 3) | PROTOBUF_C_TEXT_WRITE_UTF8);
+			w = text_of(&m->base, (unsigned) (it % 3) | PROTOBUF_C_TEXT_PRINT_UTF8);
 			test_assert(read_with(ALL, 0, w, 0, &q, NULL, NULL));
 			test_assert(q.len == p.len && memcmp(q.bytes, p.bytes, p.len) == 0);
 			free(q.bytes);
@@ -948,7 +948,7 @@ test_fuzz(void)
 
 /* non-finite numbers, the secure flag, and maps sorted by every sort of key */
 static void
-test_write_more(void)
+test_print_more(void)
 {
 	JsonTest__All all = JSON_TEST__ALL__INIT;
 	JsonTest__Inner in1 = JSON_TEST__INNER__INIT;
@@ -965,10 +965,10 @@ test_write_more(void)
 	all.dbl = -1.0 / 0.0;
 	all.n_dbls = 3;
 	all.dbls = dbls;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE,
 		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
 	/* the secure flag changes nothing in the text */
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SECURE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_SECURE,
 		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
 
 	memset(&all, 0, sizeof all);
@@ -982,29 +982,29 @@ test_write_more(void)
 	f2.key = 0; f2.value = "f";
 	all.n_flags = 2;
 	all.flags = flags;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_SORT_MAPS,
 		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
 		"flags { value: \"f\" } flags { key: true value: \"t\" }");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS |
-			  PROTOBUF_C_TEXT_WRITE_SECURE,
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_SORT_MAPS |
+			  PROTOBUF_C_TEXT_PRINT_SECURE,
 		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
 		"flags { value: \"f\" } flags { key: true value: \"t\" }");
 }
 
 /* a selected oneof string is written, though it is the field's default */
 static void
-test_write_oneof_at_default(void)
+test_print_oneof_at_default(void)
 {
 	JsonTest__All all = JSON_TEST__ALL__INIT;
 
 	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
 	all.text = (char *) protobuf_c_empty_string;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "text: \"\"");
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE, "text: \"\"");
 	{
 		uint8_t pad[32];
 		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
-		test_assert(protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(protobuf_c_json_print(&all.base, (ProtobufCBuffer *) &out, NULL));
 		test_assert(out.len == 11 && memcmp(out.data, "{\"text\":\"\"}", 11) == 0);
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
@@ -1021,9 +1021,9 @@ main(void)
 	test_errors_and_unknown();
 	test_proto2();
 	test_limits_and_abort();
-	test_write();
-	test_write_more();
-	test_write_oneof_at_default();
+	test_print();
+	test_print_more();
+	test_print_oneof_at_default();
 	test_roundtrip();
 	test_secure();
 	test_fuzz();

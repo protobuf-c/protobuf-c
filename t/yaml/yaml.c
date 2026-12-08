@@ -1,5 +1,5 @@
 /*
- * Tests for the YAML writer (protobuf-c-yaml.h).
+ * Tests for the YAML printer (protobuf-c-yaml.h).
  */
 
 #include "t/test-assert.h"
@@ -15,12 +15,12 @@
 static void
 check_(const ProtobufCMessage *m, unsigned flags, const char *expected, int line)
 {
-	ProtobufCYamlWriteOptions o = PROTOBUF_C_YAML_WRITE_OPTIONS_INIT;
+	ProtobufCYamlPrintOptions o = PROTOBUF_C_YAML_PRINT_OPTIONS_INIT;
 	uint8_t pad[16];
 	ProtobufCBufferSimple b = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
 	o.flags = flags;
-	test_assert(protobuf_c_yaml_write(m, &b.base, &o));
+	test_assert(protobuf_c_yaml_print(m, &b.base, &o));
 	if (b.len != strlen(expected) || memcmp(b.data, expected, b.len) != 0) {
 		fprintf(stderr, "line %d: got:\n%.*s\nexpected:\n%s\n", line,
 			(int) b.len, (const char *) b.data, expected);
@@ -42,7 +42,7 @@ test_layout(void)
 	JsonTest__Color colors[2] = { JSON_TEST__COLOR__GREEN, (JsonTest__Color) 77 };
 
 	check(&a.base, 0, "{}\n");
-	check(&a.base, PROTOBUF_C_YAML_WRITE_DOCUMENT_START, "---\n{}\n");
+	check(&a.base, PROTOBUF_C_YAML_PRINT_DOCUMENT_START, "---\n{}\n");
 
 	in.name = "x";
 	in.value = 3;
@@ -89,8 +89,8 @@ test_flags(void)
 	a.color = JSON_TEST__COLOR__RED;
 	a.snake_case_name = "\xc3\xa9\xf0\x9f\x98\x80";
 	check(&a.base, 0, "color: RED\nsnakeCaseName: \xc3\xa9\xf0\x9f\x98\x80\n");
-	check(&a.base, PROTOBUF_C_YAML_WRITE_PROTO_NAMES |
-	      PROTOBUF_C_YAML_WRITE_ENUMS_AS_NUMBERS | PROTOBUF_C_YAML_WRITE_ASCII,
+	check(&a.base, PROTOBUF_C_YAML_PRINT_PROTO_NAMES |
+	      PROTOBUF_C_YAML_PRINT_ENUMS_AS_NUMBERS | PROTOBUF_C_YAML_PRINT_ASCII,
 	      "color: 1\nsnake_case_name: \"\\xe9\\U0001f600\"\n");
 }
 
@@ -140,7 +140,7 @@ test_numbers(void)
 {
 	JsonTest__All a = JSON_TEST__ALL__INIT;
 	double d[6] = { 1e100, 2.5e-8, 0.5, NAN, INFINITY, -INFINITY };
-	ProtobufCYamlWriteOptions o = PROTOBUF_C_YAML_WRITE_OPTIONS_INIT;
+	ProtobufCYamlPrintOptions o = PROTOBUF_C_YAML_PRINT_OPTIONS_INIT;
 	static const unsigned bad[][2] = { { 0, 0 }, { 1, 3 }, { 2, 0 }, { 0, 2 } };
 	uint8_t pad[256];
 	unsigned minor, i;
@@ -157,7 +157,7 @@ test_numbers(void)
 			"dbls:\n- 1.0e+100\n- 2.5e-08\n- 0.5\n- .nan\n- .inf\n- -.inf\n";
 
 		o.version_minor = minor;
-		test_assert(protobuf_c_yaml_write(&a.base, &b.base, &o));
+		test_assert(protobuf_c_yaml_print(&a.base, &b.base, &o));
 		test_assert(b.len == strlen(expected) &&
 			    memcmp(b.data, expected, b.len) == 0);
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&b);
@@ -170,7 +170,7 @@ test_numbers(void)
 
 		o.version_major = bad[i][0];
 		o.version_minor = bad[i][1];
-		test_assert(!protobuf_c_yaml_write(&a.base, &b.base, &o));
+		test_assert(!protobuf_c_yaml_print(&a.base, &b.base, &o));
 		test_assert(b.len == 0);
 	}
 }
@@ -224,8 +224,8 @@ test_failure(void)
 	ProtobufCBufferSimple b = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
 	a.str = "\xff";
-	test_assert(!protobuf_c_yaml_write(&a.base, &b.base, NULL));
-	test_assert(!protobuf_c_yaml_write(NULL, &b.base, NULL));
+	test_assert(!protobuf_c_yaml_print(&a.base, &b.base, NULL));
+	test_assert(!protobuf_c_yaml_print(NULL, &b.base, NULL));
 	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&b);
 }
 
@@ -239,7 +239,7 @@ test_oneof_at_default(void)
 
 	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
 	all.text = (char *) protobuf_c_empty_string;
-	test_assert(protobuf_c_yaml_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+	test_assert(protobuf_c_yaml_print(&all.base, (ProtobufCBuffer *) &out, NULL));
 	test_assert(out.len >= 5 && memcmp(out.data, "text:", 5) == 0);
 	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 }

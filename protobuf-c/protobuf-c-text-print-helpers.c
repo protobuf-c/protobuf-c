@@ -10,10 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c-text-write-helpers.h"
+#include "protobuf-c-text-print-helpers.h"
 
 size_t
-protobuf_c_text_write_uint64(char *out, uint64_t v)
+protobuf_c_text_print_uint64(char *out, uint64_t v)
 {
 	char r[20];
 	size_t n = 0, i;
@@ -29,13 +29,13 @@ protobuf_c_text_write_uint64(char *out, uint64_t v)
 }
 
 size_t
-protobuf_c_text_write_int64(char *out, int64_t v)
+protobuf_c_text_print_int64(char *out, int64_t v)
 {
 	if (v < 0) {
 		out[0] = '-';
-		return 1 + protobuf_c_text_write_uint64(out + 1, 0 - (uint64_t) v);
+		return 1 + protobuf_c_text_print_uint64(out + 1, 0 - (uint64_t) v);
 	}
-	return protobuf_c_text_write_uint64(out, (uint64_t) v);
+	return protobuf_c_text_print_uint64(out, (uint64_t) v);
 }
 
 static size_t
@@ -85,18 +85,18 @@ write_floating_simple(char *out, double d, int is_float)
 }
 
 size_t
-protobuf_c_text_write_double_simple(char *out, double v)
+protobuf_c_text_print_double_simple(char *out, double v)
 {
 	return write_floating_simple(out, v, 0);
 }
 
 size_t
-protobuf_c_text_write_float_simple(char *out, float v)
+protobuf_c_text_print_float_simple(char *out, float v)
 {
 	return write_floating_simple(out, (double) v, 1);
 }
 
-#ifdef PROTOBUF_C_TEXT_OPTIMIZED_FLOAT_WRITING
+#ifdef PROTOBUF_C_TEXT_OPTIMIZED_FLOAT_PRINTING
 
 #include "protobuf-c-text-pow10-table.h"
 
@@ -266,7 +266,7 @@ format_decimal(char *out, int neg, uint64_t dec, int k, int min_p)
 }
 
 size_t
-protobuf_c_text_write_double(char *out, double v)
+protobuf_c_text_print_double(char *out, double v)
 {
 	uint64_t bits, c, dec;
 	int e, q, k, neg;
@@ -292,7 +292,7 @@ protobuf_c_text_write_double(char *out, double v)
 }
 
 size_t
-protobuf_c_text_write_float(char *out, float v)
+protobuf_c_text_print_float(char *out, float v)
 {
 	uint32_t bits, c;
 	uint64_t dec;
@@ -321,13 +321,13 @@ protobuf_c_text_write_float(char *out, float v)
 #else
 
 size_t
-protobuf_c_text_write_double(char *out, double v)
+protobuf_c_text_print_double(char *out, double v)
 {
 	return write_floating_simple(out, v, 0);
 }
 
 size_t
-protobuf_c_text_write_float(char *out, float v)
+protobuf_c_text_print_float(char *out, float v)
 {
 	return write_floating_simple(out, (double) v, 1);
 }
@@ -335,7 +335,7 @@ protobuf_c_text_write_float(char *out, float v)
 #endif
 
 size_t
-protobuf_c_text_write_base64(char *out, const uint8_t *p, size_t n)
+protobuf_c_text_print_base64(char *out, const uint8_t *p, size_t n)
 {
 	static const char a[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

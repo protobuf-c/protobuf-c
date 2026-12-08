@@ -26,10 +26,10 @@
  */
 
 /*
- * The YAML writer: block style, written as the message is walked.
+ * The YAML printer: block style, written as the message is walked.
  *
  * It follows the protobuf JSON mapping for names and well-known types, but is
- * separate from the JSON writer. What they share are the helpers for number
+ * separate from the JSON printer. What they share are the helpers for number
  * and base64 text and the recognition of well-known types.
  */
 
@@ -42,7 +42,7 @@
 
 #include "protobuf-c-yaml.h"
 #include "protobuf-c-json-internal.h"
-#include "protobuf-c-text-write-helpers.h"
+#include "protobuf-c-text-print-helpers.h"
 
 #define MAX_DEPTH 500
 
@@ -63,13 +63,13 @@ typedef struct Block {
 
 typedef struct {
 	ProtobufCBuffer *buffer;
-	ProtobufCYamlWriteOptions options;
+	ProtobufCYamlPrintOptions options;
 	Block *block;			/* the innermost one that is open */
 	Position at;
 	unsigned depth;			/* of messages */
 	size_t n;			/* bytes in buf */
 	char buf[512];
-} Writer;
+} Printer;
 
 /* ---- the text ---- */
 
@@ -83,7 +83,7 @@ wipe(void *p, size_t n)
 }
 
 static void
-flush(Writer *w)
+flush(Printer *w)
 {
 	if (w->n > 0) {
 		w->buffer->append(w->buffer, w->n, (const uint8_t *) w->buf);
@@ -92,7 +92,7 @@ flush(Writer *w)
 }
 
 static inline void
-put(Writer *w, char c)
+put(Printer *w, char c)
 {
 	if (w->n == sizeof w->buf)
 		flush(w);
@@ -100,7 +100,7 @@ put(Writer *w, char c)
 }
 
 static void
-write_text(Writer *w, const char *s, size_t n)
+write_text(Printer *w, const char *s, size_t n)
 {
 	while (n > 0) {
 		size_t room = sizeof w->buf - w->n, take;
@@ -118,7 +118,7 @@ write_text(Writer *w, const char *s, size_t n)
 }
 
 static void
-write_str(Writer *w, const char *s)
+write_str(Printer *w, const char *s)
 {
 	write_text(w, s, strlen(s));
 }
@@ -126,14 +126,14 @@ write_str(Writer *w, const char *s)
 /* ---- the layout ---- */
 
 static void
-indent(Writer *w, unsigned column)
+indent(Printer *w, unsigned column)
 {
 	while (column-- > 0)
 		put(w, ' ');
 }
 
 static void
-block_begin(Writer *w, Block *b, int is_seq)
+block_begin(Printer *w, Block *b, int is_seq)
 {
 	b->parent = w->block;
 	b->is_seq = is_seq;
@@ -150,7 +150,7 @@ block_begin(Writer *w, Block *b, int is_seq)
 
 /* Start of a member or element of the innermost block. */
 static void
-block_item(Writer *w)
+block_item(Printer *w)
 {
 	Block *b = w->block;
 
@@ -167,7 +167,7 @@ block_item(Writer *w)
 }
 
 static void
-block_end(Writer *w)
+block_end(Printer *w)
 {
 	Block *b = w->block;
 
@@ -180,21 +180,21 @@ block_end(Writer *w)
 }
 
 static void
-value_begin(Writer *w)
+value_begin(Printer *w)
 {
 	if (w->at == AT_KEY)
 		put(w, ' ');
 }
 
 static void
-value_end(Writer *w)
+value_end(Printer *w)
 {
 	put(w, '\n');
 }
 
 /* A value that is written as it is: a number, true, false, null. */
 static void
-write_bare(Writer *w, const char *s)
+write_bare(Printer *w, const char *s)
 {
 	value_begin(w);
 	write_str(w, s);
@@ -272,7 +272,7 @@ is_plain(const char *s, size_t n, int ascii)
 }
 
 static void
-write_hex(Writer *o, char letter, unsigned long c, int digits)
+write_hex(Printer *o, char letter, unsigned long c, int digits)
 {
 	static const char hex[] = "0123456789abcdef";
 
@@ -283,7 +283,7 @@ write_hex(Writer *o, char letter, unsigned long c, int digits)
 }
 
 static void
-write_double_quoted(Writer *o, const char *s, size_t n, int ascii)
+write_double_quoted(Printer *o, const char *s, size_t n, int ascii)
 {
 	size_t i, len;
 
@@ -315,9 +315,9 @@ write_double_quoted(Writer *o, const char *s, size_t n, int ascii)
 
 /* A string, which is valid UTF-8, as a scalar. */
 static void
-write_scalar(Writer *w, const char *s, size_t n)
+write_scalar(Printer *w, const char *s, size_t n)
 {
-	int ascii = (w->options.flags & PROTOBUF_C_YAML_WRITE_ASCII) != 0;
+	int ascii = (w->options.flags & PROTOBUF_C_YAML_PRINT_ASCII) != 0;
 
 	if (is_plain(s, n, ascii))
 		write_text(w, s, n);
@@ -326,7 +326,7 @@ write_scalar(Writer *w, const char *s, size_t n)
 }
 
 static int
-write_string(Writer *w, const char *s, size_t n)
+write_string(Printer *w, const char *s, size_t n)
 {
 	if (!protobuf_c_validate_utf8_strict(n, s))
 		return 0;
@@ -338,7 +338,7 @@ write_string(Writer *w, const char *s, size_t n)
 
 /* The end of a key that was `long_key`, or not: its colon. */
 static void
-key_end(Writer *w, int long_key)
+key_end(Printer *w, int long_key)
 {
 	if (long_key) {
 		put(w, '\n');
@@ -350,7 +350,7 @@ key_end(Writer *w, int long_key)
 
 /* A new member of the innermost block, with a string for its key. */
 static int
-write_key(Writer *w, const char *s, size_t n)
+write_key(Printer *w, const char *s, size_t n)
 {
 	int long_key = n > MAX_SIMPLE_KEY;
 
@@ -365,7 +365,7 @@ write_key(Writer *w, const char *s, size_t n)
 }
 
 static void
-write_base64(Writer *w, const uint8_t *p, size_t n)
+write_base64(Printer *w, const uint8_t *p, size_t n)
 {
 	char t[PROTOBUF_C_TEXT_BASE64_SIZE(384)];
 	int quoted = -1;
@@ -375,7 +375,7 @@ write_base64(Writer *w, const uint8_t *p, size_t n)
 		write_text(w, "\"\"", 2);
 	while (n > 0) {		/* in pieces of a multiple of 3, so only the last pads */
 		size_t take = n < 384 ? n : 384;
-		size_t len = protobuf_c_text_write_base64(t, p, take);
+		size_t len = protobuf_c_text_print_base64(t, p, take);
 
 		/* the first piece tells: how it begins, and whether it is all
 		 * of it and a reserved word */
@@ -391,38 +391,38 @@ write_base64(Writer *w, const uint8_t *p, size_t n)
 	if (quoted > 0)
 		put(w, '"');
 	value_end(w);
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
 /* ---- numbers ---- */
 
 static void
-write_signed(Writer *w, int64_t v)
+write_signed(Printer *w, int64_t v)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
 
 	value_begin(w);
-	write_text(w, t, protobuf_c_text_write_int64(t, v));
+	write_text(w, t, protobuf_c_text_print_int64(t, v));
 	value_end(w);
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
 static void
-write_unsigned(Writer *w, uint64_t v)
+write_unsigned(Printer *w, uint64_t v)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
 
 	value_begin(w);
-	write_text(w, t, protobuf_c_text_write_uint64(t, v));
+	write_text(w, t, protobuf_c_text_print_uint64(t, v));
 	value_end(w);
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
 static void
-write_floating(Writer *w, double d, int is_float)
+write_floating(Printer *w, double d, int is_float)
 {
 	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
 	const char *e = NULL;
@@ -436,8 +436,8 @@ write_floating(Writer *w, double d, int is_float)
 		write_bare(w, d < 0 ? "-.inf" : ".inf");
 		return;
 	}
-	n = is_float ? protobuf_c_text_write_float(t, (float) d)
-		     : protobuf_c_text_write_double(t, d);
+	n = is_float ? protobuf_c_text_print_float(t, (float) d)
+		     : protobuf_c_text_print_double(t, d);
 	/* before YAML 1.2, 1e+100 is a string: it needs a point */
 	if (w->options.version_minor < 2 && memchr(t, '.', n) == NULL)
 		e = memchr(t, 'e', n);
@@ -450,7 +450,7 @@ write_floating(Writer *w, double d, int is_float)
 		write_text(w, t, n);
 	}
 	value_end(w);
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
@@ -492,15 +492,15 @@ wipe_free(void *data, void *p)
 static ProtobufCAllocator wiping_allocator = { wipe_alloc, wipe_free, NULL };
 
 static ProtobufCAllocator *
-unpack_allocator(const Writer *w)
+unpack_allocator(const Printer *w)
 {
-	return (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE) ?
+	return (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE) ?
 		&wiping_allocator : NULL;
 }
 
 /* ---- fields ---- */
 
-static int write_message(Writer *w, const ProtobufCMessage *m);
+static int write_message(Printer *w, const ProtobufCMessage *m);
 
 /* A string or message stored as a ProtobufCBinaryData (the field option
  * represented_as_binary_data). */
@@ -512,7 +512,7 @@ is_bd(const ProtobufCFieldDescriptor *f)
 }
 
 static int
-write_bd_element(Writer *w, const ProtobufCFieldDescriptor *f, const void *p)
+write_bd_element(Printer *w, const ProtobufCFieldDescriptor *f, const void *p)
 {
 	const ProtobufCBinaryData *bd = p;
 	ProtobufCMessage *m;
@@ -534,7 +534,7 @@ write_bd_element(Writer *w, const ProtobufCFieldDescriptor *f, const void *p)
 
 /* One value of field `f` at `p`. */
 static int
-write_element(Writer *w, const ProtobufCFieldDescriptor *f, const void *p)
+write_element(Printer *w, const ProtobufCFieldDescriptor *f, const void *p)
 {
 	if (is_bd(f))
 		return write_bd_element(w, f, p);
@@ -577,7 +577,7 @@ write_element(Writer *w, const ProtobufCFieldDescriptor *f, const void *p)
 			write_bare(w, "null");
 			return 1;
 		}
-		if (!(w->options.flags & PROTOBUF_C_YAML_WRITE_ENUMS_AS_NUMBERS) &&
+		if (!(w->options.flags & PROTOBUF_C_YAML_PRINT_ENUMS_AS_NUMBERS) &&
 		    ed != NULL)
 			ev = protobuf_c_enum_descriptor_get_value(ed, v);
 		if (ev != NULL)
@@ -641,7 +641,7 @@ element_size(const ProtobufCFieldDescriptor *f)
 }
 
 static int
-write_sequence(Writer *w, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
+write_sequence(Printer *w, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 {
 	size_t n = *(const size_t *) ((const char *) m + f->quantifier_offset), i;
 	const char *data = *(const char *const *) ((const char *) m + f->offset);
@@ -661,7 +661,7 @@ write_sequence(Writer *w, const ProtobufCMessage *m, const ProtobufCFieldDescrip
 
 /* The key of a map entry: a string, or an integer or bool of field `kf`. */
 static int
-write_map_key(Writer *w, const ProtobufCFieldDescriptor *kf, const void *p)
+write_map_key(Printer *w, const ProtobufCFieldDescriptor *kf, const void *p)
 {
 	switch (kf->type) {
 	case PROTOBUF_C_TYPE_STRING: {
@@ -696,18 +696,18 @@ write_map_key(Writer *w, const ProtobufCFieldDescriptor *kf, const void *p)
 		case PROTOBUF_C_TYPE_INT32:
 		case PROTOBUF_C_TYPE_SINT32:
 		case PROTOBUF_C_TYPE_SFIXED32:
-			n = protobuf_c_text_write_int64(t, *(const int32_t *) p);
+			n = protobuf_c_text_print_int64(t, *(const int32_t *) p);
 			break;
 		case PROTOBUF_C_TYPE_UINT32:
 		case PROTOBUF_C_TYPE_FIXED32:
-			n = protobuf_c_text_write_uint64(t, *(const uint32_t *) p);
+			n = protobuf_c_text_print_uint64(t, *(const uint32_t *) p);
 			break;
 		case PROTOBUF_C_TYPE_UINT64:
 		case PROTOBUF_C_TYPE_FIXED64:
-			n = protobuf_c_text_write_uint64(t, *(const uint64_t *) p);
+			n = protobuf_c_text_print_uint64(t, *(const uint64_t *) p);
 			break;
 		default:
-			n = protobuf_c_text_write_int64(t, *(const int64_t *) p);
+			n = protobuf_c_text_print_int64(t, *(const int64_t *) p);
 		}
 		write_text(w, t, n);
 	}
@@ -716,7 +716,7 @@ write_map_key(Writer *w, const ProtobufCFieldDescriptor *kf, const void *p)
 }
 
 static int
-write_map(Writer *w, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
+write_map(Printer *w, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 {
 	size_t n = *(const size_t *) ((const char *) m + f->quantifier_offset), i;
 	const ProtobufCMessage *const *entries =
@@ -772,12 +772,12 @@ is_zero(const ProtobufCFieldDescriptor *f, const void *p)
 
 /* The same decisions as protobuf_c_message_pack(). */
 static int
-field_is_written(const Writer *w, const ProtobufCMessage *m,
+field_is_written(const Printer *w, const ProtobufCMessage *m,
 		 const ProtobufCFieldDescriptor *f)
 {
 	const char *member = (const char *) m + f->offset;
 	const char *q = (const char *) m + f->quantifier_offset;
-	int emit_defaults = (w->options.flags & PROTOBUF_C_YAML_WRITE_EMIT_DEFAULTS) != 0;
+	int emit_defaults = (w->options.flags & PROTOBUF_C_YAML_PRINT_EMIT_DEFAULTS) != 0;
 	int ptr_type = !is_bd(f) && (f->type == PROTOBUF_C_TYPE_MESSAGE ||
 				     f->type == PROTOBUF_C_TYPE_STRING);
 
@@ -809,13 +809,13 @@ field_is_written(const Writer *w, const ProtobufCMessage *m,
 
 /* The key of a field. */
 static int
-write_name(Writer *w, const ProtobufCFieldDescriptor *f)
+write_name(Printer *w, const ProtobufCFieldDescriptor *f)
 {
 	const char *n = f->name;
 	char *camel, *c;
 	int up = 0, ok;
 
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_PROTO_NAMES)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_PROTO_NAMES)
 		return write_key(w, n, strlen(n));
 	if (f->json_name != NULL)
 		return write_key(w, f->json_name, strlen(f->json_name));
@@ -837,7 +837,7 @@ write_name(Writer *w, const ProtobufCFieldDescriptor *f)
 }
 
 static int
-write_type_url(Writer *w, const char *type_url)
+write_type_url(Printer *w, const char *type_url)
 {
 	return write_key(w, "@type", 5) &&
 	       write_string(w, type_url, strlen(type_url));
@@ -845,7 +845,7 @@ write_type_url(Writer *w, const char *type_url)
 
 /* A mapping of the fields of `m`, preceded by "@type" if `type_url`. */
 static int
-write_object(Writer *w, const ProtobufCMessage *m, const char *type_url)
+write_object(Printer *w, const ProtobufCMessage *m, const char *type_url)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	Block block;
@@ -909,7 +909,7 @@ get_time(const ProtobufCMessage *m, int64_t *secs, int32_t *nanos)
 }
 
 static int
-write_timestamp(Writer *w, const ProtobufCMessage *m)
+write_timestamp(Printer *w, const ProtobufCMessage *m)
 {
 	int64_t secs, days, y;
 	int32_t nanos;
@@ -936,7 +936,7 @@ write_timestamp(Writer *w, const ProtobufCMessage *m)
 }
 
 static int
-write_duration(Writer *w, const ProtobufCMessage *m)
+write_duration(Printer *w, const ProtobufCMessage *m)
 {
 	int64_t secs;
 	int32_t nanos;
@@ -956,7 +956,7 @@ write_duration(Writer *w, const ProtobufCMessage *m)
 }
 
 static int
-write_field_mask(Writer *w, const ProtobufCMessage *m)
+write_field_mask(Printer *w, const ProtobufCMessage *m)
 {
 	const ProtobufCFieldDescriptor *pf =
 		json_wkt_field(m->descriptor, 1, PROTOBUF_C_TYPE_STRING);
@@ -994,14 +994,14 @@ write_field_mask(Writer *w, const ProtobufCMessage *m)
 		}
 	}
 	ok = ok && write_string(w, text, (size_t) (out - text));
-	if (w->options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w->options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(text, size);
 	free(text);
 	return ok;
 }
 
 static int
-write_value(Writer *w, const ProtobufCMessage *m)
+write_value(Printer *w, const ProtobufCMessage *m)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	const ProtobufCFieldDescriptor *nullf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_ENUM);
@@ -1042,7 +1042,7 @@ write_value(Writer *w, const ProtobufCMessage *m)
 }
 
 static int
-write_any(Writer *w, const ProtobufCMessage *m)
+write_any(Printer *w, const ProtobufCMessage *m)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	const ProtobufCFieldDescriptor *uf = json_wkt_field(d, 1, PROTOBUF_C_TYPE_STRING);
@@ -1088,7 +1088,7 @@ write_any(Writer *w, const ProtobufCMessage *m)
 }
 
 static int
-write_message_inner(Writer *w, const ProtobufCMessage *m)
+write_message_inner(Printer *w, const ProtobufCMessage *m)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	const ProtobufCFieldDescriptor *f;
@@ -1122,7 +1122,7 @@ write_message_inner(Writer *w, const ProtobufCMessage *m)
 }
 
 static int
-write_message(Writer *w, const ProtobufCMessage *m)
+write_message(Printer *w, const ProtobufCMessage *m)
 {
 	int ok;
 
@@ -1135,11 +1135,11 @@ write_message(Writer *w, const ProtobufCMessage *m)
 }
 
 protobuf_c_boolean
-protobuf_c_yaml_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      const ProtobufCYamlWriteOptions *options)
+protobuf_c_yaml_print(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCYamlPrintOptions *options)
 {
-	ProtobufCYamlWriteOptions defaults = PROTOBUF_C_YAML_WRITE_OPTIONS_INIT;
-	Writer w;
+	ProtobufCYamlPrintOptions defaults = PROTOBUF_C_YAML_PRINT_OPTIONS_INIT;
+	Printer w;
 	int ok;
 
 	if (message == NULL || buffer == NULL)
@@ -1154,11 +1154,11 @@ protobuf_c_yaml_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 		return 0;
 	w.at = AT_ROOT;
 
-	if (w.options.flags & PROTOBUF_C_YAML_WRITE_DOCUMENT_START)
+	if (w.options.flags & PROTOBUF_C_YAML_PRINT_DOCUMENT_START)
 		write_str(&w, "---\n");
 	ok = write_message(&w, message);
 	flush(&w);
-	if (w.options.flags & PROTOBUF_C_YAML_WRITE_SECURE)
+	if (w.options.flags & PROTOBUF_C_YAML_PRINT_SECURE)
 		wipe(w.buf, sizeof w.buf);
 	return ok;
 }

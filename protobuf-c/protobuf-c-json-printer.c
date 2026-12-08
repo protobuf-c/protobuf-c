@@ -43,14 +43,14 @@
 
 #include "protobuf-c-json.h"
 #include "protobuf-c-json-internal.h"
-#include "protobuf-c-json-write-internal.h"
-#include "protobuf-c-text-write-helpers.h"
+#include "protobuf-c-json-printer-internal.h"
+#include "protobuf-c-text-print-helpers.h"
 
-#define MAX_WRITE_DEPTH 500
+#define MAX_PRINT_DEPTH 500
 
 /* Zero memory so that the compiler cannot drop the stores. */
 void
-json_write_wipe(void *p, size_t n)
+json_print_wipe(void *p, size_t n)
 {
 	volatile unsigned char *v = p;
 
@@ -61,7 +61,7 @@ json_write_wipe(void *p, size_t n)
 #endif
 }
 
-#define wipe json_write_wipe
+#define wipe json_print_wipe
 
 /* An allocator that zeroes what it frees. */
 typedef struct {
@@ -97,7 +97,7 @@ wipe_free(void *data, void *p)
 static ProtobufCAllocator wiping_allocator = { wipe_alloc, wipe_free, NULL };
 
 void
-json_out_init(Out *o, JsonWriter *w, ProtobufCBuffer *buffer)
+json_out_init(Out *o, JsonPrinter *w, ProtobufCBuffer *buffer)
 {
 	o->buffer = buffer;
 	o->w = w;
@@ -133,7 +133,7 @@ json_out_write_slow(Out *o, const char *s, size_t n)
 	o->n = n;
 }
 
-/* The layout is the writer's: through its hooks. */
+/* The layout is the printer's: through its hooks. */
 #define TOK_BEGIN(o, kind) do { if ((o)->w->tok_begin != NULL) (o)->w->tok_begin((o), (kind)); } while (0)
 #define TOK_END(o, kind) do { if ((o)->w->tok_end != NULL) (o)->w->tok_end((o), (kind)); } while (0)
 
@@ -214,7 +214,7 @@ write_escaped_char(Out *o, const char *s, size_t *i)
 static int
 write_quoted(Out *o, const char *s, size_t len)
 {
-	int ascii = (o->flags & PROTOBUF_C_JSON_WRITE_ASCII) != 0;
+	int ascii = (o->flags & PROTOBUF_C_JSON_PRINT_ASCII) != 0;
 	size_t i;
 
 	if (!protobuf_c_validate_utf8_strict(len, s))
@@ -273,13 +273,13 @@ write_base64(Out *o, const uint8_t *p, size_t n)
 	while (n > 0) {		/* in pieces of a multiple of 3, so only the last pads */
 		size_t take = n < 384 ? n : 384;
 
-		out_write(o, t, protobuf_c_text_write_base64(t, p, take));
+		out_write(o, t, protobuf_c_text_print_base64(t, p, take));
 		p += take;
 		n -= take;
 	}
 	out_put(o, '"');
 	TOK_END(o, TOK_STRING);
-	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+	if (o->flags & PROTOBUF_C_JSON_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
@@ -288,7 +288,7 @@ static void
 write_signed(Out *o, int64_t v, int quoted)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
-	size_t n = protobuf_c_text_write_int64(t, v);
+	size_t n = protobuf_c_text_print_int64(t, v);
 
 	TOK_BEGIN(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (quoted)
@@ -297,7 +297,7 @@ write_signed(Out *o, int64_t v, int quoted)
 	if (quoted)
 		out_put(o, '"');
 	TOK_END(o, quoted ? TOK_STRING : TOK_NUMBER);
-	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+	if (o->flags & PROTOBUF_C_JSON_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
@@ -305,7 +305,7 @@ static void
 write_unsigned(Out *o, uint64_t v, int quoted)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
-	size_t n = protobuf_c_text_write_uint64(t, v);
+	size_t n = protobuf_c_text_print_uint64(t, v);
 
 	TOK_BEGIN(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (quoted)
@@ -314,7 +314,7 @@ write_unsigned(Out *o, uint64_t v, int quoted)
 	if (quoted)
 		out_put(o, '"');
 	TOK_END(o, quoted ? TOK_STRING : TOK_NUMBER);
-	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+	if (o->flags & PROTOBUF_C_JSON_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
@@ -345,11 +345,11 @@ write_floating(Out *o, double d, int is_float)
 		TOK_END(o, TOK_STRING);
 		return;
 	}
-	n = is_float ? protobuf_c_text_write_float(t, (float) d)
-		     : protobuf_c_text_write_double(t, d);
+	n = is_float ? protobuf_c_text_print_float(t, (float) d)
+		     : protobuf_c_text_print_double(t, d);
 	out_write(o, t, n);
 	TOK_END(o, TOK_NUMBER);
-	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+	if (o->flags & PROTOBUF_C_JSON_PRINT_SECURE)
 		wipe(t, sizeof t);
 }
 
@@ -397,7 +397,7 @@ write_bd_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 	/* a message: its serialized form is read back to be written */
 	if (f->descriptor == NULL)
 		return 0;
-	alloc = (o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
+	alloc = (o->flags & PROTOBUF_C_JSON_PRINT_SECURE) ? &wiping_allocator : NULL;
 	m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
 				      bd->data != NULL ? bd->data : (const uint8_t *) "");
 	if (m == NULL)
@@ -477,7 +477,7 @@ write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 			write_literal(o, "null", TOK_NULL);
 			return 1;
 		}
-		if (!(o->flags & PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS) &&
+		if (!(o->flags & PROTOBUF_C_JSON_PRINT_ENUMS_AS_NUMBERS) &&
 		    f->descriptor != NULL)
 			ev = protobuf_c_enum_descriptor_get_value(f->descriptor, v);
 		if (ev != NULL)
@@ -537,7 +537,7 @@ plain_name_length(const char *n)
 static void
 write_name(Out *o, const ProtobufCFieldDescriptor *f)
 {
-	int proto = (o->flags & PROTOBUF_C_JSON_WRITE_PROTO_NAMES) != 0;
+	int proto = (o->flags & PROTOBUF_C_JSON_PRINT_PROTO_NAMES) != 0;
 	const char *json = proto ? NULL : f->json_name;
 	const char *plain = json != NULL ? json : (proto ? f->name : NULL);
 	size_t len = plain != NULL ? plain_name_length(plain) : (size_t) -1;
@@ -640,7 +640,7 @@ field_is_written(const Out *o, const ProtobufCMessage *m,
 		return 1;
 	if (f->label == PROTOBUF_C_LABEL_REPEATED)
 		return *(const size_t *) q > 0 ||
-		       (o->flags & PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS) != 0;
+		       (o->flags & PROTOBUF_C_JSON_PRINT_EMIT_DEFAULTS) != 0;
 	if (f->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) {
 		if (*(const uint32_t *) q != f->id)
 			return 0;
@@ -662,7 +662,7 @@ field_is_written(const Out *o, const ProtobufCMessage *m,
 	/* no label: proto3 */
 	if (!zeroish(f, member))
 		return 1;
-	return (o->flags & PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS) != 0 &&
+	return (o->flags & PROTOBUF_C_JSON_PRINT_EMIT_DEFAULTS) != 0 &&
 	       f->type != PROTOBUF_C_TYPE_MESSAGE;
 }
 
@@ -741,7 +741,7 @@ write_map(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 			/* float, double, bytes, enum and message cannot be keys */
 			return 0;
 		}
-		if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		if (o->flags & PROTOBUF_C_JSON_PRINT_SECURE)
 			wipe(t, sizeof t);
 		name_end(o);
 		if (!write_element(o, vf, (const char *) entries[i] + vf->offset))
@@ -1043,7 +1043,7 @@ write_any(Out *o, const ProtobufCMessage *m)
 	ed = o->resolve(o->resolve_data, slash + 1);
 	if (ed == NULL)
 		return 0;
-	alloc = (o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
+	alloc = (o->flags & PROTOBUF_C_JSON_PRINT_SECURE) ? &wiping_allocator : NULL;
 	inner = protobuf_c_message_unpack(ed, alloc, bd->len, bd->data);
 	if (inner == NULL)
 		return 0;
@@ -1080,7 +1080,7 @@ write_message(Out *o, const ProtobufCMessage *m)
 	const ProtobufCFieldDescriptor *f;
 	JsonWkt kind;
 
-	if (d == NULL || o->depth >= MAX_WRITE_DEPTH)
+	if (d == NULL || o->depth >= MAX_PRINT_DEPTH)
 		return 0;
 	switch (kind = json_wkt_kind(d)) {
 	case WKT_TIMESTAMP:
@@ -1122,21 +1122,21 @@ write_message(Out *o, const ProtobufCMessage *m)
 	}
 }
 
-/* The walk of the message: what the writers call from their write(). */
+/* The walk of the message: what the printers call from their write(). */
 int
-json_write_walk(Out *o, const ProtobufCMessage *message)
+json_print_walk(Out *o, const ProtobufCMessage *message)
 {
 	return write_message(o, message);
 }
 
 protobuf_c_boolean
-protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      const ProtobufCJsonWriteOptions *options)
+protobuf_c_json_print(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCJsonPrintOptions *options)
 {
-	ProtobufCJsonWriteOptions opt;
+	ProtobufCJsonPrintOptions opt;
 	ProtobufCJsonColors colors;
-	JsonStreamWriter stream;
-	JsonWriter *w = &stream.base;
+	JsonStreamPrinter stream;
+	JsonPrinter *w = &stream.base;
 	int ok;
 
 	if (message == NULL || buffer == NULL)
@@ -1154,19 +1154,19 @@ protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 		opt.colors = &colors;
 	}
 	switch (opt.format) {
-	case PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT:
-	case PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY:
-		json_stream_writer_init(&stream, &opt);
+	case PROTOBUF_C_JSON_PRINT_FORMAT_COMPACT:
+	case PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY:
+		json_stream_printer_init(&stream, &opt);
 		break;
-	case PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED:
-		w = json_fractured_writer_new(&opt);
+	case PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED:
+		w = json_fractured_printer_new(&opt);
 		if (w == NULL)
 			return 0;
 		break;
 	default:
 		return 0;
 	}
-	ok = w->write(w, message, buffer);
+	ok = w->print(w, message, buffer);
 	w->destroy(w);
 	return ok;
 }

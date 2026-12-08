@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <protobuf-c/protobuf-c-text-write-helpers.h>
+#include <protobuf-c/protobuf-c-text-print-helpers.h>
 #include "protobuf-c-yyjson.h"
 
 /* ------------------------------------------------------------------ */
@@ -106,13 +106,13 @@ element_to_mut(yyjson_mut_doc *doc, const ProtobufCFieldDescriptor *f, const voi
 		int64_t v;
 
 		memcpy(&v, p, 8);
-		return yyjson_mut_strncpy(doc, t, protobuf_c_text_write_int64(t, v));
+		return yyjson_mut_strncpy(doc, t, protobuf_c_text_print_int64(t, v));
 	}
 	case PROTOBUF_C_TYPE_UINT64: case PROTOBUF_C_TYPE_FIXED64: {
 		uint64_t v;
 
 		memcpy(&v, p, 8);
-		return yyjson_mut_strncpy(doc, t, protobuf_c_text_write_uint64(t, v));
+		return yyjson_mut_strncpy(doc, t, protobuf_c_text_print_uint64(t, v));
 	}
 	case PROTOBUF_C_TYPE_FLOAT: {
 		float v;
@@ -153,7 +153,7 @@ element_to_mut(yyjson_mut_doc *doc, const ProtobufCFieldDescriptor *f, const voi
 
 		if (b == NULL)
 			return NULL;
-		v = yyjson_mut_strncpy(doc, b, protobuf_c_text_write_base64(b, bd->data, bd->len));
+		v = yyjson_mut_strncpy(doc, b, protobuf_c_text_print_base64(b, bd->data, bd->len));
 		free(b);
 		return v;
 	}
@@ -208,7 +208,7 @@ map_to_mut(yyjson_mut_doc *doc, const ProtobufCMessage *m, const ProtobufCFieldD
 			} else {
 				memcpy(&v, kp, 8);
 			}
-			tn = protobuf_c_text_write_int64(t, v);
+			tn = protobuf_c_text_print_int64(t, v);
 			key = yyjson_mut_strncpy(doc, t, tn);
 		} else {
 			uint64_t v;
@@ -221,7 +221,7 @@ map_to_mut(yyjson_mut_doc *doc, const ProtobufCMessage *m, const ProtobufCFieldD
 			} else {
 				memcpy(&v, kp, 8);
 			}
-			tn = protobuf_c_text_write_uint64(t, v);
+			tn = protobuf_c_text_print_uint64(t, v);
 			key = yyjson_mut_strncpy(doc, t, tn);
 		}
 		val = element_to_mut(doc, vf, (const char *) entries[i] + vf->offset);

@@ -26,7 +26,7 @@
  */
 
 /*
- * protobuf-c-yaml: writing messages as YAML. (There is no YAML reader.)
+ * protobuf-c-yaml: writing messages as YAML. (There is no YAML parser.)
  */
 #ifndef PROTOBUF_C_YAML_H
 #define PROTOBUF_C_YAML_H
@@ -40,21 +40,21 @@ extern "C" {
 typedef enum {
 	/** Also write the fields without presence that are zero or empty, and
 	 * empty repeated fields and maps. */
-	PROTOBUF_C_YAML_WRITE_EMIT_DEFAULTS = (1 << 0),
+	PROTOBUF_C_YAML_PRINT_EMIT_DEFAULTS = (1 << 0),
 	/** The names of the .proto file instead of the JSON names. */
-	PROTOBUF_C_YAML_WRITE_PROTO_NAMES = (1 << 1),
-	PROTOBUF_C_YAML_WRITE_ENUMS_AS_NUMBERS = (1 << 2),
-	/** Wipe the memory that the writer used. Pair it with a buffer that
+	PROTOBUF_C_YAML_PRINT_PROTO_NAMES = (1 << 1),
+	PROTOBUF_C_YAML_PRINT_ENUMS_AS_NUMBERS = (1 << 2),
+	/** Wipe the memory that the printer used. Pair it with a buffer that
 	 * wipes what it held, such as the ProtobufCSecureBuffer of
 	 * protobuf-c-json.h. */
-	PROTOBUF_C_YAML_WRITE_SECURE = (1 << 3),
+	PROTOBUF_C_YAML_PRINT_SECURE = (1 << 3),
 	/** Non-ASCII characters as \\x, \\u and \\U escapes (which puts the
 	 * strings that hold them in double quotes). */
-	PROTOBUF_C_YAML_WRITE_ASCII = (1 << 4),
+	PROTOBUF_C_YAML_PRINT_ASCII = (1 << 4),
 	/** Begin with a `---` line, so that outputs can be concatenated into a
 	 * stream of documents. */
-	PROTOBUF_C_YAML_WRITE_DOCUMENT_START = (1 << 5)
-} ProtobufCYamlWriteFlag;
+	PROTOBUF_C_YAML_PRINT_DOCUMENT_START = (1 << 5)
+} ProtobufCYamlPrintFlag;
 
 /**
  * Finds the message type of an `Any`: called with the type name, which is what
@@ -66,8 +66,8 @@ typedef const ProtobufCMessageDescriptor *
 (*ProtobufCYamlResolveFn)(void *user_data, const char *type_name);
 
 typedef struct {
-	size_t struct_size;	/**< set by ::PROTOBUF_C_YAML_WRITE_OPTIONS_INIT */
-	unsigned flags;		/**< ::ProtobufCYamlWriteFlag */
+	size_t struct_size;	/**< set by ::PROTOBUF_C_YAML_PRINT_OPTIONS_INIT */
+	unsigned flags;		/**< ::ProtobufCYamlPrintFlag */
 	/**
 	 * The version of YAML to write for: 1.0, 1.1 or 1.2 (the default).
 	 * Writing fails for any other. It changes only how floating point
@@ -78,10 +78,10 @@ typedef struct {
 	unsigned version_minor;
 	ProtobufCYamlResolveFn resolve;		/**< for `Any` */
 	void *resolve_data;
-} ProtobufCYamlWriteOptions;
+} ProtobufCYamlPrintOptions;
 
-#define PROTOBUF_C_YAML_WRITE_OPTIONS_INIT \
-	{ sizeof(ProtobufCYamlWriteOptions), 0, 1, 2, NULL, NULL }
+#define PROTOBUF_C_YAML_PRINT_OPTIONS_INIT \
+	{ sizeof(ProtobufCYamlPrintOptions), 0, 1, 2, NULL, NULL }
 
 /**
  * Write `message` to `buffer` as one YAML document, in block style, ending
@@ -101,9 +101,9 @@ typedef struct {
  * deep, an unsupported version) or memory runs out; what was written to
  * `buffer` by then is not a whole document.
  */
-protobuf_c_boolean protobuf_c_yaml_write(const ProtobufCMessage *message,
+protobuf_c_boolean protobuf_c_yaml_print(const ProtobufCMessage *message,
 					 ProtobufCBuffer *buffer,
-					 const ProtobufCYamlWriteOptions *options);
+					 const ProtobufCYamlPrintOptions *options);
 
 #ifdef __cplusplus
 }

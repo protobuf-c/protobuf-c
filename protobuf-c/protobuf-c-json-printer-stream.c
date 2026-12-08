@@ -27,13 +27,13 @@
 
 
 /*
- * The compact and pretty writers: the layout goes into the text as the walk
+ * The compact and pretty printers: the layout goes into the text as the walk
  * produces it, with no look at what comes next. They have no state of their
  * own (the walk keeps the depth), so there is one object of them to a call,
  * and it lives on the caller's stack.
  */
 
-#include "protobuf-c-json-write-internal.h"
+#include "protobuf-c-json-printer-internal.h"
 
 /* ---- compact: no white space ---- */
 
@@ -113,14 +113,14 @@ color_item(Out *o, int first)
 {
 	if (!first)
 		out_punct(o, o->w->options.colors, ',');
-	if (o->w->options.format == PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY)
+	if (o->w->options.format == PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY)
 		newline_indent(o);
 }
 
 static void
 color_close(Out *o, int first, char c)
 {
-	if (!first && o->w->options.format == PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY)
+	if (!first && o->w->options.format == PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY)
 		newline_indent(o);
 	out_punct(o, o->w->options.colors, c);
 }
@@ -130,7 +130,7 @@ color_tok_begin(Out *o, TokKind kind)
 {
 	const char *color = json_color(o->w->options.colors, kind);
 
-	((JsonStreamWriter *) o->w)->colored = color != NULL;
+	((JsonStreamPrinter *) o->w)->colored = color != NULL;
 	if (color != NULL)
 		out_str(o, color);
 }
@@ -139,7 +139,7 @@ static void
 color_tok_end(Out *o, TokKind kind)
 {
 	(void) kind;
-	if (((JsonStreamWriter *) o->w)->colored)
+	if (((JsonStreamPrinter *) o->w)->colored)
 		out_str(o, o->w->options.colors->reset);
 }
 
@@ -148,42 +148,42 @@ color_name_end(Out *o)
 {
 	color_tok_end(o, TOK_NAME);
 	out_punct(o, o->w->options.colors, ':');
-	if (o->w->options.format == PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY)
+	if (o->w->options.format == PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY)
 		out_put(o, ' ');
 }
 
 /* ---- the object ---- */
 
 static int
-stream_write(JsonWriter *w, const ProtobufCMessage *message, ProtobufCBuffer *buffer)
+stream_print(JsonPrinter *w, const ProtobufCMessage *message, ProtobufCBuffer *buffer)
 {
 	Out o;
 	int ok;
 
 	json_out_init(&o, w, buffer);
-	ok = json_write_walk(&o, message);
-	if (ok && (w->options.flags & PROTOBUF_C_JSON_WRITE_NEWLINE))
+	ok = json_print_walk(&o, message);
+	if (ok && (w->options.flags & PROTOBUF_C_JSON_PRINT_NEWLINE))
 		out_put(&o, '\n');
 	json_out_flush(&o);
-	if (w->options.flags & PROTOBUF_C_JSON_WRITE_SECURE)
-		json_write_wipe(o.buf, sizeof o.buf);
+	if (w->options.flags & PROTOBUF_C_JSON_PRINT_SECURE)
+		json_print_wipe(o.buf, sizeof o.buf);
 	return ok;
 }
 
 static void
-stream_destroy(JsonWriter *w)
+stream_destroy(JsonPrinter *w)
 {
 	(void) w;		/* nothing was allocated; the output went to the caller's buffer */
 }
 
 void
-json_stream_writer_init(JsonStreamWriter *s, const ProtobufCJsonWriteOptions *options)
+json_stream_printer_init(JsonStreamPrinter *s, const ProtobufCJsonPrintOptions *options)
 {
-	JsonWriter *w = &s->base;
+	JsonPrinter *w = &s->base;
 
 	memset(s, 0, sizeof *s);
 	w->options = *options;
-	w->write = stream_write;
+	w->print = stream_print;
 	w->destroy = stream_destroy;
 	if (options->colors != NULL) {
 		w->open = color_open;
@@ -192,7 +192,7 @@ json_stream_writer_init(JsonStreamWriter *s, const ProtobufCJsonWriteOptions *op
 		w->name_end = color_name_end;
 		w->tok_begin = color_tok_begin;
 		w->tok_end = color_tok_end;
-	} else if (options->format == PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY) {
+	} else if (options->format == PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY) {
 		w->open = compact_open;
 		w->item = pretty_item;
 		w->close = pretty_close;

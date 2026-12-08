@@ -1,10 +1,10 @@
-/* protobuf_c_text_read_double_fast() against strtod(): the same bits. */
+/* protobuf_c_text_parse_double_fast() against strtod(): the same bits. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c/protobuf-c-text-read-helpers.h"
+#include "protobuf-c/protobuf-c-text-parse-helpers.h"
 #include "t/test-assert.h"
 
 static long n_fast, n_total;
@@ -16,7 +16,7 @@ check(const char *s)
 	uint64_t a, b;
 
 	double got2;
-	size_t used = protobuf_c_text_read_double_prefix(s, s + strlen(s), &got2);
+	size_t used = protobuf_c_text_parse_double_prefix(s, s + strlen(s), &got2);
 
 	n_total++;
 	if (used > 0) {		/* the one pass: the same, and only for valid JSON numbers */
@@ -31,7 +31,7 @@ check(const char *s)
 		memcpy(&d2, &got2, 8);
 		test_assert(c == d2);
 	}
-	if (!protobuf_c_text_read_double_fast(s, strlen(s), &got))
+	if (!protobuf_c_text_parse_double_fast(s, strlen(s), &got))
 		return;
 	n_fast++;
 	memcpy(&a, &want, 8);

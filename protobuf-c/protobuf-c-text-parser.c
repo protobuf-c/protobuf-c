@@ -26,10 +26,10 @@
  */
 
 /*
- * The text format reader. The text is collected until protobuf_c_text_reader_
+ * The text format parser. The text is collected until protobuf_c_text_parser_
  * finish(), then read by a recursive descent parser straight into a message
  * built from the descriptors, in an arena that is emptied (and wiped, for a
- * secure reader) after the callback. Errors longjmp out of the parser.
+ * secure parser) after the callback. Errors longjmp out of the parser.
  */
 
 #include <ctype.h>
@@ -44,7 +44,7 @@
 #include <string.h>
 
 #include "protobuf-c-text.h"
-#include "protobuf-c-text-read-helpers.h"
+#include "protobuf-c-text-parse-helpers.h"
 
 #define DEFAULT_MAX_DEPTH 100
 #define DEFAULT_MAX_SIZE ((size_t) 64 << 20)
@@ -61,7 +61,7 @@ struct Chunk {
 	size_t cap, used;
 };
 
-struct ProtobufCTextReader {
+struct ProtobufCTextParser {
 	const ProtobufCMessageDescriptor *desc;
 	ProtobufCTextMessageFn on_message;
 	void *user_data;
@@ -111,7 +111,7 @@ wipe(void *p, size_t n)
 }
 
 static void
-rd_free(ProtobufCTextReader *r, void *p, size_t size)
+rd_free(ProtobufCTextParser *r, void *p, size_t size)
 {
 	if (p == NULL)
 		return;
@@ -121,7 +121,7 @@ rd_free(ProtobufCTextReader *r, void *p, size_t size)
 }
 
 static void *
-arena_alloc(ProtobufCTextReader *r, size_t n)
+arena_alloc(ProtobufCTextParser *r, size_t n)
 {
 	Chunk *c = r->cur;
 	void *p;
@@ -154,7 +154,7 @@ arena_alloc(ProtobufCTextReader *r, size_t n)
 }
 
 static void
-arena_reset(ProtobufCTextReader *r)
+arena_reset(ProtobufCTextParser *r)
 {
 	Chunk *c = r->cur;
 
@@ -194,7 +194,7 @@ typedef struct {
 } Tok;
 
 typedef struct {
-	ProtobufCTextReader *r;
+	ProtobufCTextParser *r;
 	const char *base, *p, *end;
 	unsigned depth;
 	Tok la;
@@ -211,7 +211,7 @@ typedef struct {
 static void NORETURN
 fail(Parse *P, ProtobufCTextErrorCode code, size_t off, const char *fmt, ...)
 {
-	ProtobufCTextReader *r = P->r;
+	ProtobufCTextParser *r = P->r;
 	uint64_t line = 1, column = 1;
 	size_t i;
 	va_list ap;
@@ -491,7 +491,7 @@ text_to_double(const char *t, size_t n)
 	size_t i;
 	double d;
 
-	if (protobuf_c_text_read_double_fast(t, n, &d))
+	if (protobuf_c_text_parse_double_fast(t, n, &d))
 		return d;
 	point = localeconv()->decimal_point;
 	if (n >= sizeof buf)
@@ -985,7 +985,7 @@ parse_scalar(Parse *P, const ProtobufCFieldDescriptor *f, void *dest)
 			memcpy(name, t.text, t.len);
 			ev = e != NULL ? protobuf_c_enum_descriptor_get_value_by_name(e, name) : NULL;
 			if (ev == NULL) {
-				if (P->r->flags & PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES)
+				if (P->r->flags & PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_ENUM_VALUES)
 					return 2;
 				fail(P, PROTOBUF_C_TEXT_ERROR_UNKNOWN_ENUM, t.off,
 				     "field %s: unknown enum value", f->name);
@@ -995,7 +995,7 @@ parse_scalar(Parse *P, const ProtobufCFieldDescriptor *f, void *dest)
 			store_int(P, &t, neg, f, &v);
 			if (e != NULL && enum_is_closed(e) &&
 			    protobuf_c_enum_descriptor_get_value(e, v) == NULL) {
-				if (P->r->flags & PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES)
+				if (P->r->flags & PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_ENUM_VALUES)
 					return 2;
 				fail(P, PROTOBUF_C_TEXT_ERROR_UNKNOWN_ENUM, t.off,
 				     "field %s: unknown enum value", f->name);
@@ -1325,7 +1325,7 @@ parse_any_field(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage 
 	ed = (slash != NULL && slash[1] != '\0' && P->r->resolve != NULL)
 	     ? P->r->resolve(P->r->resolve_data, slash + 1) : NULL;
 	if (ed == NULL) {
-		if (P->r->flags & PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS) {
+		if (P->r->flags & PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS) {
 			skip_field_value(P);
 			return;
 		}
@@ -1373,7 +1373,7 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 
 			if (is_any(d) && strchr(bn, '/') != NULL) {
 				parse_any_field(P, d, msg, bn, b.off, seen);
-			} else if (P->r->flags & PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS) {
+			} else if (P->r->flags & PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS) {
 				skip_field_value(P);
 			} else {
 				fail(P, PROTOBUF_C_TEXT_ERROR_UNSUPPORTED, b.off,
@@ -1390,7 +1390,7 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 		if (f == NULL) {
 			char shown[56];
 
-			if (!(P->r->flags & PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS))
+			if (!(P->r->flags & PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS))
 				fail(P, PROTOBUF_C_TEXT_ERROR_UNKNOWN_FIELD, name.off,
 				     "unknown field \"%s\" in %s", printable(name.text, name.len, shown),
 				     d->name);
@@ -1463,7 +1463,7 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 			*(size_t *) ((char *) msg + f->quantifier_offset) = vecs[i].n;
 			*(void **) ((char *) msg + f->offset) = vecs[i].data;
 		} else if (f->label == PROTOBUF_C_LABEL_REQUIRED && !seen[i] &&
-			   !(P->r->flags & PROTOBUF_C_TEXT_READER_ALLOW_PARTIAL)) {
+			   !(P->r->flags & PROTOBUF_C_TEXT_PARSER_ALLOW_PARTIAL)) {
 			fail(P, PROTOBUF_C_TEXT_ERROR_REQUIRED, (size_t) (P->p - P->base),
 			     "required field %s of %s is missing", f->name, d->name);
 		}
@@ -1471,13 +1471,13 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 }
 
 /* ------------------------------------------------------------------ */
-/* the reader */
+/* the parser */
 
-ProtobufCTextReader *
-protobuf_c_text_reader_new(const ProtobufCTextReaderOptions *options)
+ProtobufCTextParser *
+protobuf_c_text_parser_new(const ProtobufCTextParserOptions *options)
 {
-	ProtobufCTextReaderOptions o;
-	ProtobufCTextReader *r;
+	ProtobufCTextParserOptions o;
+	ProtobufCTextParser *r;
 	ProtobufCAllocator *a;
 
 	if (options == NULL)
@@ -1497,7 +1497,7 @@ protobuf_c_text_reader_new(const ProtobufCTextReaderOptions *options)
 	r->on_message = o.on_message;
 	r->user_data = o.user_data;
 	r->flags = o.flags;
-	r->secure = (o.flags & PROTOBUF_C_TEXT_READER_SECURE) != 0;
+	r->secure = (o.flags & PROTOBUF_C_TEXT_PARSER_SECURE) != 0;
 	r->max_depth = o.max_depth != 0 ? o.max_depth : DEFAULT_MAX_DEPTH;
 	r->max_size = o.max_size != 0 ? o.max_size : DEFAULT_MAX_SIZE;
 	r->resolve = o.resolve;
@@ -1507,7 +1507,7 @@ protobuf_c_text_reader_new(const ProtobufCTextReaderOptions *options)
 }
 
 static void
-reader_error(ProtobufCTextReader *r, ProtobufCTextErrorCode code, const char *msg)
+parser_error(ProtobufCTextParser *r, ProtobufCTextErrorCode code, const char *msg)
 {
 	if (r->error.code != PROTOBUF_C_TEXT_ERROR_NONE)
 		return;
@@ -1517,16 +1517,16 @@ reader_error(ProtobufCTextReader *r, ProtobufCTextErrorCode code, const char *ms
 }
 
 protobuf_c_boolean
-protobuf_c_text_reader_feed(ProtobufCTextReader *r, const void *data, size_t len)
+protobuf_c_text_parser_feed(ProtobufCTextParser *r, const void *data, size_t len)
 {
 	if (r->error.code != PROTOBUF_C_TEXT_ERROR_NONE)
 		return 0;
 	if (r->finished) {
-		reader_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "the reader has finished");
+		parser_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "the parser has finished");
 		return 0;
 	}
 	if (len > r->max_size || r->len + len > r->max_size) {
-		reader_error(r, PROTOBUF_C_TEXT_ERROR_TOO_LARGE, "too much text");
+		parser_error(r, PROTOBUF_C_TEXT_ERROR_TOO_LARGE, "too much text");
 		return 0;
 	}
 	if (r->len + len > r->cap) {
@@ -1537,7 +1537,7 @@ protobuf_c_text_reader_feed(ProtobufCTextReader *r, const void *data, size_t len
 			cap *= 2;
 		nb = r->alloc->alloc(r->alloc->allocator_data, cap);
 		if (nb == NULL) {
-			reader_error(r, PROTOBUF_C_TEXT_ERROR_NOMEM, "out of memory");
+			parser_error(r, PROTOBUF_C_TEXT_ERROR_NOMEM, "out of memory");
 			return 0;
 		}
 		if (r->len > 0)
@@ -1553,7 +1553,7 @@ protobuf_c_text_reader_feed(ProtobufCTextReader *r, const void *data, size_t len
 }
 
 protobuf_c_boolean
-protobuf_c_text_reader_finish(ProtobufCTextReader *r)
+protobuf_c_text_parser_finish(ProtobufCTextParser *r)
 {
 	Parse P;
 	ProtobufCMessage *msg = NULL;
@@ -1562,7 +1562,7 @@ protobuf_c_text_reader_finish(ProtobufCTextReader *r)
 	if (r->error.code != PROTOBUF_C_TEXT_ERROR_NONE)
 		return 0;
 	if (r->finished) {
-		reader_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "the reader has finished");
+		parser_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "the parser has finished");
 		return 0;
 	}
 	r->finished = 1;
@@ -1579,7 +1579,7 @@ protobuf_c_text_reader_finish(ProtobufCTextReader *r)
 		ok = 1;
 	}
 	if (ok && !r->on_message(msg, r->user_data)) {
-		reader_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "stopped by the callback");
+		parser_error(r, PROTOBUF_C_TEXT_ERROR_ABORTED, "stopped by the callback");
 		ok = 0;
 	}
 	arena_reset(r);
@@ -1589,13 +1589,13 @@ protobuf_c_text_reader_finish(ProtobufCTextReader *r)
 }
 
 const ProtobufCTextError *
-protobuf_c_text_reader_error(const ProtobufCTextReader *r)
+protobuf_c_text_parser_error(const ProtobufCTextParser *r)
 {
 	return &r->error;
 }
 
 void
-protobuf_c_text_reader_free(ProtobufCTextReader *r)
+protobuf_c_text_parser_free(ProtobufCTextParser *r)
 {
 	ProtobufCAllocator *a;
 
@@ -1612,10 +1612,10 @@ protobuf_c_text_reader_free(ProtobufCTextReader *r)
 }
 
 protobuf_c_boolean
-protobuf_c_text_read(const ProtobufCTextReaderOptions *options, const char *text, size_t len,
+protobuf_c_text_parse(const ProtobufCTextParserOptions *options, const char *text, size_t len,
 		     ProtobufCTextError *error)
 {
-	ProtobufCTextReader *r = protobuf_c_text_reader_new(options);
+	ProtobufCTextParser *r = protobuf_c_text_parser_new(options);
 	protobuf_c_boolean ok;
 
 	if (r == NULL) {
@@ -1627,9 +1627,9 @@ protobuf_c_text_read(const ProtobufCTextReaderOptions *options, const char *text
 		}
 		return 0;
 	}
-	ok = protobuf_c_text_reader_feed(r, text, len) && protobuf_c_text_reader_finish(r);
+	ok = protobuf_c_text_parser_feed(r, text, len) && protobuf_c_text_parser_finish(r);
 	if (error != NULL)
-		*error = *protobuf_c_text_reader_error(r);
-	protobuf_c_text_reader_free(r);
+		*error = *protobuf_c_text_parser_error(r);
+	protobuf_c_text_parser_free(r);
 	return ok;
 }

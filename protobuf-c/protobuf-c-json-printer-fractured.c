@@ -27,7 +27,7 @@
 
 
 /*
- * The fractured writer: the layout of FracturedJson
+ * The fractured printer: the layout of FracturedJson
  * (https://github.com/j-brooke/FracturedJson, MIT license, Copyright (c) 2025
  * Jesse Brooke), which this file follows closely (its Formatter, TableTemplate
  * and PaddedFormattingTokens), less what a message has no use for: comments,
@@ -36,7 +36,7 @@
  * It needs the whole document before it writes any of it, so it works in
  * three steps:
  *
- *   1. COLLECT. The walk over the message (protobuf-c-json-write.c) calls the
+ *   1. COLLECT. The walk over the message (protobuf-c-json-printer.c) calls the
  *      hooks below, which record the document as an array of events: a type
  *      (a bracket, a name, a colon, a comma, a value) and the text of the
  *      names and values, kept in one block of memory. There is no white space.
@@ -57,7 +57,7 @@
  *
  * Where this differs from FracturedJson: it may reorder the properties of
  * the objects of a table column to the order of the first row that has them;
- * this writer cannot move events, so a column whose objects disagree about
+ * this printer cannot move events, so a column whose objects disagree about
  * the order of their properties is not laid out as a table of objects.
  * (Messages write their fields in the order of the descriptor, so only the
  * keys of maps can disagree.) Numbers are measured and normalized as the
@@ -95,8 +95,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "protobuf-c-json-write-internal.h"
-#include "protobuf-c-text-write-helpers.h"
+#include "protobuf-c-json-printer-internal.h"
+#include "protobuf-c-text-print-helpers.h"
 
 /* ================================================================== */
 /* events */
@@ -135,7 +135,7 @@ typedef struct {
 } TextBuf;
 
 typedef struct {
-	JsonWriter base;
+	JsonPrinter base;
 	TextBuf text;
 	Ev *ev;
 	size_t n_ev, cap_ev;
@@ -143,7 +143,7 @@ typedef struct {
 	size_t tok_start;
 	ProtobufCJsonFracturedOptions fo;
 	char *prefix_copy;
-} FracturedWriter;
+} FracturedPrinter;
 
 static void
 text_append(ProtobufCBuffer *b, size_t len, const uint8_t *data)
@@ -171,7 +171,7 @@ text_append(ProtobufCBuffer *b, size_t len, const uint8_t *data)
 }
 
 static void
-ev_push(FracturedWriter *w, EvType type, size_t off, size_t len)
+ev_push(FracturedPrinter *w, EvType type, size_t off, size_t len)
 {
 	Ev *e;
 
@@ -200,34 +200,34 @@ ev_push(FracturedWriter *w, EvType type, size_t off, size_t len)
 static void
 frac_open(Out *o, char c)
 {
-	ev_push((FracturedWriter *) o->w, c == '{' ? EV_OBJ_OPEN : EV_ARR_OPEN, 0, 1);
+	ev_push((FracturedPrinter *) o->w, c == '{' ? EV_OBJ_OPEN : EV_ARR_OPEN, 0, 1);
 }
 
 static void
 frac_item(Out *o, int first)
 {
 	if (!first)
-		ev_push((FracturedWriter *) o->w, EV_COMMA, 0, 1);
+		ev_push((FracturedPrinter *) o->w, EV_COMMA, 0, 1);
 }
 
 static void
 frac_close(Out *o, int first, char c)
 {
 	(void) first;
-	ev_push((FracturedWriter *) o->w, c == '}' ? EV_OBJ_CLOSE : EV_ARR_CLOSE, 0, 1);
+	ev_push((FracturedPrinter *) o->w, c == '}' ? EV_OBJ_CLOSE : EV_ARR_CLOSE, 0, 1);
 }
 
 static void
 frac_tok_begin(Out *o, TokKind kind)
 {
 	(void) kind;
-	((FracturedWriter *) o->w)->tok_start = out_pos(o);
+	((FracturedPrinter *) o->w)->tok_start = out_pos(o);
 }
 
 static void
 frac_tok_end(Out *o, TokKind kind)
 {
-	FracturedWriter *w = (FracturedWriter *) o->w;
+	FracturedPrinter *w = (FracturedPrinter *) o->w;
 
 	ev_push(w, kind == TOK_NUMBER ? EV_NUMBER : kind == TOK_STRING || kind == TOK_ENUM ? EV_STRING :
 		   kind == TOK_BOOL ? EV_BOOL : EV_NULL, w->tok_start, out_pos(o) - w->tok_start);
@@ -238,7 +238,7 @@ frac_tok_end(Out *o, TokKind kind)
 static void
 frac_name_end(Out *o)
 {
-	FracturedWriter *w = (FracturedWriter *) o->w;
+	FracturedPrinter *w = (FracturedPrinter *) o->w;
 
 	ev_push(w, EV_NAME, w->tok_start, out_pos(o) - w->tok_start);
 	ev_push(w, EV_COLON, 0, 1);
@@ -750,7 +750,7 @@ measure_row_segment(Lay *L, Tmpl *t, const Item *seg, bool recursive)
 			v = strtod(tmp, NULL);
 			can = !isnan(v) && !isinf(v);
 			if (can) {
-				size_t nn = protobuf_c_text_write_double(norm, v);
+				size_t nn = protobuf_c_text_print_double(norm, v);
 
 				norm[nn] = '\0';
 				can = nn <= 16 && strchr(norm, 'e') == NULL && strchr(norm, 'E') == NULL;
@@ -1451,16 +1451,16 @@ print_events(Lay *L, Out *o)
 /* the object */
 
 static int
-fractured_write(JsonWriter *base, const ProtobufCMessage *message, ProtobufCBuffer *buffer)
+fractured_print(JsonPrinter *base, const ProtobufCMessage *message, ProtobufCBuffer *buffer)
 {
-	FracturedWriter *w = (FracturedWriter *) base;
+	FracturedPrinter *w = (FracturedPrinter *) base;
 	Out walk, out;
 	Lay L;
 	int ok;
 
 	w->text.base.append = text_append;
 	json_out_init(&walk, base, &w->text.base);
-	ok = json_write_walk(&walk, message);
+	ok = json_print_walk(&walk, message);
 	json_out_flush(&walk);
 	if (ok && (w->failed || w->text.failed))
 		ok = 0;
@@ -1487,40 +1487,40 @@ fractured_write(JsonWriter *base, const ProtobufCMessage *message, ProtobufCBuff
 			if (!L.oom) {
 				json_out_init(&out, base, buffer);
 				print_events(&L, &out);
-				if (w->base.options.flags & PROTOBUF_C_JSON_WRITE_NEWLINE)
+				if (w->base.options.flags & PROTOBUF_C_JSON_PRINT_NEWLINE)
 					out_write(&out, L.o.eol == PROTOBUF_C_JSON_EOL_CRLF ? "\r\n" : "\n",
 						  L.o.eol == PROTOBUF_C_JSON_EOL_CRLF ? 2 : 1);
 				json_out_flush(&out);
-				if (w->base.options.flags & PROTOBUF_C_JSON_WRITE_SECURE)
-					json_write_wipe(out.buf, sizeof out.buf);
+				if (w->base.options.flags & PROTOBUF_C_JSON_PRINT_SECURE)
+					json_print_wipe(out.buf, sizeof out.buf);
 			} else {
 				ok = 0;
 			}
 		} else {
 			ok = 0;
 		}
-		if (w->base.options.flags & PROTOBUF_C_JSON_WRITE_SECURE) {
+		if (w->base.options.flags & PROTOBUF_C_JSON_PRINT_SECURE) {
 			if (L.norm != NULL)
-				json_write_wipe(L.norm, L.norm_cap);
+				json_print_wipe(L.norm, L.norm_cap);
 		}
 		free(L.norm);
 		arena_free(&L);
 	}
-	if (w->base.options.flags & PROTOBUF_C_JSON_WRITE_SECURE)
-		json_write_wipe(walk.buf, sizeof walk.buf);
+	if (w->base.options.flags & PROTOBUF_C_JSON_PRINT_SECURE)
+		json_print_wipe(walk.buf, sizeof walk.buf);
 	return ok;
 }
 
 static void
-fractured_destroy(JsonWriter *base)
+fractured_destroy(JsonPrinter *base)
 {
-	FracturedWriter *w = (FracturedWriter *) base;
+	FracturedPrinter *w = (FracturedPrinter *) base;
 
-	if (w->base.options.flags & PROTOBUF_C_JSON_WRITE_SECURE) {
+	if (w->base.options.flags & PROTOBUF_C_JSON_PRINT_SECURE) {
 		if (w->text.data != NULL)
-			json_write_wipe(w->text.data, w->text.cap);
+			json_print_wipe(w->text.data, w->text.cap);
 		if (w->ev != NULL)
-			json_write_wipe(w->ev, w->cap_ev * sizeof *w->ev);
+			json_print_wipe(w->ev, w->cap_ev * sizeof *w->ev);
 	}
 	free(w->text.data);
 	free(w->ev);
@@ -1528,16 +1528,16 @@ fractured_destroy(JsonWriter *base)
 	free(w);
 }
 
-JsonWriter *
-json_fractured_writer_new(const ProtobufCJsonWriteOptions *options)
+JsonPrinter *
+json_fractured_printer_new(const ProtobufCJsonPrintOptions *options)
 {
-	FracturedWriter *w = calloc(1, sizeof *w);
+	FracturedPrinter *w = calloc(1, sizeof *w);
 	ProtobufCJsonFracturedOptions def = PROTOBUF_C_JSON_FRACTURED_OPTIONS_INIT;
 
 	if (w == NULL)
 		return NULL;
 	w->base.options = *options;
-	w->base.write = fractured_write;
+	w->base.print = fractured_print;
 	w->base.destroy = fractured_destroy;
 	w->base.open = frac_open;
 	w->base.item = frac_item;
