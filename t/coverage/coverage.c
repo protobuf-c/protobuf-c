@@ -318,7 +318,7 @@ test_service(void)
 
 typedef struct {
 	ProtobufCBuffer base;
-	uint8_t data[64];
+	uint8_t data[2048];
 	size_t len;
 } Collect;
 
@@ -649,6 +649,81 @@ test_required_without_memory(void)
 	}
 }
 
+/* ---- a packed array whose length takes more bytes than the least it could ----
+ *
+ * protobuf_c_message_pack() leaves room for the length of the shortest the
+ * payload can be (one byte an element), and moves the payload up when the real
+ * length needs another byte.
+ */
+
+/* `count` int64s of `value`, packed and read back. */
+static void
+check_packed_int64(size_t count, int64_t value)
+{
+	Foo__TestMessPacked m = FOO__TEST_MESS_PACKED__INIT, *back;
+	int64_t values[200];
+	uint8_t buf[2048];
+	Collect c = { { collect }, { 0 }, 0 };
+	size_t size, i;
+
+	assert(count <= 200);
+	for (i = 0; i < count; i++)
+		values[i] = value;
+	m.n_test_int64 = count;
+	m.test_int64 = values;
+	size = foo__test_mess_packed__get_packed_size(&m);
+	assert(size <= sizeof buf);
+	/* one byte beyond the end is not to be touched */
+	memset(buf, 0xee, sizeof buf);
+	assert(foo__test_mess_packed__pack(&m, buf) == size);
+	assert(buf[size] == 0xee);
+
+	back = foo__test_mess_packed__unpack(NULL, size, buf);
+	assert(back != NULL && back->n_test_int64 == count);
+	for (i = 0; i < count; i++)
+		assert(back->test_int64[i] == value);
+	foo__test_mess_packed__free_unpacked(back, NULL);
+
+	/* the other way of packing says the same */
+	assert(foo__test_mess_packed__pack_to_buffer(&m, &c.base) == size);
+	assert(c.len == size && memcmp(c.data, buf, size) == 0);
+}
+
+static void
+test_packed_length_grows(void)
+{
+	Foo__TestMessPacked m = FOO__TEST_MESS_PACKED__INIT;
+	int64_t values[100];
+	uint8_t buf[256], want[203];
+	size_t i;
+
+	/* 100 values of 256: at least 100 bytes (a length of one byte), but
+	 * 200 as it is (a length of two) */
+	for (i = 0; i < 100; i++)
+		values[i] = 256;
+	m.n_test_int64 = 100;
+	m.test_int64 = values;
+	want[0] = 0x22;			/* field 4, length-prefixed */
+	want[1] = 0xc8;			/* 200 */
+	want[2] = 0x01;
+	for (i = 0; i < 100; i++) {
+		want[3 + 2 * i] = 0x80;	/* 256 */
+		want[4 + 2 * i] = 0x02;
+	}
+	assert(foo__test_mess_packed__get_packed_size(&m) == sizeof want);
+	assert(foo__test_mess_packed__pack(&m, buf) == sizeof want);
+	assert(memcmp(buf, want, sizeof want) == 0);
+
+	/* around where a length takes a second byte: 127 and 128 */
+	check_packed_int64(63, 256);		/* 126 bytes: still one */
+	check_packed_int64(64, 256);		/* 128 bytes: moved */
+	check_packed_int64(127, 1);		/* 127 bytes: one */
+	check_packed_int64(128, 1);		/* two from the start */
+	check_packed_int64(13, -1);		/* ten bytes each: moved */
+	check_packed_int64(127, -1);		/* 1270 bytes: moved */
+	check_packed_int64(200, -1);		/* two bytes either way */
+}
+
 int
 main(void)
 {
@@ -664,6 +739,7 @@ main(void)
 	test_one_type_as_another();
 	test_empty_required_message();
 	test_required_without_memory();
+	test_packed_length_grows();
 	puts("coverage: ok");
 	return 0;
 }
