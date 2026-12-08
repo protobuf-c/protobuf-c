@@ -350,6 +350,48 @@ test_describe_defaults(void)
 	free(fields);
 }
 
+/* A FileDescriptorSet is held to the same field numbers. */
+static void
+test_field_number_limit(void)
+{
+	static const int numbers[] = { 536870911, 536870912, 2147483647, 0, -1, 19000 };
+	size_t i;
+
+	for (i = 0; i < sizeof numbers / sizeof *numbers; i++) {
+		Google__Protobuf__FileDescriptorSet set = GOOGLE__PROTOBUF__FILE_DESCRIPTOR_SET__INIT;
+		Google__Protobuf__FileDescriptorProto file = GOOGLE__PROTOBUF__FILE_DESCRIPTOR_PROTO__INIT;
+		Google__Protobuf__DescriptorProto message = GOOGLE__PROTOBUF__DESCRIPTOR_PROTO__INIT;
+		Google__Protobuf__FieldDescriptorProto field = GOOGLE__PROTOBUF__FIELD_DESCRIPTOR_PROTO__INIT;
+		Google__Protobuf__FileDescriptorProto *files[1] = { &file };
+		Google__Protobuf__DescriptorProto *messages[1] = { &message };
+		Google__Protobuf__FieldDescriptorProto *fields[1] = { &field };
+		ProtobufCRegistry *r = protobuf_c_registry_new(NULL);
+		ProtobufCRegistryResult res;
+		protobuf_c_boolean ok;
+
+		field.name = (char *) "x";
+		field.has_number = 1;
+		field.number = numbers[i];
+		field.has_label = 1;
+		field.label = GOOGLE__PROTOBUF__FIELD_DESCRIPTOR_PROTO__LABEL__LABEL_OPTIONAL;
+		field.has_type = 1;
+		field.type = GOOGLE__PROTOBUF__FIELD_DESCRIPTOR_PROTO__TYPE__TYPE_INT32;
+		message.name = (char *) "M";
+		message.n_field = 1;
+		message.field = fields;
+		file.name = (char *) "limit.proto";
+		file.n_message_type = 1;
+		file.message_type = messages;
+		set.n_file = 1;
+		set.file = files;
+		ok = protobuf_c_registry_add_file_descriptor_set(r, &set, &res);
+		test_assert(ok == (i == 0));
+		test_assert(ok || res.code == PROTOBUF_C_REGISTRY_ERROR_FIELD_NUMBER);
+		protobuf_c_registry_result_clear(&res);
+		protobuf_c_registry_free(r);
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -378,6 +420,7 @@ main(int argc, char **argv)
 	test_damaged(data, len);
 	test_damaged(ed, elen);
 	test_describe_defaults();
+	test_field_number_limit();
 	free(data);
 	free(ed);
 	free(grp);
