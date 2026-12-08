@@ -994,6 +994,33 @@ PROTOBUF_C__API
 uint32_t
 protobuf_c_version_number(void);
 
+/** Make `error` hold nothing, as PROTOBUF_C_ERROR_INIT does. Whatever was in it
+ * is not released. */
+PROTOBUF_C__API
+void
+protobuf_c_error_init(ProtobufCError *error);
+
+/** Release the details of `error` and its message, if it owns it, and make it
+ * hold nothing. */
+PROTOBUF_C__API
+void
+protobuf_c_error_clear(ProtobufCError *error);
+
+/**
+ * Add a detail to `error`, which takes `data`: it is given to `key->destroy()`
+ * when the error is cleared, or at once if there is no memory for the detail.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_error_add_detail(ProtobufCError *error,
+			    const ProtobufCErrorDetailKey *key, void *data);
+
+/** The data of the newest detail of `error` with `key`, or NULL. */
+PROTOBUF_C__API
+void *
+protobuf_c_error_get_detail(const ProtobufCError *error,
+			    const ProtobufCErrorDetailKey *key);
+
 /**
  * The version of the protobuf-c headers, represented as a string using the same
  * format as protobuf_c_version().
