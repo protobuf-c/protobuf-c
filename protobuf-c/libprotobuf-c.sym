@@ -16,9 +16,6 @@ global:
         protobuf_c_service_destroy;
         protobuf_c_service_generated_init;
         protobuf_c_service_invoke_internal;
-        protobuf_c_sync_error_clear;
-        protobuf_c_sync_call_result_clear;
-        protobuf_c_sync_call_result_take;
         protobuf_c_version;
         protobuf_c_version_number;
 local:
@@ -100,7 +97,6 @@ global:
         protobuf_c_async_svc_invoke_internal;
         protobuf_c_sync_call_result_clear;
         protobuf_c_sync_call_result_take;
-        protobuf_c_sync_error_clear;
         protobuf_c_sync_svc_default_free_message;
         protobuf_c_sync_svc_destroy;
         protobuf_c_sync_svc_free_message;
@@ -111,4 +107,8 @@ global:
         protobuf_c_validate_utf8_strict;
         protobuf_c_secure_buffer_clear;
         protobuf_c_secure_buffer_init;
+        protobuf_c_error_add_detail;
+        protobuf_c_error_clear;
+        protobuf_c_error_get_detail;
+        protobuf_c_error_init;
 } LIBPROTOBUF_C_1.3.0;
