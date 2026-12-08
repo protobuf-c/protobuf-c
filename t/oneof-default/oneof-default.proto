@@ -1,0 +1,12 @@
+// A oneof member that is selected is written, whatever its value.
+syntax = "proto2";
+
+package oneof_default;
+
+message Choice {
+  oneof which {
+    string text = 1 [default = "dflt"];
+    string plain = 2;
+    bytes blob = 3 [default = "b"];
+  }
+}
