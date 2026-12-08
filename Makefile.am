@@ -261,12 +261,18 @@ TESTS += \
 	t/coverage/coverage
 t_coverage_coverage_SOURCES = \
 	t/coverage/coverage.c \
+	t/coverage/coverage.pb-c.c \
 	t/test.pb-c.c \
 	t/test-full.pb-c.c
 t_coverage_coverage_LDADD = \
 	protobuf-c/libprotobuf-c.la
+t/coverage/coverage.pb-c.c t/coverage/coverage.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/coverage/coverage.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/coverage/coverage.proto
+BUILT_SOURCES += \
+	t/coverage/coverage.pb-c.c t/coverage/coverage.pb-c.h
 EXTRA_DIST += \
-	t/coverage/coverage.c
+	t/coverage/coverage.c \
+	t/coverage/coverage.proto
 
 # Issue #251
 check_PROGRAMS += \

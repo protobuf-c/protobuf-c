@@ -261,7 +261,11 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/coverage/coverage.proto
+                          t/coverage/coverage.pb-c.c t/coverage/coverage.pb-c.h)
     add_executable(test-coverage ${TEST_DIR}/coverage/coverage.c t/test.pb-c.c
+                                 t/coverage/coverage.pb-c.c
+                                 t/coverage/coverage.pb-c.h
                                  t/test.pb-c.h t/test-full.pb-c.c t/test-full.pb-c.h)
     target_include_directories(test-coverage PRIVATE ${MAIN_DIR}
                                ${CMAKE_CURRENT_BINARY_DIR})

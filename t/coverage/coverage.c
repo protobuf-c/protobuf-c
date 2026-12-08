@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "t/coverage/coverage.pb-c.h"
 #include "t/test.pb-c.h"
 #include "t/test-full.pb-c.h"
 
@@ -313,6 +314,129 @@ test_service(void)
 	assert(destroyed == 1);
 }
 
+/* ---- a oneof whose selected member holds nothing ---- */
+
+typedef struct {
+	ProtobufCBuffer base;
+	uint8_t data[64];
+	size_t len;
+} Collect;
+
+static void
+collect(ProtobufCBuffer *buffer, size_t len, const uint8_t *data)
+{
+	Collect *c = (Collect *) buffer;
+
+	assert(c->len + len <= sizeof c->data);
+	memcpy(c->data + c->len, data, len);
+	c->len += len;
+}
+
+/* The three ways of packing agree on `want`. */
+static void
+packs_as(const Coverage__Choice *m, const void *want, size_t want_len)
+{
+	uint8_t buf[64];
+	Collect c = { { collect }, { 0 }, 0 };
+
+	assert(coverage__choice__get_packed_size(m) == want_len);
+	assert(coverage__choice__pack(m, buf) == want_len);
+	assert(memcmp(buf, want, want_len) == 0);
+	assert(coverage__choice__pack_to_buffer(m, &c.base) == want_len);
+	assert(c.len == want_len && memcmp(c.data, want, want_len) == 0);
+}
+
+static void
+test_oneof_holding_nothing(void)
+{
+	const ProtobufCFieldDescriptor *text =
+		protobuf_c_message_descriptor_get_field_by_name(
+			&coverage__choice__descriptor, "text");
+	Coverage__Choice m = COVERAGE__CHOICE__INIT;
+	Coverage__Sub sub = COVERAGE__SUB__INIT;
+	char own[] = "dflt";
+
+	/* a string, a message or a plain string that is NULL: nothing */
+	m.which_case = COVERAGE__CHOICE__WHICH_TEXT;
+	m.text = NULL;
+	packs_as(&m, "", 0);
+	m.which_case = COVERAGE__CHOICE__WHICH_SUB;
+	m.sub = NULL;
+	packs_as(&m, "", 0);
+	m.which_case = COVERAGE__CHOICE__WHICH_PLAIN;
+	m.plain = NULL;
+	packs_as(&m, "", 0);
+
+	/* the descriptor's own default is left out too (protoc's C++ would
+	 * write it: the member is selected), but not an equal string of ours */
+	assert(text != NULL && text->default_value != NULL);
+	m.which_case = COVERAGE__CHOICE__WHICH_TEXT;
+	m.text = (char *) text->default_value;
+	packs_as(&m, "", 0);
+	m.text = own;
+	packs_as(&m, "\x0a\x04" "dflt", 6);
+
+	/* a selected member that is not a pointer is written whatever it is */
+	m.which_case = COVERAGE__CHOICE__WHICH_NUMBER;
+	m.number = 7;
+	packs_as(&m, "\x28\x07", 2);
+	m.number = 0;
+	packs_as(&m, "\x28\x00", 2);
+	m.which_case = COVERAGE__CHOICE__WHICH_BLOB;
+	m.blob.len = 0;
+	m.blob.data = NULL;
+	packs_as(&m, "\x22\x00", 2);
+	m.which_case = COVERAGE__CHOICE__WHICH_SUB;
+	m.sub = &sub;
+	packs_as(&m, "\x12\x00", 2);
+}
+
+/* ---- finding a method by its name ---- */
+
+static void
+every_method_is_found(const ProtobufCServiceDescriptor *s)
+{
+	unsigned i, k;
+
+	for (i = 0; i < s->n_methods; i++) {
+		const char *name = s->methods[i].name;
+		char near[64];
+		size_t n = strlen(name);
+
+		assert(protobuf_c_service_descriptor_get_method_by_name(s, name) ==
+		       &s->methods[i]);
+		/* names just before and after it are found only if they are
+		 * methods too */
+		for (k = 0; k < 3; k++) {
+			const ProtobufCMethodDescriptor *found;
+
+			memcpy(near, name, n + 1);
+			if (k == 0)
+				near[n - 1] = 0;		/* shorter */
+			else if (k == 1)
+				strcpy(near + n, "x");		/* longer */
+			else
+				near[n - 1]++;			/* the next letter */
+			found = protobuf_c_service_descriptor_get_method_by_name(s, near);
+			assert(found == NULL || strcmp(found->name, near) == 0);
+		}
+	}
+	assert(protobuf_c_service_descriptor_get_method_by_name(s, "") == NULL);
+	assert(protobuf_c_service_descriptor_get_method_by_name(s, "0") == NULL);
+	assert(protobuf_c_service_descriptor_get_method_by_name(s, "~") == NULL);
+	assert(protobuf_c_service_descriptor_get_method_by_name(s, "Nope") == NULL);
+}
+
+static void
+test_method_names(void)
+{
+	assert(protobuf_c_service_descriptor_get_method_by_name(NULL, "Get") == NULL);
+	assert(coverage__many__descriptor.n_methods == 22);
+	every_method_is_found(&coverage__many__descriptor);
+	every_method_is_found(&coverage__one__descriptor);
+	every_method_is_found(&coverage__two__descriptor);
+}
+
 int
 main(void)
 {
@@ -322,6 +446,8 @@ main(void)
 	test_allocation_failures();
 	test_lookups();
 	test_service();
+	test_oneof_holding_nothing();
+	test_method_names();
 	puts("coverage: ok");
 	return 0;
 }
