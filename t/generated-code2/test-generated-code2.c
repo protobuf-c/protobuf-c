@@ -2226,6 +2226,57 @@ test_message_check(void)
   assert(1 == protobuf_c_message_check(&m.base));
 }
 
+/* A bool field must arrive as a varint, whatever kind of field it is: a string,
+ * a fixed32 or a fixed64 in its place is an error, not a made-up value. */
+static void
+test_bool_wire_type_must_fail (const ProtobufCMessageDescriptor *desc,
+                               const uint8_t *data, size_t len)
+{
+  assert (protobuf_c_message_unpack (desc, NULL, len, data) == NULL);
+}
+
+static void
+test_bool_wire_type (void)
+{
+  /* the `test` of TestMessRequiredBool is field 1 */
+  static const uint8_t req_string[] = { 0x0a, 0x02, 'a', 'b' };
+  static const uint8_t req_fixed32[] = { 0x0d, 1, 0, 0, 0 };
+  static const uint8_t req_fixed64[] = { 0x09, 1, 0, 0, 0, 0, 0, 0, 0 };
+  static const uint8_t req_varint[] = { 0x08, 0x01 };
+  /* `test_boolean` is field 13 of TestMess (repeated), TestMessOptional and
+     TestMessOneof */
+  static const uint8_t string[] = { 0x6a, 0x02, 'a', 'b' };
+  static const uint8_t fixed32[] = { 0x6d, 1, 0, 0, 0 };
+  static const uint8_t fixed64[] = { 0x69, 1, 0, 0, 0, 0, 0, 0, 0 };
+  static const uint8_t varint[] = { 0x68, 0x01 };
+  Foo__TestMessRequiredBool *req;
+  Foo__TestMessOptional *opt;
+  Foo__TestMessOneof *one;
+
+  test_bool_wire_type_must_fail (&foo__test_mess_required_bool__descriptor, req_string, sizeof req_string);
+  test_bool_wire_type_must_fail (&foo__test_mess_required_bool__descriptor, req_fixed32, sizeof req_fixed32);
+  test_bool_wire_type_must_fail (&foo__test_mess_required_bool__descriptor, req_fixed64, sizeof req_fixed64);
+  test_bool_wire_type_must_fail (&foo__test_mess_optional__descriptor, string, sizeof string);
+  test_bool_wire_type_must_fail (&foo__test_mess_optional__descriptor, fixed32, sizeof fixed32);
+  test_bool_wire_type_must_fail (&foo__test_mess_optional__descriptor, fixed64, sizeof fixed64);
+  test_bool_wire_type_must_fail (&foo__test_mess_oneof__descriptor, string, sizeof string);
+  test_bool_wire_type_must_fail (&foo__test_mess_oneof__descriptor, fixed32, sizeof fixed32);
+  /* repeated: a length-prefixed value would be taken for a packed one */
+  test_bool_wire_type_must_fail (&foo__test_mess__descriptor, fixed32, sizeof fixed32);
+
+  /* and a varint is right in each */
+  req = foo__test_mess_required_bool__unpack (NULL, sizeof req_varint, req_varint);
+  assert (req != NULL && req->test);
+  foo__test_mess_required_bool__free_unpacked (req, NULL);
+  opt = foo__test_mess_optional__unpack (NULL, sizeof varint, varint);
+  assert (opt != NULL && opt->has_test_boolean && opt->test_boolean);
+  foo__test_mess_optional__free_unpacked (opt, NULL);
+  one = foo__test_mess_oneof__unpack (NULL, sizeof varint, varint);
+  assert (one != NULL && one->test_oneof_case == FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_BOOLEAN
+          && one->test_boolean);
+  foo__test_mess_oneof__free_unpacked (one, NULL);
+}
+
 static void
 test_message_free_null (void)
 {
@@ -2369,6 +2420,7 @@ static Test tests[] =
 
   { "test message_check()", test_message_check },
 
+  { "test bool wire types", test_bool_wire_type },
   { "test freeing NULL", test_message_free_null },
 };
 #define n_tests (sizeof(tests)/sizeof(Test))
