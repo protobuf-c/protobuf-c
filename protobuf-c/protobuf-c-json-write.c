@@ -335,14 +335,6 @@ entry_field(const ProtobufCMessageDescriptor *entry, uint32_t id)
 	return NULL;
 }
 
-static int
-is_signed_type(ProtobufCType t)
-{
-	return t == PROTOBUF_C_TYPE_INT32 || t == PROTOBUF_C_TYPE_SINT32 ||
-	       t == PROTOBUF_C_TYPE_SFIXED32 || t == PROTOBUF_C_TYPE_INT64 ||
-	       t == PROTOBUF_C_TYPE_SINT64 || t == PROTOBUF_C_TYPE_SFIXED64;
-}
-
 /* A string or a message that the struct holds as a ProtobufCBinaryData (see
  * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
 static inline int
@@ -633,43 +625,50 @@ write_map(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 			out_str(o, *(const protobuf_c_boolean *) kp ?
 				   "\"true\"" : "\"false\"");
 			break;
-		case PROTOBUF_C_TYPE_FLOAT:
-		case PROTOBUF_C_TYPE_DOUBLE:
-		case PROTOBUF_C_TYPE_BYTES:
-		case PROTOBUF_C_TYPE_MESSAGE:
-		case PROTOBUF_C_TYPE_ENUM:
-			return 0;
-		default:
-			if (is_signed_type(kf->type)) {
-				int64_t v;
+		case PROTOBUF_C_TYPE_INT32:
+		case PROTOBUF_C_TYPE_SINT32:
+		case PROTOBUF_C_TYPE_SFIXED32: {
+			int32_t v32;
 
-				if (kf->type == PROTOBUF_C_TYPE_INT32 ||
-				    kf->type == PROTOBUF_C_TYPE_SINT32 ||
-				    kf->type == PROTOBUF_C_TYPE_SFIXED32) {
-					int32_t v32;
-
-					memcpy(&v32, kp, 4);
-					v = v32;
-				} else {
-					memcpy(&v, kp, 8);
-				}
-				snprintf(t, sizeof t, "\"%" PRId64 "\"", v);
-			} else {
-				uint64_t v;
-
-				if (kf->type == PROTOBUF_C_TYPE_UINT32 ||
-				    kf->type == PROTOBUF_C_TYPE_FIXED32) {
-					uint32_t v32;
-
-					memcpy(&v32, kp, 4);
-					v = v32;
-				} else {
-					memcpy(&v, kp, 8);
-				}
-				snprintf(t, sizeof t, "\"%" PRIu64 "\"", v);
-			}
+			memcpy(&v32, kp, 4);
+			snprintf(t, sizeof t, "\"%" PRId32 "\"", v32);
 			out_str(o, t);
+			break;
 		}
+		case PROTOBUF_C_TYPE_UINT32:
+		case PROTOBUF_C_TYPE_FIXED32: {
+			uint32_t v32;
+
+			memcpy(&v32, kp, 4);
+			snprintf(t, sizeof t, "\"%" PRIu32 "\"", v32);
+			out_str(o, t);
+			break;
+		}
+		case PROTOBUF_C_TYPE_INT64:
+		case PROTOBUF_C_TYPE_SINT64:
+		case PROTOBUF_C_TYPE_SFIXED64: {
+			int64_t v64;
+
+			memcpy(&v64, kp, 8);
+			snprintf(t, sizeof t, "\"%" PRId64 "\"", v64);
+			out_str(o, t);
+			break;
+		}
+		case PROTOBUF_C_TYPE_UINT64:
+		case PROTOBUF_C_TYPE_FIXED64: {
+			uint64_t v64;
+
+			memcpy(&v64, kp, 8);
+			snprintf(t, sizeof t, "\"%" PRIu64 "\"", v64);
+			out_str(o, t);
+			break;
+		}
+		default:
+			/* float, double, bytes, enum and message cannot be keys */
+			return 0;
+		}
+		if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+			wipe(t, sizeof t);
 		out_put(o, ':');
 		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
 			out_put(o, ' ');
@@ -728,6 +727,8 @@ write_object(Out *o, const ProtobufCMessage *m, const char *type_url)
 	unsigned i;
 	int first = 1;
 
+	/* generated with optimize_for = CODE_SIZE, a message has no field
+	 * names, and so no JSON */
 	if (d == NULL || (d->n_fields > 0 && d->fields[0].name == NULL))
 		return 0;
 	out_put(o, '{');
@@ -1070,60 +1071,4 @@ protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 	if (opt.flags & PROTOBUF_C_JSON_WRITE_SECURE)
 		wipe(o.buf, sizeof o.buf);
 	return ok;
-}
-
-/* ---- a buffer that wipes ---- */
-
-static void
-secure_append(ProtobufCBuffer *base, size_t len, const uint8_t *data)
-{
-	ProtobufCSecureBuffer *b = (ProtobufCSecureBuffer *) base;
-	ProtobufCAllocator *a = b->allocator != NULL ? b->allocator : &sys_allocator;
-
-	if (b->failed || len == 0)
-		return;
-	if (b->len + len > b->alloced) {
-		size_t cap = b->alloced != 0 ? b->alloced : 256;
-		uint8_t *nd;
-
-		while (cap < b->len + len)
-			cap *= 2;
-		nd = a->alloc(a->allocator_data, cap);
-		if (nd == NULL) {
-			b->failed = 1;
-			return;
-		}
-		if (b->len > 0)
-			memcpy(nd, b->data, b->len);
-		if (b->data != NULL) {
-			wipe(b->data, b->alloced);
-			a->free(a->allocator_data, b->data);
-		}
-		b->data = nd;
-		b->alloced = cap;
-	}
-	memcpy(b->data + b->len, data, len);
-	b->len += len;
-}
-
-void
-protobuf_c_secure_buffer_init(ProtobufCSecureBuffer *b, ProtobufCAllocator *allocator)
-{
-	memset(b, 0, sizeof *b);
-	b->base.append = secure_append;
-	b->allocator = allocator;
-}
-
-void
-protobuf_c_secure_buffer_clear(ProtobufCSecureBuffer *b)
-{
-	ProtobufCAllocator *a = b->allocator != NULL ? b->allocator : &sys_allocator;
-
-	if (b->data != NULL) {
-		wipe(b->data, b->alloced);
-		a->free(a->allocator_data, b->data);
-	}
-	b->data = NULL;
-	b->len = b->alloced = 0;
-	b->failed = 0;
 }

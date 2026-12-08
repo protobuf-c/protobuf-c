@@ -96,7 +96,8 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c)
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -488,6 +489,7 @@ if(BUILD_PROTOC)
     generate_test_sources(${TEST_DIR}/json/json-proto2.proto
                           t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
     add_executable(test-json ${TEST_DIR}/json/json.c t/json/json.pb-c.c
+                             t/test-optimized.pb-c.c t/test-optimized.pb-c.h
                              t/json/json.pb-c.h t/json/json-proto2.pb-c.c
                              t/json/json-proto2.pb-c.h)
     target_include_directories(test-json PRIVATE ${MAIN_DIR}
@@ -575,6 +577,10 @@ if(BUILD_PROTOC)
     target_include_directories(test-bool-wire-type PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-bool-wire-type protobuf-c)
 
+    add_executable(test-secure-buffer ${TEST_DIR}/secure-buffer/secure-buffer.c)
+    target_include_directories(test-secure-buffer PRIVATE ${MAIN_DIR})
+    target_link_libraries(test-secure-buffer protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -614,6 +620,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-json.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-text.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
@@ -705,6 +712,7 @@ if(BUILD_TESTS)
   add_test(test-merge-oneof test-merge-oneof)
   add_test(test-oneof-default test-oneof-default)
   add_test(test-bool-wire-type test-bool-wire-type)
+  add_test(test-secure-buffer test-secure-buffer)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -715,7 +723,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-coverage test-bool-wire-type test-oneof-default test-merge-oneof test-manifest
+      test-issue220 test-issue251 test-secure-buffer test-binary-data test-coverage test-bool-wire-type test-oneof-default test-merge-oneof test-manifest
       test-registry test-registry-parse test-describe test-streaming
       test-sync-service test-json test-text test-version
       PROPERTIES
