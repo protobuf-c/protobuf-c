@@ -37,3 +37,13 @@ message Plain {
   string plain = 8;
   repeated Inner inners = 9;
 }
+
+// to see two of a message merged (without a oneof: merging a message that has
+// an unset oneof fails, as it did in protobuf-c 1.x)
+message Holder {
+  Inner inner = 3 [(pb_c_field).represented_as_binary_data = true];
+}
+
+message Wrap {
+  Holder msg = 1;
+}
