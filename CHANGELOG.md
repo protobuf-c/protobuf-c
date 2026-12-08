@@ -1,6 +1,7 @@
 # Unreleased
 
 ## What's Changed
+* New `ProtobufCSecureBuffer` (`protobuf-c/protobuf-c-secure-buffer.h`): a `ProtobufCBuffer` that zeroes every block it gives up, for output that must not be left behind
 * protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819

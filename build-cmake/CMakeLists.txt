@@ -92,7 +92,8 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-descriptors.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c)
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -473,6 +474,10 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-sync-service protobuf-c)
 
+    add_executable(test-secure-buffer ${TEST_DIR}/secure-buffer/secure-buffer.c)
+    target_include_directories(test-secure-buffer PRIVATE ${MAIN_DIR})
+    target_link_libraries(test-secure-buffer protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -510,6 +515,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-error.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-streams.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.h
@@ -590,6 +596,7 @@ if(BUILD_TESTS)
   endif()
   add_test(test-streaming test-streaming)
   add_test(test-sync-service test-sync-service)
+  add_test(test-secure-buffer test-secure-buffer)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -600,7 +607,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
+      test-issue220 test-issue251 test-secure-buffer test-binary-data test-manifest test-registry test-registry-parse test-describe test-streaming test-sync-service test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

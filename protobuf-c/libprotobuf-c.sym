@@ -109,4 +109,6 @@ global:
         protobuf_c_sync_svc_invoke_internal;
         protobuf_c_validate_utf8;
         protobuf_c_validate_utf8_strict;
+        protobuf_c_secure_buffer_clear;
+        protobuf_c_secure_buffer_init;
 } LIBPROTOBUF_C_1.3.0;
