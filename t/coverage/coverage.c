@@ -349,9 +349,6 @@ packs_as(const Coverage__Choice *m, const void *want, size_t want_len)
 static void
 test_oneof_holding_nothing(void)
 {
-	const ProtobufCFieldDescriptor *text =
-		protobuf_c_message_descriptor_get_field_by_name(
-			&coverage__choice__descriptor, "text");
 	Coverage__Choice m = COVERAGE__CHOICE__INIT;
 	Coverage__Sub sub = COVERAGE__SUB__INIT;
 	char own[] = "dflt";
@@ -367,12 +364,9 @@ test_oneof_holding_nothing(void)
 	m.plain = NULL;
 	packs_as(&m, "", 0);
 
-	/* the descriptor's own default is left out too (protoc's C++ would
-	 * write it: the member is selected), but not an equal string of ours */
-	assert(text != NULL && text->default_value != NULL);
+	/* a string that is there is written, even if it equals the default
+	 * (t/oneof-default has the default's own pointer) */
 	m.which_case = COVERAGE__CHOICE__WHICH_TEXT;
-	m.text = (char *) text->default_value;
-	packs_as(&m, "", 0);
 	m.text = own;
 	packs_as(&m, "\x0a\x04" "dflt", 6);
 
