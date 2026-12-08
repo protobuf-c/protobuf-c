@@ -150,6 +150,30 @@ field_type(const ProtobufCFieldDescriptor *field)
 	return field->type;
 }
 
+/*
+ * A message stored as a ProtobufCBinaryData: it is not parsed, but it is a
+ * message all the same, so it is there if `data` is not NULL (even when it is
+ * empty: protobuf_c_empty_string then stands for the data), and when it comes
+ * more than once the bytes are put together, which merges the messages.
+ */
+static inline protobuf_c_boolean
+field_is_binary_message(const ProtobufCFieldDescriptor *field)
+{
+	return field->type == PROTOBUF_C_TYPE_MESSAGE &&
+	       field_type(field) == PROTOBUF_C_TYPE_BYTES;
+}
+
+/* Is the data of a singular `bytes`-like field one that the message owns? */
+static inline protobuf_c_boolean
+bytes_are_owned(const ProtobufCBinaryData *bd, const void *default_value)
+{
+	const ProtobufCBinaryData *def = default_value;
+
+	return bd->data != NULL &&
+	       bd->data != (const uint8_t *) protobuf_c_empty_string &&
+	       (def == NULL || bd->data != def->data);
+}
+
 /* Does unpacking `field` have to check that its contents are valid UTF-8? */
 static protobuf_c_boolean
 field_requires_utf8(const ProtobufCFieldDescriptor *field)
@@ -246,6 +270,28 @@ do_free(ProtobufCAllocator *allocator, void *data)
 {
 	if (data != NULL)
 		allocator->free(allocator->allocator_data, data);
+}
+
+/* Append the `len` bytes at `data` to what `bd` holds. */
+static protobuf_c_boolean
+bytes_append(ProtobufCBinaryData *bd, const void *default_value,
+	     const uint8_t *data, size_t len, ProtobufCAllocator *allocator)
+{
+	uint8_t *joined;
+
+	if (len == 0)
+		return TRUE;
+	joined = do_alloc(allocator, bd->len + len);
+	if (joined == NULL)
+		return FALSE;
+	if (bd->len > 0)
+		memcpy(joined, bd->data, bd->len);
+	memcpy(joined + bd->len, data, len);
+	if (bytes_are_owned(bd, default_value))
+		do_free(allocator, bd->data);
+	bd->data = joined;
+	bd->len += len;
+	return TRUE;
 }
 
 /*
@@ -633,7 +679,16 @@ field_is_zeroish(const ProtobufCFieldDescriptor *field,
 		ret = (NULL == *(const char * const *) member) ||
 		      ('\0' == **(const char * const *) member);
 		break;
-	case PROTOBUF_C_TYPE_BYTES:
+	case PROTOBUF_C_TYPE_BYTES: {
+		const ProtobufCBinaryData *bd = member;
+
+		/* bytes and strings are zeroish when empty; a message that is
+		 * there is not, even an empty one */
+		ret = field_is_binary_message(field)
+		      ? bd->data == NULL && bd->len == 0
+		      : bd->len == 0;
+		break;
+	}
 	case PROTOBUF_C_TYPE_MESSAGE:
 		ret = (NULL == *(const void * const *) member);
 		break;
@@ -2359,20 +2414,39 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				break;
 			}
 			case PROTOBUF_C_TYPE_BYTES: {
-				uint8_t *e_data =
-					((ProtobufCBinaryData *) earlier_elem)->data;
-				uint8_t *l_data =
-					((ProtobufCBinaryData *) latter_elem)->data;
-				const ProtobufCBinaryData *d_bd =
-					(ProtobufCBinaryData *) def_val;
+				ProtobufCBinaryData *e_bd = earlier_elem;
+				ProtobufCBinaryData *l_bd = latter_elem;
+				const ProtobufCBinaryData *d_bd = def_val;
 
-				need_to_merge =
-					(e_data != NULL &&
-					 (d_bd == NULL ||
-					  e_data != d_bd->data)) &&
-					(l_data == NULL ||
-					 (d_bd != NULL &&
-					  l_data == d_bd->data));
+				if (!field_is_binary_message(field)) {
+					need_to_merge =
+						(e_bd->data != NULL &&
+						 (d_bd == NULL ||
+						  e_bd->data != d_bd->data)) &&
+						(l_bd->data == NULL ||
+						 (d_bd != NULL &&
+						  l_bd->data == d_bd->data));
+				} else if (e_bd->data != NULL &&
+					   (l_bd->data == NULL || l_bd->len == 0)) {
+					/* only the earlier one says anything */
+					need_to_merge = TRUE;
+				} else if (e_bd->data != NULL && e_bd->len > 0) {
+					/* both: the earlier one's bytes, then the
+					 * latter's, in the latter */
+					ProtobufCBinaryData joined = { 0, NULL };
+
+					if (!bytes_append(&joined, NULL, e_bd->data,
+							  e_bd->len, allocator))
+						return FALSE;
+					if (!bytes_append(&joined, NULL, l_bd->data,
+							  l_bd->len, allocator)) {
+						do_free(allocator, joined.data);
+						return FALSE;
+					}
+					if (bytes_are_owned(l_bd, def_val))
+						do_free(allocator, l_bd->data);
+					*l_bd = joined;
+				}
 				break;
 			}
 			case PROTOBUF_C_TYPE_STRING: {
@@ -2669,17 +2743,22 @@ parse_required_member(ScannedMember *scanned_member,
 		}
 
 		def_bd = scanned_member->field->default_value;
-		if (maybe_clear &&
-		    bd->data != NULL &&
-		    (def_bd == NULL || bd->data != def_bd->data))
-		{
+		/* a message that comes again is merged: the bytes are joined */
+		if (maybe_clear && field_is_binary_message(scanned_member->field) &&
+		    bd->data != NULL)
+			return bytes_append(bd, def_bd, data + pref_len,
+					    len - pref_len, allocator);
+		if (maybe_clear && bytes_are_owned(bd, def_bd))
 			do_free(allocator, bd->data);
-		}
 		if (len > pref_len) {
 			bd->data = do_alloc(allocator, len - pref_len);
 			if (bd->data == NULL)
 				return FALSE;
 			memcpy(bd->data, data + pref_len, len - pref_len);
+		} else if (field_is_binary_message(scanned_member->field) &&
+			   scanned_member->field->label != PROTOBUF_C_LABEL_REPEATED) {
+			/* an empty message, which is there */
+			bd->data = (uint8_t *) protobuf_c_empty_string;
 		} else {
 			bd->data = NULL;
 		}
@@ -2756,12 +2835,8 @@ parse_oneof_member (ScannedMember *scanned_member,
 	        }
 		case PROTOBUF_C_TYPE_BYTES: {
 			ProtobufCBinaryData *bd = member;
-			const ProtobufCBinaryData *def_bd = old_field->default_value;
-			if (bd->data != NULL &&
-			   (def_bd == NULL || bd->data != def_bd->data))
-			{
+			if (bytes_are_owned(bd, old_field->default_value))
 				do_free(allocator, bd->data);
-			}
 			break;
 	        }
 		case PROTOBUF_C_TYPE_MESSAGE: {
@@ -3692,17 +3767,11 @@ protobuf_c_message_free_unpacked(ProtobufCMessage *message,
 			if (str && str != desc->fields[f].default_value)
 				do_free(allocator, str);
 		} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_BYTES) {
-			void *data = STRUCT_MEMBER(ProtobufCBinaryData, message,
-						   desc->fields[f].offset).data;
-			const ProtobufCBinaryData *default_bd;
+			ProtobufCBinaryData *bd = STRUCT_MEMBER_PTR(
+				ProtobufCBinaryData, message, desc->fields[f].offset);
 
-			default_bd = desc->fields[f].default_value;
-			if (data != NULL &&
-			    (default_bd == NULL ||
-			     default_bd->data != data))
-			{
-				do_free(allocator, data);
-			}
+			if (bytes_are_owned(bd, desc->fields[f].default_value))
+				do_free(allocator, bd->data);
 		} else if (field_type(&desc->fields[f]) == PROTOBUF_C_TYPE_MESSAGE) {
 			ProtobufCMessage *sm;
 
@@ -3753,14 +3822,6 @@ static inline protobuf_c_boolean
 string_is_owned(const char *s, const void *default_value)
 {
 	return s != NULL && s != default_value && s != protobuf_c_empty_string;
-}
-
-static inline protobuf_c_boolean
-bytes_are_owned(const ProtobufCBinaryData *bd, const void *default_value)
-{
-	const ProtobufCBinaryData *def = default_value;
-
-	return bd->data != NULL && (def == NULL || bd->data != def->data);
 }
 
 static size_t
@@ -4040,6 +4101,11 @@ protobuf_c_message_check(const ProtobufCMessage *message)
 					if (bd->len > 0 && bd->data == NULL)
 						return FALSE;
 				}
+				/* a required message must be there, as it must
+				 * when it is stored as a message */
+				if (label == PROTOBUF_C_LABEL_REQUIRED &&
+				    field_is_binary_message(f) && bd->data == NULL)
+					return FALSE;
 			}
 		}
 	}
