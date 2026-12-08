@@ -66,4 +66,6 @@ global:
         protobuf_c_sync_svc_generated_init;
         protobuf_c_sync_svc_invoke;
         protobuf_c_sync_svc_invoke_internal;
+        protobuf_c_secure_buffer_clear;
+        protobuf_c_secure_buffer_init;
 } LIBPROTOBUF_C_1.3.0;
