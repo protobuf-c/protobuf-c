@@ -431,6 +431,228 @@ test_method_names(void)
 	every_method_is_found(&coverage__two__descriptor);
 }
 
+/* ---- a field of the wrong wire type ---- */
+
+static const ProtobufCMessageDescriptor *const required_types[] = {
+	&foo__test_mess_required_int32__descriptor,
+	&foo__test_mess_required_sint32__descriptor,
+	&foo__test_mess_required_sfixed32__descriptor,
+	&foo__test_mess_required_int64__descriptor,
+	&foo__test_mess_required_sint64__descriptor,
+	&foo__test_mess_required_sfixed64__descriptor,
+	&foo__test_mess_required_uint32__descriptor,
+	&foo__test_mess_required_fixed32__descriptor,
+	&foo__test_mess_required_uint64__descriptor,
+	&foo__test_mess_required_fixed64__descriptor,
+	&foo__test_mess_required_float__descriptor,
+	&foo__test_mess_required_double__descriptor,
+	&foo__test_mess_required_bool__descriptor,
+	&foo__test_mess_required_enum__descriptor,
+	&foo__test_mess_required_enum_small__descriptor,
+	&foo__test_mess_required_string__descriptor,
+	&foo__test_mess_required_bytes__descriptor,
+	&foo__test_mess_required_message__descriptor,
+};
+#define N_REQUIRED (sizeof required_types / sizeof *required_types)
+
+static ProtobufCWireType
+wire_type_of(ProtobufCType type)
+{
+	switch (type) {
+	case PROTOBUF_C_TYPE_SFIXED32:
+	case PROTOBUF_C_TYPE_FIXED32:
+	case PROTOBUF_C_TYPE_FLOAT:
+		return PROTOBUF_C_WIRE_TYPE_32BIT;
+	case PROTOBUF_C_TYPE_SFIXED64:
+	case PROTOBUF_C_TYPE_FIXED64:
+	case PROTOBUF_C_TYPE_DOUBLE:
+		return PROTOBUF_C_WIRE_TYPE_64BIT;
+	case PROTOBUF_C_TYPE_STRING:
+	case PROTOBUF_C_TYPE_BYTES:
+	case PROTOBUF_C_TYPE_MESSAGE:
+		return PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED;
+	default:
+		return PROTOBUF_C_WIRE_TYPE_VARINT;
+	}
+}
+
+/* Field `number` with `wire_type` and some value of that wire type. */
+static size_t
+one_field(uint8_t *out, uint32_t number, ProtobufCWireType wire_type)
+{
+	/* (the length-prefixed value is also a SubMess, with test = 1) */
+	static const uint8_t prefixed[] = { 0x02, 0x20, 0x01 };
+	uint32_t tag = number << 3 | wire_type;
+	size_t n = 0;
+
+	for (; tag >= 0x80; tag >>= 7)
+		out[n++] = tag | 0x80;
+	out[n++] = tag;
+	switch (wire_type) {
+	case PROTOBUF_C_WIRE_TYPE_VARINT:
+		out[n++] = 0x01;
+		break;
+	case PROTOBUF_C_WIRE_TYPE_32BIT:
+		memset(out + n, 0, 4);
+		n += 4;
+		break;
+	case PROTOBUF_C_WIRE_TYPE_64BIT:
+		memset(out + n, 0, 8);
+		n += 8;
+		break;
+	default:
+		memcpy(out + n, prefixed, sizeof prefixed);
+		n += sizeof prefixed;
+		break;
+	}
+	return n;
+}
+
+/* Every required type, given each wire type under its own field number. */
+static void
+test_wrong_wire_types(void)
+{
+	static const ProtobufCWireType wire_types[] = {
+		PROTOBUF_C_WIRE_TYPE_VARINT, PROTOBUF_C_WIRE_TYPE_64BIT,
+		PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED, PROTOBUF_C_WIRE_TYPE_32BIT };
+	size_t i, k;
+
+	for (i = 0; i < N_REQUIRED; i++) {
+		const ProtobufCMessageDescriptor *d = required_types[i];
+		const ProtobufCFieldDescriptor *f = &d->fields[0];
+
+		for (k = 0; k < 4; k++) {
+			uint8_t data[16];
+			size_t len = one_field(data, f->id, wire_types[k]);
+
+			if (wire_types[k] == wire_type_of(f->type)) {
+				ProtobufCMessage *m = protobuf_c_message_unpack(
+					d, &counting, len, data);
+
+				assert(m != NULL);
+				protobuf_c_message_free_unpacked(m, &counting);
+				assert(live == 0);
+			} else if (f->type == PROTOBUF_C_TYPE_BOOL) {
+				/* bool does not look at the wire type */
+				may_succeed(d, data, len);
+			} else {
+				must_fail(d, data, len);
+			}
+		}
+	}
+}
+
+/* The bytes of one type's message, read as another's (those whose field is
+ * number 1): it works only if the two are alike on the wire. */
+static void
+test_one_type_as_another(void)
+{
+	size_t i, j;
+
+	for (i = 0; i < N_REQUIRED; i++) {
+		const ProtobufCMessageDescriptor *from = required_types[i];
+		ProtobufCWireType wire = wire_type_of(from->fields[0].type);
+		uint8_t data[16];
+		size_t len;
+
+		if (from->fields[0].id != 1)
+			continue;
+		len = one_field(data, 1, wire);
+		for (j = 0; j < N_REQUIRED; j++) {
+			const ProtobufCMessageDescriptor *as = required_types[j];
+
+			if (as->fields[0].id != 1)
+				continue;
+			if (wire_type_of(as->fields[0].type) == wire ||
+			    as->fields[0].type == PROTOBUF_C_TYPE_BOOL)
+				may_succeed(as, data, len);
+			else
+				must_fail(as, data, len);
+		}
+	}
+	/* and as packed by the generated code */
+	{
+		Foo__TestMessRequiredFixed32 fixed = FOO__TEST_MESS_REQUIRED_FIXED32__INIT;
+		Foo__TestMessRequiredString str = FOO__TEST_MESS_REQUIRED_STRING__INIT;
+		uint8_t data[16];
+		size_t len;
+
+		fixed.test = 12345;
+		len = foo__test_mess_required_fixed32__pack(&fixed, data);
+		must_fail(&foo__test_mess_required_uint32__descriptor, data, len);
+		must_fail(&foo__test_mess_required_int64__descriptor, data, len);
+		must_fail(&foo__test_mess_required_bytes__descriptor, data, len);
+		str.test = "hi";
+		len = foo__test_mess_required_string__pack(&str, data);
+		must_fail(&foo__test_mess_required_uint32__descriptor, data, len);
+		must_fail(&foo__test_mess_required_int64__descriptor, data, len);
+		/* sint64 is field 11, which this is not: it is missing */
+		must_fail(&foo__test_mess_required_sint64__descriptor, data, len);
+	}
+}
+
+static void
+test_empty_required_message(void)
+{
+	static const uint8_t empty[] = { 0x0a, 0x00 };
+	Coverage__HoldsSub *m;
+	uint8_t buf[8];
+
+	/* a SubMess has a required field of its own: empty will not do */
+	must_fail(&foo__test_mess_required_message__descriptor, empty, sizeof empty);
+	/* a message with nothing required may be empty, and is then there */
+	m = coverage__holds_sub__unpack(&counting, sizeof empty, empty);
+	assert(m != NULL && m->sub != NULL && !m->sub->has_x);
+	assert(coverage__holds_sub__pack(m, buf) == sizeof empty &&
+	       memcmp(buf, empty, sizeof empty) == 0);
+	coverage__holds_sub__free_unpacked(m, &counting);
+	assert(live == 0);
+	/* left out altogether, it is missing */
+	must_fail(&coverage__holds_sub__descriptor, empty, 0);
+}
+
+/* The other ways to fail: no memory for a string or for bytes, and no memory
+ * to merge a message that comes twice. */
+static void
+test_required_without_memory(void)
+{
+	static const uint8_t text[] = { 0x0a, 0x02, 'h', 'i', 0x0a, 0x03, 'b', 'y', 'e' };
+	/* SubMess {test: 1, rep: 1}, SubMess {test: 2, rep: 2} */
+	static const uint8_t twice[] = {
+		0x0a, 0x04, 0x20, 0x01, 0x40, 0x01, 0x0a, 0x04, 0x20, 0x02, 0x40, 0x02 };
+	static const struct {
+		const ProtobufCMessageDescriptor *d;
+		const uint8_t *data;
+		size_t len;
+	} cases[] = {
+		{ &foo__test_mess_required_string__descriptor, text, sizeof text },
+		{ &foo__test_mess_required_bytes__descriptor, text, sizeof text },
+		{ &foo__test_mess_required_message__descriptor, twice, sizeof twice },
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof cases / sizeof *cases; i++) {
+		int n;
+
+		for (n = 0; n < 100; n++) {
+			ProtobufCMessage *m;
+
+			n_allocs = 0;
+			fail_at = n;
+			m = protobuf_c_message_unpack(cases[i].d, &counting,
+						      cases[i].len, cases[i].data);
+			fail_at = -1;
+			if (m != NULL) {
+				protobuf_c_message_free_unpacked(m, &counting);
+				assert(live == 0);
+				break;
+			}
+			assert(live == 0);
+		}
+		assert(n > 1 && n < 100);
+	}
+}
+
 int
 main(void)
 {
@@ -442,6 +664,10 @@ main(void)
 	test_service();
 	test_oneof_holding_nothing();
 	test_method_names();
+	test_wrong_wire_types();
+	test_one_type_as_another();
+	test_empty_required_message();
+	test_required_without_memory();
 	puts("coverage: ok");
 	return 0;
 }
