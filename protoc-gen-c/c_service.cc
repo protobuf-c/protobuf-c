@@ -502,7 +502,7 @@ void ServiceGenerator::GenerateSyncSvcCallersImplementations(google::protobuf::i
     if (out) {
       text += "  ProtobufCPullStream *responses = NULL;\n";
     } else {
-      text += "  ProtobufCSyncCallResult result = { { PROTOBUF_C_ERROR_OK, NULL }, NULL };\n";
+      text += "  ProtobufCSyncCallResult result = { PROTOBUF_C_ERROR_INIT, NULL };\n";
     }
     text += "  ProtobufCSyncInvokeData data = { sizeof(ProtobufCSyncInvokeData), " +
         SimpleItoa(i) + ",\n    ";
