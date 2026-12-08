@@ -84,7 +84,8 @@ endif()
 get_filename_component(MAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR} PATH)
 set(TEST_DIR ${MAIN_DIR}/t)
 
-add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c)
+add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -261,6 +262,10 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    add_executable(test-secure-buffer ${TEST_DIR}/secure-buffer/secure-buffer.c)
+    target_include_directories(test-secure-buffer PRIVATE ${MAIN_DIR})
+    target_link_libraries(test-secure-buffer protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -295,6 +300,7 @@ install(
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-error.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h DESTINATION include)
@@ -345,12 +351,13 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-secure-buffer test-secure-buffer)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      test-issue220 test-issue251 test-secure-buffer test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

@@ -45,13 +45,16 @@ lib_LTLIBRARIES += \
 
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-secure-buffer.h \
 	protobuf-c/protobuf-c-error.h \
 	protobuf-c/protobuf-c.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
 	protobuf-c/protobuf-c.h \
-	protobuf-c/protobuf-c-error.h
+	protobuf-c/protobuf-c-error.h \
+	protobuf-c/protobuf-c-secure-buffer.c \
+	protobuf-c/protobuf-c-secure-buffer.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
@@ -225,6 +228,16 @@ BUILT_SOURCES += \
 t_version_version_SOURCES = \
 	t/version/version.c
 t_version_version_LDADD = \
+	protobuf-c/libprotobuf-c.la
+
+# The buffer that zeroes its memory
+check_PROGRAMS += \
+	t/secure-buffer/secure-buffer
+TESTS += \
+	t/secure-buffer/secure-buffer
+t_secure_buffer_secure_buffer_SOURCES = \
+	t/secure-buffer/secure-buffer.c
+t_secure_buffer_secure_buffer_LDADD = \
 	protobuf-c/libprotobuf-c.la
 
 # Issue #204
