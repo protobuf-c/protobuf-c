@@ -946,6 +946,70 @@ test_fuzz(void)
 	}
 }
 
+/* non-finite numbers, the secure flag, and maps sorted by every sort of key */
+static void
+test_write_more(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	JsonTest__Inner in1 = JSON_TEST__INNER__INIT;
+	JsonTest__All__ByIdEntry b1 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
+		b2 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
+		b3 = JSON_TEST__ALL__BY_ID_ENTRY__INIT;
+	JsonTest__All__ByIdEntry *by_id[3] = { &b1, &b2, &b3 };
+	JsonTest__All__FlagsEntry f1 = JSON_TEST__ALL__FLAGS_ENTRY__INIT,
+		f2 = JSON_TEST__ALL__FLAGS_ENTRY__INIT;
+	JsonTest__All__FlagsEntry *flags[2] = { &f1, &f2 };
+	double dbls[3] = { 0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0 };
+
+	all.flt = (float) (1.0 / 0.0);
+	all.dbl = -1.0 / 0.0;
+	all.n_dbls = 3;
+	all.dbls = dbls;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
+	/* the secure flag changes nothing in the text */
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SECURE,
+		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
+
+	memset(&all, 0, sizeof all);
+	all.base.descriptor = ALL;
+	b1.key = 5; b1.value = &in1;
+	b2.key = -2; b2.value = &in1;
+	b3.key = 9; b3.value = NULL;
+	all.n_by_id = 3;
+	all.by_id = by_id;
+	f1.key = 1; f1.value = "t";
+	f2.key = 0; f2.value = "f";
+	all.n_flags = 2;
+	all.flags = flags;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
+		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
+		"flags { value: \"f\" } flags { key: true value: \"t\" }");
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS |
+			  PROTOBUF_C_TEXT_WRITE_SECURE,
+		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
+		"flags { value: \"f\" } flags { key: true value: \"t\" }");
+}
+
+/* a selected oneof string is written, though it is the field's default */
+static void
+test_write_oneof_at_default(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+
+	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
+	all.text = (char *) protobuf_c_empty_string;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "text: \"\"");
+	{
+		uint8_t pad[32];
+		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+		test_assert(protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(out.len == 11 && memcmp(out.data, "{\"text\":\"\"}", 11) == 0);
+		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+	}
+}
+
 int
 main(void)
 {
@@ -958,6 +1022,8 @@ main(void)
 	test_proto2();
 	test_limits_and_abort();
 	test_write();
+	test_write_more();
+	test_write_oneof_at_default();
 	test_roundtrip();
 	test_secure();
 	test_fuzz();

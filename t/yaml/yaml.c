@@ -229,6 +229,21 @@ test_failure(void)
 	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&b);
 }
 
+/* a selected oneof string is written, though it is the field's default */
+static void
+test_oneof_at_default(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	uint8_t pad[64];
+	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
+	all.text = (char *) protobuf_c_empty_string;
+	test_assert(protobuf_c_yaml_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+	test_assert(out.len >= 5 && memcmp(out.data, "text:", 5) == 0);
+	PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+}
+
 int
 main(void)
 {
@@ -240,5 +255,6 @@ main(void)
 	test_long_key();
 	test_failure();
 	puts("yaml: ok");
+	test_oneof_at_default();
 	return 0;
 }
