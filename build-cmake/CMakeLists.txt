@@ -261,6 +261,15 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/bool-wire-type/bool-wire-type.proto
+                          t/bool-wire-type/bool-wire-type.pb-c.c
+                          t/bool-wire-type/bool-wire-type.pb-c.h)
+    add_executable(test-bool-wire-type ${TEST_DIR}/bool-wire-type/bool-wire-type.c
+                   t/bool-wire-type/bool-wire-type.pb-c.c
+                   t/bool-wire-type/bool-wire-type.pb-c.h)
+    target_include_directories(test-bool-wire-type PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-bool-wire-type protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -344,12 +353,13 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-bool-wire-type test-bool-wire-type)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      test-issue220 test-issue251 test-bool-wire-type test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

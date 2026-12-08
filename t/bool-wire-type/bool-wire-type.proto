@@ -1,0 +1,16 @@
+// A bool must arrive as a varint, in every kind of field.
+syntax = "proto2";
+
+package bool_wire_type;
+
+message Bools {
+  optional bool one = 1;
+  repeated bool many = 2;
+  oneof choice {
+    bool picked = 3;
+  }
+}
+
+message Required {
+  required bool one = 1;
+}

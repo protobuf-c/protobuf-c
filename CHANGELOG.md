@@ -1,3 +1,8 @@
+# Unreleased
+
+## What's Changed
+* protobuf-c.c: Unpacking fails for a bool field sent with a wire type other than varint, as for other fields; it used to make up a value by @davebenson
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed
