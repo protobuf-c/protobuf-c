@@ -2062,6 +2062,53 @@ test_free_unpacked_input_check_for_null_repeated_field (void)
    fields field1 and field129 with positions pos1 and pos2 (no matter what the
    field numbers are), such as (pos1 % 128) == (pos2 % 128). The decoder must
    return NULL instead of incomplete message with field129 missing. */
+static int n_details_destroyed;
+
+static void
+destroy_detail (void *data)
+{
+  n_details_destroyed++;
+  free (data);
+}
+
+static const ProtobufCErrorDetailKey first_key = { "first", destroy_detail, NULL, 0, NULL };
+static const ProtobufCErrorDetailKey second_key = { "second", NULL, NULL, 0, NULL };
+
+static void
+test_error (void)
+{
+  ProtobufCError error = PROTOBUF_C_ERROR_INIT;
+  ProtobufCError made = PROTOBUF_C_ERROR_MAKE (PROTOBUF_C_ERROR_NOT_FOUND, "no");
+  char *newer = malloc (1);
+  char text[] = "borrowed";
+
+  assert (error.code == PROTOBUF_C_ERROR_OK && error.message == NULL);
+  assert (protobuf_c_error_get_detail (&error, &first_key) == NULL);
+  protobuf_c_error_clear (&error);
+
+  /* a borrowed message is left alone */
+  assert (made.code == PROTOBUF_C_ERROR_NOT_FOUND && made.details == NULL);
+  made.message = text;
+  protobuf_c_error_clear (&made);
+  assert (made.code == PROTOBUF_C_ERROR_OK && made.message == NULL);
+
+  /* an owned message and the details are released */
+  error.code = PROTOBUF_C_ERROR_INTERNAL;
+  error.message = malloc (1);
+  error.flags = PROTOBUF_C_ERROR_MESSAGE_OWNED;
+  protobuf_c_error_add_detail (&error, &first_key, malloc (1));
+  protobuf_c_error_add_detail (&error, &second_key, text);
+  protobuf_c_error_add_detail (&error, &first_key, newer);
+  assert (protobuf_c_error_get_detail (&error, &first_key) == newer);
+  assert (protobuf_c_error_get_detail (&error, &second_key) == text);
+  protobuf_c_error_clear (&error);
+  assert (n_details_destroyed == 2);
+  assert (error.details == NULL && error.flags == 0 && error.message == NULL);
+
+  protobuf_c_error_init (&error);
+  assert (error.code == PROTOBUF_C_ERROR_OK && error.reserved == NULL);
+}
+
 static void test_required_fields_bitmap(void)
 {
   const uint8_t source[] = {
@@ -2370,6 +2417,8 @@ static Test tests[] =
   { "test message_check()", test_message_check },
 
   { "test freeing NULL", test_message_free_null },
+
+  { "test errors", test_error },
 };
 #define n_tests (sizeof(tests)/sizeof(Test))
 

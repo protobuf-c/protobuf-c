@@ -145,6 +145,63 @@ protobuf_c_version_number(void)
 	return PROTOBUF_C_VERSION_NUMBER;
 }
 
+/* --- errors --- */
+
+void
+protobuf_c_error_init(ProtobufCError *error)
+{
+	static const ProtobufCError nothing = PROTOBUF_C_ERROR_INIT;
+
+	*error = nothing;
+}
+
+void
+protobuf_c_error_clear(ProtobufCError *error)
+{
+	ProtobufCErrorDetail *detail = error->details;
+
+	while (detail != NULL) {
+		ProtobufCErrorDetail *next = detail->next;
+
+		if (detail->key->destroy != NULL)
+			detail->key->destroy(detail->data);
+		free(detail);
+		detail = next;
+	}
+	if (error->flags & PROTOBUF_C_ERROR_MESSAGE_OWNED)
+		free((char *) error->message);
+	protobuf_c_error_init(error);
+}
+
+void
+protobuf_c_error_add_detail(ProtobufCError *error,
+			    const ProtobufCErrorDetailKey *key, void *data)
+{
+	ProtobufCErrorDetail *detail = malloc(sizeof(*detail));
+
+	if (detail == NULL) {
+		if (key->destroy != NULL)
+			key->destroy(data);
+		return;
+	}
+	detail->key = key;
+	detail->data = data;
+	detail->next = error->details;
+	error->details = detail;
+}
+
+void *
+protobuf_c_error_get_detail(const ProtobufCError *error,
+			    const ProtobufCErrorDetailKey *key)
+{
+	const ProtobufCErrorDetail *detail;
+
+	for (detail = error->details; detail != NULL; detail = detail->next)
+		if (detail->key == key)
+			return detail->data;
+	return NULL;
+}
+
 /* --- allocator --- */
 
 static void *
