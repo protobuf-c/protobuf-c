@@ -161,8 +161,10 @@ struct ProtobufCPullStream {
 	/**
 	 * Take the next message. For PROTOBUF_C_PULL_MESSAGE, set
 	 * `*message_out`, which stays valid until given to free_message(). For
-	 * PROTOBUF_C_PULL_ERROR, set `*error_out`, whose text stays valid until
-	 * the stream is closed. Not to be called again after END or ERROR.
+	 * PROTOBUF_C_PULL_ERROR, set `*error_out`. Its message and details
+	 * remain the stream's: they stay valid until the stream is closed, which
+	 * releases them, and the consumer does not clear the error. Not to be
+	 * called again after END or ERROR.
 	 */
 	ProtobufCPullResult (*get_message)(ProtobufCPullStream *stream,
 					   ProtobufCMessage **message_out,
@@ -284,8 +286,8 @@ protobuf_c_pull_stream_free_message(ProtobufCPullStream *stream,
 
 /**
  * A stream that has failed already: its first protobuf_c_pull_stream_get_message()
- * says PROTOBUF_C_PULL_ERROR with `error` (the message is copied). For a
- * producer that cannot start. Returns NULL if there is no memory.
+ * says PROTOBUF_C_PULL_ERROR with the code and a copy of the message of `error`
+ * (not its details). For a producer that cannot start. Returns NULL if there is no memory.
  */
 PROTOBUF_C__API
 ProtobufCPullStream *

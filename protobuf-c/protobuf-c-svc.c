@@ -179,9 +179,28 @@ static void
 sync_set_error(ProtobufCSyncCallResult *result, ProtobufCErrorCode code,
 	       const char *text)
 {
+	protobuf_c_error_init(&result->error);
 	result->error.code = code;
 	result->error.message = sync_copy_text(text);
+	if (result->error.message != NULL)
+		result->error.flags |= PROTOBUF_C_ERROR_MESSAGE_OWNED;
 	result->response = NULL;
+}
+
+/* The error that a handler filled in becomes the result's: its details move,
+ * and a message that it does not own is copied. */
+static void
+sync_take_error(ProtobufCSyncCallResult *result, ProtobufCError *error)
+{
+	if (error->message != NULL &&
+	    !(error->flags & PROTOBUF_C_ERROR_MESSAGE_OWNED)) {
+		error->message = sync_copy_text(error->message);
+		if (error->message != NULL)
+			error->flags |= PROTOBUF_C_ERROR_MESSAGE_OWNED;
+	}
+	result->error = *error;
+	result->response = NULL;
+	protobuf_c_error_init(error);
 }
 
 /* A stream of `descriptor` that fails at once. */
@@ -189,7 +208,7 @@ static ProtobufCPullStream *
 sync_failed_stream(const ProtobufCMessageDescriptor *descriptor,
 		   ProtobufCErrorCode code, const char *text)
 {
-	ProtobufCError error = { code, text };
+	ProtobufCError error = PROTOBUF_C_ERROR_MAKE(code, text);
 
 	return protobuf_c_pull_stream_alloc_failed(descriptor, NULL, &error);
 }
@@ -212,7 +231,7 @@ protobuf_c_sync_svc_invoke_internal(ProtobufCSyncSvc *service,
 		((SvcGenericHandler *) (service + 1))[data->method_index];
 	protobuf_c_boolean in = (flags & PROTOBUF_C_METHOD_INPUT_STREAMING) != 0;
 	protobuf_c_boolean out = (flags & PROTOBUF_C_METHOD_OUTPUT_STREAMING) != 0;
-	ProtobufCError error = { PROTOBUF_C_ERROR_OK, NULL };
+	ProtobufCError error = PROTOBUF_C_ERROR_INIT;
 
 	/* protobuf_c_sync_svc_invoke() has checked the arguments */
 	if (handler == NULL) {
@@ -252,14 +271,15 @@ protobuf_c_sync_svc_invoke_internal(ProtobufCSyncSvc *service,
 			response = ((SyncUnaryHandler) handler)(
 				service, data->input, &error);
 		if (response != NULL) {
-			data->result->error.code = PROTOBUF_C_ERROR_OK;
-			data->result->error.message = NULL;
+			protobuf_c_error_init(&data->result->error);
 			data->result->response = response;
+			protobuf_c_error_clear(&error);
 		} else if (error.code == PROTOBUF_C_ERROR_OK) {
 			sync_set_error(data->result, PROTOBUF_C_ERROR_INTERNAL,
 				       "method returned no response");
+			protobuf_c_error_clear(&error);
 		} else {
-			sync_set_error(data->result, error.code, error.message);
+			sync_take_error(data->result, &error);
 		}
 	}
 }
@@ -323,8 +343,7 @@ protobuf_c_sync_svc_invoke(ProtobufCSyncSvc *service,
 	if (out)
 		*data->responses = NULL;
 	else {
-		data->result->error.code = PROTOBUF_C_ERROR_OK;
-		data->result->error.message = NULL;
+		protobuf_c_error_init(&data->result->error);
 		data->result->response = NULL;
 	}
 	service->invoke(service, data);
@@ -354,18 +373,10 @@ protobuf_c_sync_svc_free_message(ProtobufCSyncSvc *service,
 }
 
 void
-protobuf_c_sync_error_clear(ProtobufCError *error)
-{
-	free((char *) error->message);
-	error->code = PROTOBUF_C_ERROR_OK;
-	error->message = NULL;
-}
-
-void
 protobuf_c_sync_call_result_clear(ProtobufCSyncSvc *service,
 				  ProtobufCSyncCallResult *result)
 {
-	protobuf_c_sync_error_clear(&result->error);
+	protobuf_c_error_clear(&result->error);
 	protobuf_c_sync_svc_free_message(service, result->response);
 	result->response = NULL;
 }
@@ -379,10 +390,9 @@ protobuf_c_sync_call_result_take(ProtobufCSyncCallResult *result,
 	if (error_out != NULL)
 		*error_out = result->error;
 	else
-		protobuf_c_sync_error_clear(&result->error);
+		protobuf_c_error_clear(&result->error);
 	result->response = NULL;
-	result->error.code = PROTOBUF_C_ERROR_OK;
-	result->error.message = NULL;
+	protobuf_c_error_init(&result->error);
 	return response;
 }
 

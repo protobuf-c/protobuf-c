@@ -32,12 +32,13 @@
 
 /**
  * \file
- * Errors of calls and streams: a code and a message.
+ * Errors of calls and streams: a code, a message, and details keyed by who
+ * added them. The functions are in protobuf-c.h.
  */
 
 /** Error codes: the same numbers as gRPC's status codes. */
 typedef enum {
-	PROTOBUF_C_ERROR_OK = 0,	/**< never in a ProtobufCError */
+	PROTOBUF_C_ERROR_OK = 0,	/**< no error */
 	PROTOBUF_C_ERROR_CANCELLED = 1,
 	PROTOBUF_C_ERROR_UNKNOWN = 2,
 	PROTOBUF_C_ERROR_INVALID_ARGUMENT = 3,
@@ -56,10 +57,56 @@ typedef enum {
 	PROTOBUF_C_ERROR_UNAUTHENTICATED = 16
 } ProtobufCErrorCode;
 
-/** Why something failed. Valid only during the call it is passed to. */
+struct ProtobufCBuffer;
+
+/**
+ * Names a kind of detail of an error, and knows what to do with its data. A
+ * key is told apart by its address, and is usually a `static const` object.
+ */
+typedef struct {
+	const char *name;		/**< for debugging */
+	/** Release the data of a detail. May be NULL. */
+	void (*destroy)(void *data);
+	/** Append a description of the data to `out`, for debugging. May be
+	 * NULL. */
+	void (*to_string)(const void *data, struct ProtobufCBuffer *out);
+	int flags;			/**< none defined: 0 */
+	void *reserved;			/**< NULL */
+} ProtobufCErrorDetailKey;
+
+/** One detail of an error. See protobuf_c_error_add_detail(). */
+typedef struct ProtobufCErrorDetail ProtobufCErrorDetail;
+struct ProtobufCErrorDetail {
+	const ProtobufCErrorDetailKey *key;
+	void *data;
+	ProtobufCErrorDetail *next;
+};
+
+/** `message` was allocated with malloc(), and belongs to the error. */
+#define PROTOBUF_C_ERROR_MESSAGE_OWNED	(1 << 0)
+
+/**
+ * Why something failed.
+ *
+ * An error that is yours (you initialized it, or were given it to keep) is
+ * released with protobuf_c_error_clear(). One that is passed to you as
+ * `const` is only valid during the call, and is not yours to clear. Do not
+ * keep a copy made with `=`: it would share the message and details.
+ */
 typedef struct {
 	ProtobufCErrorCode code;
 	const char *message;		/**< may be NULL */
+	ProtobufCErrorDetail *details;	/**< newest first */
+	int flags;			/**< PROTOBUF_C_ERROR_MESSAGE_OWNED */
+	void *reserved;			/**< NULL */
 } ProtobufCError;
+
+/** An error that holds nothing. */
+#define PROTOBUF_C_ERROR_INIT \
+	{ PROTOBUF_C_ERROR_OK, NULL, NULL, 0, NULL }
+
+/** An error with a code and a message that it does not own. */
+#define PROTOBUF_C_ERROR_MAKE(code, message) \
+	{ (code), (message), NULL, 0, NULL }
 
 #endif /* PROTOBUF_C_ERROR_H */
