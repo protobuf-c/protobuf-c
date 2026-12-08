@@ -679,6 +679,7 @@ TESTS += \
 	t/json/json
 t_json_json_SOURCES = \
 	t/json/json.c \
+	t/test-optimized.pb-c.c \
 	t/json/json.pb-c.c \
 	t/json/json-proto2.pb-c.c
 t_json_json_LDADD = \

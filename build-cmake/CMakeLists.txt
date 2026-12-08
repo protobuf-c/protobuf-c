@@ -489,6 +489,7 @@ if(BUILD_PROTOC)
     generate_test_sources(${TEST_DIR}/json/json-proto2.proto
                           t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
     add_executable(test-json ${TEST_DIR}/json/json.c t/json/json.pb-c.c
+                             t/test-optimized.pb-c.c t/test-optimized.pb-c.h
                              t/json/json.pb-c.h t/json/json-proto2.pb-c.c
                              t/json/json-proto2.pb-c.h)
     target_include_directories(test-json PRIVATE ${MAIN_DIR}

@@ -10,6 +10,7 @@
 
 #include "protobuf-c/protobuf-c-json.h"
 #include "t/json/json.pb-c.h"
+#include "t/test-optimized.pb-c.h"
 #include "t/json/json-proto2.pb-c.h"
 
 #define ALL_DESC	(&json_test__all__descriptor)
@@ -934,6 +935,70 @@ test_write_roundtrip(void)
 	}
 }
 
+/* the writer gathers 512 bytes at a time, and escapes control characters */
+static void
+test_write_long_and_control(void)
+{
+	JsonTest__Inner in = JSON_TEST__INNER__INIT;
+	char text[3000], want[3100];
+	size_t i, n;
+	char *got;
+
+	in.name = "a\rb\bc\fd\te\001f\037g";
+	EXPECT_JSON(&in, 0, "{\"name\":\"a\\rb\\bc\\fd\\te\\u0001f\\u001fg\"}");
+
+	/* lengths around the size of the gathering buffer, and far past it,
+	 * with a two-byte escape every so often so that one straddles */
+	for (n = 500; n < 2900; n += (n < 520 ? 1 : 397)) {
+		size_t w = 0;
+
+		for (i = 0; i < n; i++)
+			text[i] = i % 101 == 100 ? '\r' : (char) ('a' + i % 26);
+		text[n] = 0;
+		w += (size_t) sprintf(want + w, "{\"name\":\"");
+		for (i = 0; i < n; i++) {
+			if (text[i] == '\r')
+				w += (size_t) sprintf(want + w, "\\r");
+			else
+				want[w++] = text[i];
+		}
+		strcpy(want + w, "\"}");
+		in.name = text;
+		got = write_json(&in.base, 0);
+		assert(got != NULL && strcmp(got, want) == 0);
+		free(got);
+	}
+}
+
+static void
+test_write_map_keys(void)
+{
+	static const char json[] =
+		"{\"i32\":{\"-2147483648\":1},\"s32\":{\"-1\":2},\"sf32\":{\"2147483647\":3},"
+		"\"u32\":{\"4294967295\":4},\"f32\":{\"0\":5},"
+		"\"i64\":{\"-9223372036854775808\":6},\"s64\":{\"-5000000000\":7},"
+		"\"sf64\":{\"9223372036854775807\":8},"
+		"\"u64\":{\"18446744073709551615\":9},\"f64\":{\"5000000000\":10}}";
+	Collect c;
+
+	memset(&c, 0, sizeof c);
+	assert(read_text(&json_test__keys__descriptor, 0, json, sizeof json - 1, 0, &c, NULL));
+	EXPECT_JSON(c.msgs[0], 0, json);
+	EXPECT_JSON(c.msgs[0], PROTOBUF_C_JSON_WRITE_SECURE, json);
+	collect_clear(&c);
+}
+
+/* optimize_for = CODE_SIZE leaves out the names that JSON is made of */
+static void
+test_write_without_names(void)
+{
+	Foo__TestMessLite lite = FOO__TEST_MESS_LITE__INIT;
+
+	assert(lite.base.descriptor->n_fields > 0 &&
+	       lite.base.descriptor->fields[0].name == NULL);
+	assert(write_json(&lite.base, 0) == NULL);
+}
+
 static void
 test_write_secure(void)
 {
@@ -998,6 +1063,9 @@ main(void)
 	test_write_proto2_and_errors();
 	test_write_roundtrip();
 	test_write_secure();
+	test_write_long_and_control();
+	test_write_map_keys();
+	test_write_without_names();
 	puts("json: ok");
 	return 0;
 }
