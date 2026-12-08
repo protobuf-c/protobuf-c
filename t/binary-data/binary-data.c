@@ -220,6 +220,100 @@ test_empty_and_merge(void)
 	bd__msg__free_unpacked(back, NULL);
 }
 
+/* A message stored as binary data is still a message: an empty one is there,
+ * and one that comes again is merged with what came before. */
+static void
+test_binary_messages(void)
+{
+	static const uint8_t empty[] = { 0x1a, 0x00 };
+	/* inner {x: 1}, inner {s: "a"} */
+	static const uint8_t twice[] = { 0x1a, 0x02, 0x08, 0x01,
+					 0x1a, 0x03, 0x12, 0x01, 'a' };
+	static const uint8_t empty_then_x[] = { 0x1a, 0x00, 0x1a, 0x02, 0x08, 0x05 };
+	static const uint8_t x_then_empty[] = { 0x1a, 0x02, 0x08, 0x05, 0x1a, 0x00 };
+	/* msg { inner {x: 1} }, msg { inner {s: "a"} }: the two msg are merged */
+	static const uint8_t wrapped[] = {
+		0x0a, 0x04, 0x1a, 0x02, 0x08, 0x01,
+		0x0a, 0x05, 0x1a, 0x03, 0x12, 0x01, 'a' };
+	static const uint8_t wrapped_empty_first[] = {
+		0x0a, 0x02, 0x1a, 0x00, 0x0a, 0x04, 0x1a, 0x02, 0x08, 0x07 };
+	static const uint8_t wrapped_empty_last[] = {
+		0x0a, 0x04, 0x1a, 0x02, 0x08, 0x07, 0x0a, 0x02, 0x1a, 0x00 };
+	static const uint8_t wrapped_only_first[] = {
+		0x0a, 0x04, 0x1a, 0x02, 0x08, 0x07, 0x0a, 0x00 };
+	static const uint8_t empty_elements[] = { 0x4a, 0x00, 0x4a, 0x00 };
+	Bd__Msg m = BD__MSG__INIT, *u, *copy;
+	Bd__Wrap *w;
+	Bd__Inner *in;
+	uint8_t buf[64];
+	size_t n;
+
+	/* nothing set: not written; an empty message: written */
+	assert(bd__msg__get_packed_size(&m) == 0);
+	m.inner.data = (uint8_t *) protobuf_c_empty_string;
+	assert(bd__msg__pack(&m, buf) == 2 && memcmp(buf, empty, 2) == 0);
+
+	u = bd__msg__unpack(NULL, sizeof empty, empty);
+	assert(u != NULL && u->inner.data != NULL && u->inner.len == 0);
+	assert(bd__msg__pack(u, buf) == 2 && memcmp(buf, empty, 2) == 0);
+	copy = (Bd__Msg *) protobuf_c_message_copy_contiguous(&u->base, NULL);
+	assert(copy != NULL && bd__msg__pack(copy, buf) == 2);
+	free(copy);
+	bd__msg__free_unpacked(u, NULL);
+
+	u = bd__msg__unpack(NULL, sizeof twice, twice);
+	assert(u != NULL && u->inner.len == 5);
+	in = bd__inner__unpack(NULL, u->inner.len, u->inner.data);
+	assert(in != NULL && in->x == 1 && strcmp(in->s, "a") == 0);
+	bd__inner__free_unpacked(in, NULL);
+	bd__msg__free_unpacked(u, NULL);
+
+	u = bd__msg__unpack(NULL, sizeof empty_then_x, empty_then_x);
+	assert(u != NULL && u->inner.len == 2 && u->inner.data[1] == 5);
+	bd__msg__free_unpacked(u, NULL);
+	u = bd__msg__unpack(NULL, sizeof x_then_empty, x_then_empty);
+	assert(u != NULL && u->inner.len == 2 && u->inner.data[1] == 5);
+	bd__msg__free_unpacked(u, NULL);
+
+	w = bd__wrap__unpack(NULL, sizeof wrapped, wrapped);
+	assert(w != NULL && w->msg->inner.len == 5);
+	in = bd__inner__unpack(NULL, w->msg->inner.len, w->msg->inner.data);
+	assert(in != NULL && in->x == 1 && strcmp(in->s, "a") == 0);
+	bd__inner__free_unpacked(in, NULL);
+	bd__wrap__free_unpacked(w, NULL);
+	w = bd__wrap__unpack(NULL, sizeof wrapped_empty_first, wrapped_empty_first);
+	assert(w != NULL && w->msg->inner.len == 2 && w->msg->inner.data[1] == 7);
+	bd__wrap__free_unpacked(w, NULL);
+	w = bd__wrap__unpack(NULL, sizeof wrapped_empty_last, wrapped_empty_last);
+	assert(w != NULL && w->msg->inner.len == 2 && w->msg->inner.data[1] == 7);
+	bd__wrap__free_unpacked(w, NULL);
+	w = bd__wrap__unpack(NULL, sizeof wrapped_only_first, wrapped_only_first);
+	assert(w != NULL && w->msg->inner.len == 2 && w->msg->inner.data[1] == 7);
+	bd__wrap__free_unpacked(w, NULL);
+
+	/* elements of a repeated field are there by being counted */
+	u = bd__msg__unpack(NULL, sizeof empty_elements, empty_elements);
+	assert(u != NULL && u->n_inners == 2 && u->inners[0].len == 0);
+	assert(bd__msg__pack(u, buf) == sizeof empty_elements);
+	bd__msg__free_unpacked(u, NULL);
+
+	/* a required one must be there, though it may be empty */
+	{
+		Bd2__Req r = BD2__REQ__INIT, *back;
+		static const uint8_t present[] = { 0x0a, 0x00 };
+
+		assert(!protobuf_c_message_check(&r.base));
+		r.sub.data = (uint8_t *) protobuf_c_empty_string;
+		assert(protobuf_c_message_check(&r.base));
+		n = bd2__req__pack(&r, buf);
+		assert(n == 2 && memcmp(buf, present, 2) == 0);
+		back = bd2__req__unpack(NULL, n, buf);
+		assert(back != NULL && protobuf_c_message_check(&back->base));
+		bd2__req__free_unpacked(back, NULL);
+		assert(bd2__req__unpack(NULL, 0, buf) == NULL);
+	}
+}
+
 static void
 test_utf8(void)
 {
@@ -320,6 +414,7 @@ main(void)
 	test_descriptors();
 	test_wire_and_roundtrip();
 	test_empty_and_merge();
+	test_binary_messages();
 	test_utf8();
 	test_proto2();
 	printf("ok\n");

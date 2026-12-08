@@ -288,6 +288,10 @@ typedef enum {
 	 * and writers of formats other than the protobuf wire format. A default
 	 * value, for a string, is a ProtobufCBinaryData too. Only ever set for
 	 * `STRING`, `BYTES` and `MESSAGE` fields (not groups).
+	 *
+	 * A message stored this way is there if `data` is not NULL, even if
+	 * `len` is 0 (set `data` to protobuf_c_empty_string for an empty
+	 * message), and one that occurs again is merged by joining the bytes.
 	 */
 	PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA = (1 << 4),
 } ProtobufCFieldFlag;
