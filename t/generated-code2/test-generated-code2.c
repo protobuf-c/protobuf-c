@@ -262,7 +262,44 @@ static void test_field_numbers (void)
   DO_ONE_TEST (262144, 4 + 1 + 3);
   DO_ONE_TEST (33554431, 4 + 1 + 3);
   DO_ONE_TEST (33554432, 5 + 1 + 3);
+  DO_ONE_TEST (536870911, 5 + 1 + 3);
 #undef DO_ONE_TEST
+}
+
+/* A field number of 1<<29 or more, whose tag does not fit in 32 bits. No
+ * .proto file can declare one, so there is nothing of C++'s to compare with,
+ * but it can arrive as an unknown field, which must be written back as it came. */
+static void test_field_numbers_beyond_limit (void)
+{
+  static const struct {
+    uint32_t number;
+    uint8_t bytes[8];
+  } cases[] = {
+    /* tag = number<<3 | 2 (length-prefixed), then "ab" */
+    { 536870912u,  { 0x82, 0x80, 0x80, 0x80, 0x10, 0x02, 'a', 'b' } },
+    { 1073741823u, { 0xfa, 0xff, 0xff, 0xff, 0x1f, 0x02, 'a', 'b' } },
+    { 4294967295u, { 0xfa, 0xff, 0xff, 0xff, 0x7f, 0x02, 'a', 'b' } },
+  };
+  unsigned i;
+
+  for (i = 0; i < sizeof (cases) / sizeof (cases[0]); i++)
+    {
+      Foo__EmptyMess *m, *m2;
+      size_t len;
+      uint8_t *data;
+
+      m = foo__empty_mess__unpack (NULL, sizeof (cases[i].bytes), cases[i].bytes);
+      assert (m != NULL);
+      assert (m->base.n_unknown_fields == 1);
+      assert (m->base.unknown_fields[0].tag == cases[i].number);
+      m2 = test_compare_pack_methods (&m->base, &len, &data);
+      assert (len == sizeof (cases[i].bytes));
+      assert (memcmp (data, cases[i].bytes, len) == 0);
+      assert (m2->base.unknown_fields[0].tag == cases[i].number);
+      free (data);
+      foo__empty_mess__free_unpacked (m, NULL);
+      foo__empty_mess__free_unpacked (m2, NULL);
+    }
 }
 
 /* === Required type fields === */
@@ -2357,6 +2394,7 @@ static Test tests[] =
   { "small enums", test_enum_small },
   { "big enums", test_enum_big },
   { "test field numbers", test_field_numbers },
+  { "test field numbers beyond the limit", test_field_numbers_beyond_limit },
 
   { "test required int32", test_required_int32 },
   { "test required sint32", test_required_sint32 },
