@@ -153,6 +153,21 @@ responses_stream(int n, int times, ProtobufCPullStream *requests)
 
 /* ---- the service ---- */
 
+/* a detail that a handler adds to its error */
+static int details_destroyed;
+
+static void
+detail_destroy(void *data)
+{
+	(void) data;
+	details_destroyed++;
+}
+
+static const ProtobufCErrorDetailKey detail_key = {
+	"test", detail_destroy, NULL, 0, NULL
+};
+static char detail_data[] = "detail";
+
 static Streaming__Rsp *
 my_unary(Streaming__Counter_SyncSvc *s, const Streaming__Req *in,
 	 ProtobufCError *error)
@@ -161,6 +176,7 @@ my_unary(Streaming__Counter_SyncSvc *s, const Streaming__Req *in,
 	if (in->n < 0) {
 		error->code = PROTOBUF_C_ERROR_NOT_FOUND;
 		error->message = "negative";	/* need not outlive this call */
+		protobuf_c_error_add_detail(error, &detail_key, detail_data);
 		return NULL;
 	}
 	if (in->n == 1000)
@@ -173,7 +189,8 @@ my_down(Streaming__Counter_SyncSvc *s, const Streaming__Req *in)
 {
 	(void) s;
 	if (in->n == 99) {
-		ProtobufCError e = { PROTOBUF_C_ERROR_NOT_FOUND, "no 99" };
+		ProtobufCError e =
+			PROTOBUF_C_ERROR_MAKE(PROTOBUF_C_ERROR_NOT_FOUND, "no 99");
 
 		return protobuf_c_pull_stream_alloc_failed(
 			&streaming__rsp__descriptor, NULL, &e);
@@ -238,7 +255,7 @@ static void
 test_unary(ProtobufCSyncSvc *svc)
 {
 	Streaming__Req in = STREAMING__REQ__INIT;
-	ProtobufCError err = { PROTOBUF_C_ERROR_OK, NULL };
+	ProtobufCError err = PROTOBUF_C_ERROR_INIT;
 	Streaming__Rsp *rsp;
 
 	in.n = 21;
@@ -251,17 +268,21 @@ test_unary(ProtobufCSyncSvc *svc)
 	rsp = streaming__counter__sync_svc__unary(svc, &in, &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_NOT_FOUND);
 	assert(strcmp(err.message, "negative") == 0);
-	protobuf_c_sync_error_clear(&err);
+	assert(protobuf_c_error_get_detail(&err, &detail_key) == detail_data);
+	assert(details_destroyed == 0);
+	protobuf_c_error_clear(&err);
+	assert(details_destroyed == 1);
 	assert(err.code == PROTOBUF_C_ERROR_OK && err.message == NULL);
 
 	in.n = 1000;
 	rsp = streaming__counter__sync_svc__unary(svc, &in, &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_INTERNAL);
-	protobuf_c_sync_error_clear(&err);
+	protobuf_c_error_clear(&err);
 
 	/* the error may be left out; the response may be NULL to free */
 	in.n = -1;
 	assert(streaming__counter__sync_svc__unary(svc, &in, NULL) == NULL);
+	assert(details_destroyed == 2);
 	protobuf_c_sync_svc_free_message(svc, NULL);
 }
 
@@ -324,7 +345,7 @@ test_up(ProtobufCSyncSvc *svc)
 	rsp = streaming__counter__sync_svc__up(svc, requests_stream(3, 1), &err);
 	assert(rsp == NULL && err.code == PROTOBUF_C_ERROR_DATA_LOSS);
 	assert(strcmp(err.message, "damaged") == 0);	/* copied: the stream is gone */
-	protobuf_c_sync_error_clear(&err);
+	protobuf_c_error_clear(&err);
 	assert(requests_closed == before + 2);
 }
 
@@ -376,7 +397,7 @@ test_checks(ProtobufCSyncSvc *svc)
 
 	assert(streaming__counter__sync_svc__unary(&other.base, &in, &err) == NULL);
 	assert(err.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
-	protobuf_c_sync_error_clear(&err);
+	protobuf_c_error_clear(&err);
 
 	/* a stream of requests is closed even when the call is refused */
 	s = streaming__counter__sync_svc__both(&other.base, requests_stream(1, 0));
@@ -408,7 +429,7 @@ test_checks(ProtobufCSyncSvc *svc)
 		in.n = 1;
 		assert(streaming__counter__sync_svc__unary(&empty.base, &in, &err) == NULL);
 		assert(err.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
-		protobuf_c_sync_error_clear(&err);
+		protobuf_c_error_clear(&err);
 
 		/* ... nor a method that takes a stream of requests: it is
 		 * closed, and the answer is the same */
@@ -418,7 +439,7 @@ test_checks(ProtobufCSyncSvc *svc)
 							&err) == NULL);
 		assert(err.code == PROTOBUF_C_ERROR_UNIMPLEMENTED);
 		assert(requests_closed == before + 1);
-		protobuf_c_sync_error_clear(&err);
+		protobuf_c_error_clear(&err);
 		before = requests_closed;
 		s = streaming__counter__sync_svc__both(&empty.base,
 						       requests_stream(1, 0));

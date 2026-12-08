@@ -256,8 +256,7 @@ protobuf_c_pull_stream_get_message(ProtobufCPullStream *stream,
 	ProtobufCPullResult result;
 
 	*message_out = NULL;
-	error_out->code = PROTOBUF_C_ERROR_OK;
-	error_out->message = NULL;
+	protobuf_c_error_init(error_out);
 	result = stream->get_message(stream, message_out, error_out);
 	assert(result != PROTOBUF_C_PULL_MESSAGE ||
 	       (*message_out != NULL &&
