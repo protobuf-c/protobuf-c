@@ -1319,6 +1319,38 @@ test_defaults_and_escapes(void)
 	protobuf_c_registry_free(reg);
 }
 
+/* Field numbers stop at 536870911, as protoc's do. */
+static void
+test_number_limits(void)
+{
+	ProtobufCRegistry *reg = protobuf_c_registry_new(NULL);
+	const ProtobufCFieldDescriptor *f;
+
+	parse_ok(reg, "message Top { optional int32 x = 536870911; "
+		      "reserved 536870912; extensions 100 to max; }", NULL);
+	f = field_of(reg, "Top", "x");
+	test_assert(f != NULL && f->id == 536870911);
+	parse_ok(reg, "message Ext { extensions 1, 5 to 9 [verification = UNVERIFIED]; "
+		      "reserved 2147483647; }", NULL);
+	protobuf_c_registry_free(reg);
+
+#define BAD(text) parse_fails(text, PROTOBUF_C_REGISTRY_ERROR_FIELD_NUMBER)
+	BAD("message A { optional int32 x = 536870912; }");
+	BAD("message A { optional int32 x = 4294967297; }");	/* not 1 */
+	BAD("message A { optional int32 x = 0x100000001; }");
+	BAD("message A { map<int32, int32> m = 536870912; }");
+	BAD("message A { oneof o { int32 y = 536870912; } }");
+	BAD("message A { extensions 536870912; }");
+	BAD("message A { extensions 1000 to 536870912; }");
+	BAD("message A { extensions 0; }");
+	BAD("message A { reserved 0; }");
+	BAD("message A { reserved 2147483648; }");
+	BAD("message A { reserved 1 to 4294967297; }");
+	BAD("enum E { X = 0; reserved 2147483648; }");
+#undef BAD
+	parse_fails("message A { extensions 10 to 5; }", PROTOBUF_C_REGISTRY_ERROR_SEMANTIC);
+}
+
 static void
 test_more_errors(void)
 {
@@ -1351,6 +1383,7 @@ main(void)
 	test_registry_behavior();
 	test_misc_syntax();
 	test_defaults_and_escapes();
+	test_number_limits();
 	test_more_errors();
 	test_memory();
 	test_fuzz();
