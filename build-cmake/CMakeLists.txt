@@ -94,7 +94,6 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-builder.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json-write-stream.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-json-write-fractured.c
@@ -509,7 +508,7 @@ if(BUILD_PROTOC)
     target_include_directories(test-read-helpers PRIVATE ${MAIN_DIR} ${MAIN_DIR}/protobuf-c)
     target_link_libraries(test-read-helpers protobuf-c ${MATH_LIBRARY})
     add_executable(test-builder ${TEST_DIR}/json/builder.c ${READ_HELPERS}
-                   ${MAIN_DIR}/protobuf-c/protobuf-c-json-builder.c
+                   ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
                    t/json/json.pb-c.c t/json/json.pb-c.h
                    t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
     target_include_directories(test-builder PRIVATE ${MAIN_DIR}
@@ -574,7 +573,7 @@ if(BUILD_PROTOC)
                                  ${CMAKE_CURRENT_BINARY_DIR})
       target_link_libraries(test-json-wkt protobuf-c)
       add_executable(test-builder-wkt ${TEST_DIR}/json/builder-wkt.c ${READ_HELPERS}
-                     ${MAIN_DIR}/protobuf-c/protobuf-c-json-builder.c
+                     ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
                      t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h
                      t/json/json.pb-c.c t/json/json.pb-c.h ${WKT_SOURCES})
       target_include_directories(test-builder-wkt PRIVATE ${MAIN_DIR}
