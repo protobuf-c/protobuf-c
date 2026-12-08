@@ -10,3 +10,11 @@ message Msg {
   // still a bytes field the old way: the descriptor says bytes.
   optional string old = 3 [(pb_c_field).string_as_bytes = true];
 }
+
+message Sub {
+  optional int32 x = 1;
+}
+
+message Req {
+  required Sub sub = 1 [(pb_c_field).represented_as_binary_data = true];
+}
