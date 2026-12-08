@@ -84,7 +84,6 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-svc.c \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json-reader.c \
-	protobuf-c/protobuf-c-json-builder.c \
 	protobuf-c/protobuf-c-json-builder.h \
 	protobuf-c/protobuf-c-json-write.c \
 	protobuf-c/protobuf-c-json-write-stream.c \
@@ -510,7 +509,7 @@ t_helpers_read_helpers_CPPFLAGS = $(AM_CPPFLAGS)
 t_helpers_read_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
 t_json_builder_SOURCES = \
 	t/json/builder.c \
-	protobuf-c/protobuf-c-json-builder.c \
+	protobuf-c/protobuf-c-json-reader.c \
 	protobuf-c/protobuf-c-text-read-helpers.c \
 	t/json/json.pb-c.c \
 	t/json/json-proto2.pb-c.c
@@ -847,7 +846,7 @@ TESTS += \
 	t/text/text-any
 t_json_builder_wkt_SOURCES = \
 	t/json/builder-wkt.c \
-	protobuf-c/protobuf-c-json-builder.c \
+	protobuf-c/protobuf-c-json-reader.c \
 	protobuf-c/protobuf-c-text-read-helpers.c \
 	t/json/json-wkt.pb-c.c \
 	t/json/json.pb-c.c \
