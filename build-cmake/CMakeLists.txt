@@ -294,6 +294,12 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-binary-data protobuf-c)
 
+    add_executable(test-binary-data-formats ${TEST_DIR}/binary-data/formats.c
+                   t/binary-data/binary-data.pb-c.c t/binary-data/binary-data.pb-c.h)
+    target_include_directories(test-binary-data-formats PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-binary-data-formats protobuf-c)
+
     # Edition 2023 .proto files need protoc >= 27.
     if(NOT Protobuf_VERSION VERSION_LESS 27)
       set(TEST_EDITIONS TRUE)
@@ -625,6 +631,7 @@ if(BUILD_TESTS)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
   add_test(test-binary-data test-binary-data)
+  add_test(test-binary-data-formats test-binary-data-formats)
   if(TEST_EDITIONS)
     add_test(test-editions test-editions)
   endif()

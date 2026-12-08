@@ -278,11 +278,42 @@ write_floating(Out *o, double d, int is_float)
 static int
 write_message(Out *o, const ProtobufCMessage *m);
 
+/* A string or a message that the struct holds as a ProtobufCBinaryData (see
+ * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
+static inline int
+stored_as_binary(const ProtobufCFieldDescriptor *f)
+{
+	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	       (f->type == PROTOBUF_C_TYPE_STRING ||
+		f->type == PROTOBUF_C_TYPE_MESSAGE);
+}
+
 /* One value of field `f` at `p`, after "name: " (or, for a message, after the
  * name). */
 static int
 write_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 {
+	if (stored_as_binary(f)) {
+		const ProtobufCBinaryData *bd = p;
+		ProtobufCFieldDescriptor plain = *f;
+		ProtobufCAllocator *alloc = secure(o) ? &wiping_allocator : NULL;
+		ProtobufCMessage *m;
+		int ok;
+
+		if (f->type == PROTOBUF_C_TYPE_STRING)
+			return write_quoted(o, bd->len > 0 ? (const char *) bd->data : "",
+					    bd->len, 1);
+		/* a serialized message: it has to be read to be written */
+		m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
+					      bd->len > 0 ? bd->data : (const uint8_t *) "");
+		if (m == NULL)
+			return 0;
+		plain.flags &= ~(uint32_t) PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA;
+		ok = write_value(o, &plain, &m);
+		protobuf_c_message_free_unpacked(m, alloc);
+		return ok;
+	}
+
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_INT32: case PROTOBUF_C_TYPE_SINT32: case PROTOBUF_C_TYPE_SFIXED32: {
 		int32_t v;
@@ -386,6 +417,12 @@ write_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 static int
 zeroish(const ProtobufCFieldDescriptor *f, const void *p)
 {
+	if (stored_as_binary(f)) {
+		const ProtobufCBinaryData *bd = p;
+
+		return f->type == PROTOBUF_C_TYPE_MESSAGE
+		       ? bd->data == NULL && bd->len == 0 : bd->len == 0;
+	}
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_BOOL:
 		return *(const protobuf_c_boolean *) p == 0;
@@ -416,7 +453,8 @@ field_is_written(const Out *o, const ProtobufCMessage *m, const ProtobufCFieldDe
 {
 	const char *member = (const char *) m + f->offset;
 	const char *q = (const char *) m + f->quantifier_offset;
-	int ptr_type = f->type == PROTOBUF_C_TYPE_MESSAGE || f->type == PROTOBUF_C_TYPE_STRING;
+	int ptr_type = !stored_as_binary(f) &&
+		       (f->type == PROTOBUF_C_TYPE_MESSAGE || f->type == PROTOBUF_C_TYPE_STRING);
 
 	if (f->label == PROTOBUF_C_LABEL_REQUIRED)
 		return 1;
@@ -550,7 +588,7 @@ write_field(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	{
 		size_t n = *(const size_t *) ((const char *) m + f->quantifier_offset), i;
 		const char *data = *(const char *const *) member;
-		size_t es = element_size(f->type);
+		size_t es = element_size(stored_as_binary(f) ? PROTOBUF_C_TYPE_BYTES : f->type);
 		const ProtobufCMessage **order = NULL, **tmp = NULL;
 
 		if ((f->flags & PROTOBUF_C_FIELD_FLAG_MAP) && (o->flags & PROTOBUF_C_TEXT_WRITE_SORT_MAPS) &&

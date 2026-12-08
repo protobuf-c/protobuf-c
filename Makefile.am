@@ -550,6 +550,17 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue804/issue804.proto
 
+# JSON and the text format of fields held as binary data
+check_PROGRAMS += \
+	t/binary-data/formats
+TESTS += \
+	t/binary-data/formats
+t_binary_data_formats_SOURCES = \
+	t/binary-data/formats.c \
+	t/binary-data/binary-data.pb-c.c
+t_binary_data_formats_LDADD = \
+	protobuf-c/libprotobuf-c.la
+
 # represented_as_binary_data
 check_PROGRAMS += \
 	t/binary-data/binary-data

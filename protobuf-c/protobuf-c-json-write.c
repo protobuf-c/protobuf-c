@@ -343,10 +343,43 @@ is_signed_type(ProtobufCType t)
 	       t == PROTOBUF_C_TYPE_SINT64 || t == PROTOBUF_C_TYPE_SFIXED64;
 }
 
+/* A string or a message that the struct holds as a ProtobufCBinaryData (see
+ * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
+static inline int
+stored_as_binary(const ProtobufCFieldDescriptor *f)
+{
+	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	       (f->type == PROTOBUF_C_TYPE_STRING ||
+		f->type == PROTOBUF_C_TYPE_MESSAGE);
+}
+
+static int
+write_binary(Out *o, const ProtobufCFieldDescriptor *f, const ProtobufCBinaryData *bd)
+{
+	ProtobufCAllocator *alloc =
+		(o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
+	ProtobufCMessage *m;
+	int ok;
+
+	if (f->type == PROTOBUF_C_TYPE_STRING)
+		return write_string(o, bd->len > 0 ? (const char *) bd->data : "",
+				    bd->len);
+	/* a serialized message: it has to be read to be written */
+	m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
+				      bd->len > 0 ? bd->data : (const uint8_t *) "");
+	if (m == NULL)
+		return 0;
+	ok = write_message(o, m);
+	protobuf_c_message_free_unpacked(m, alloc);
+	return ok;
+}
+
 /* One element of field `f` at `p`. */
 static int
 write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 {
+	if (stored_as_binary(f))
+		return write_binary(o, f, p);
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_INT32:
 	case PROTOBUF_C_TYPE_SINT32:
@@ -490,6 +523,12 @@ write_name(Out *o, const ProtobufCFieldDescriptor *f)
 static int
 zeroish(const ProtobufCFieldDescriptor *f, const void *p)
 {
+	if (stored_as_binary(f)) {
+		const ProtobufCBinaryData *bd = p;
+
+		return f->type == PROTOBUF_C_TYPE_MESSAGE
+		       ? bd->data == NULL && bd->len == 0 : bd->len == 0;
+	}
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_BOOL:
 		return *(const protobuf_c_boolean *) p == 0;
@@ -527,8 +566,9 @@ field_is_written(const Out *o, const ProtobufCMessage *m,
 {
 	const char *member = (const char *) m + f->offset;
 	const char *q = (const char *) m + f->quantifier_offset;
-	int ptr_type = f->type == PROTOBUF_C_TYPE_MESSAGE ||
-		       f->type == PROTOBUF_C_TYPE_STRING;
+	int ptr_type = !stored_as_binary(f) &&
+		       (f->type == PROTOBUF_C_TYPE_MESSAGE ||
+			f->type == PROTOBUF_C_TYPE_STRING);
 
 	if (f->label == PROTOBUF_C_LABEL_REQUIRED)
 		return 1;
@@ -648,7 +688,7 @@ write_array(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	size_t elt;
 	int first = 1;
 
-	switch (f->type) {
+	switch (stored_as_binary(f) ? PROTOBUF_C_TYPE_BYTES : f->type) {
 	case PROTOBUF_C_TYPE_INT32: case PROTOBUF_C_TYPE_SINT32:
 	case PROTOBUF_C_TYPE_SFIXED32: case PROTOBUF_C_TYPE_UINT32:
 	case PROTOBUF_C_TYPE_FIXED32: case PROTOBUF_C_TYPE_FLOAT:
@@ -713,6 +753,7 @@ write_object(Out *o, const ProtobufCMessage *m, const char *type_url)
 			      write_map(o, m, f) : write_array(o, m, f)))
 				return 0;
 		} else if (f->type == PROTOBUF_C_TYPE_STRING &&
+			   !stored_as_binary(f) &&
 			   *(const char *const *) member == NULL) {
 			out_str(o, "\"\"");	/* an empty string that is wanted */
 		} else if (!write_element(o, f, member)) {
