@@ -136,8 +136,8 @@ struct ProtobufCAsyncSvc {
 /**
  * The outcome of a synchronous call with one response. A successful call has
  * `error.code` PROTOBUF_C_ERROR_OK and a `response`; a failed one has an
- * error, whose `message` (if any) is allocated with malloc(), and no response.
- * Release it with protobuf_c_sync_call_result_clear().
+ * error and no response. The error is the result's own: release both with
+ * protobuf_c_sync_call_result_clear().
  */
 typedef struct {
 	ProtobufCError error;
@@ -176,6 +176,12 @@ typedef struct {
  * comes. A method with one response returns it (or an error), and one with
  * many gives a ProtobufCPullStream to read them from. A service of either
  * sort may be built on the other; that is up to whoever provides the service.
+ *
+ * A method that fails fills in the error it is given. What it adds to it with
+ * protobuf_c_error_add_detail() reaches the caller, as does a message it
+ * marks PROTOBUF_C_ERROR_MESSAGE_OWNED; any other message is copied, and need
+ * not outlive the call. The caller of a helper releases the error it gets with
+ * protobuf_c_error_clear().
  *
  * A caller uses the generated helpers (named for the method, ending in
  * "__sync"), which check the service and the kind of method and call
@@ -243,12 +249,6 @@ void
 protobuf_c_sync_svc_default_free_message(ProtobufCSyncSvc *service,
 					     ProtobufCMessage *message);
 
-/** Free the message of an error that a synchronous call returned, and clear
- *  it to OK. */
-PROTOBUF_C__API
-void
-protobuf_c_sync_error_clear(ProtobufCError *error);
-
 /** Release the error and the response of `result` (as
  *  protobuf_c_sync_svc_free_message()), leaving it OK and empty. */
 PROTOBUF_C__API
@@ -260,7 +260,7 @@ protobuf_c_sync_call_result_clear(ProtobufCSyncSvc *service,
  * For the generated helpers of a method with one response: return the response
  * of `result` (NULL if it failed), moving the error to `*error_out`, which may
  * be NULL if the caller does not want it (it is cleared). An error is released
- * with protobuf_c_sync_error_clear(), a response with
+ * with protobuf_c_error_clear(), a response with
  * protobuf_c_sync_svc_free_message().
  */
 PROTOBUF_C__API
