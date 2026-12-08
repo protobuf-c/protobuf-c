@@ -950,12 +950,50 @@ parse_reserved(Parser *P, Range ***ranges_tail, Name ***names_tail, int is_enum)
 				advance(P);
 				r->hi = parse_reserved_number(P, is_enum, max);
 			}
+			/* as protoc: 32-bit numbers, positive for fields
+			 * (it does not hold them to the largest field number) */
+			if (r->lo < (is_enum ? INT32_MIN : 1) || r->lo > INT32_MAX ||
+			    r->hi > INT32_MAX)
+				fail(P, PROTOBUF_C_REGISTRY_ERROR_FIELD_NUMBER, r->pos,
+				     "a reserved number is out of range");
 			if (r->hi < r->lo)
 				fail(P, PROTOBUF_C_REGISTRY_ERROR_SEMANTIC, r->pos,
 				     "the end of a reserved range is before its start");
 			**ranges_tail = r;
 			*ranges_tail = &r->next;
 		} while (accept_sym(P, ','));
+	}
+	expect_sym(P, ';');
+}
+
+/* `extensions`: the numbers set aside are not used, but they are checked as
+ * protoc checks them. Options in brackets are ignored. */
+static void
+parse_extensions(Parser *P)
+{
+	advance(P);			/* extensions */
+	do {
+		Pos pos = peek(P, 0)->pos;
+		int64_t lo = parse_reserved_number(P, 0, MAX_FIELD_NUMBER);
+		int64_t hi = lo;
+
+		if (is_kw(peek(P, 0), "to")) {
+			advance(P);
+			hi = parse_reserved_number(P, 0, MAX_FIELD_NUMBER);
+		}
+		if (lo < 1 || lo > MAX_FIELD_NUMBER || hi > MAX_FIELD_NUMBER)
+			fail(P, PROTOBUF_C_REGISTRY_ERROR_FIELD_NUMBER, pos,
+			     "extension numbers are from 1 to %u", MAX_FIELD_NUMBER);
+		if (hi < lo)
+			fail(P, PROTOBUF_C_REGISTRY_ERROR_SEMANTIC, pos,
+			     "the end of an extension range is before its start");
+	} while (accept_sym(P, ','));
+	if (is_sym(peek(P, 0), '[')) {
+		while (!is_sym(peek(P, 0), ';')) {
+			if (peek(P, 0)->kind == T_EOF)
+				syntax_error(P, peek(P, 0), "\";\"");
+			advance(P);
+		}
 	}
 	expect_sym(P, ';');
 }
@@ -1061,13 +1099,7 @@ parse_message(Parser *P, Message *parent, int depth)
 		} else if (is_kw(t, "reserved")) {
 			parse_reserved(P, &m->ranges_tail, &m->names_tail, 0);
 		} else if (is_kw(t, "extensions")) {
-			/* ranges of extension numbers: ignored */
-			while (!is_sym(peek(P, 0), ';')) {
-				if (peek(P, 0)->kind == T_EOF)
-					syntax_error(P, peek(P, 0), "\";\"");
-				advance(P);
-			}
-			advance(P);
+			parse_extensions(P);
 		} else if (is_kw(t, "extend")) {
 			advance(P);
 			parse_type_name(P);
