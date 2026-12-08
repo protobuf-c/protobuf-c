@@ -80,6 +80,8 @@ struct ProtobufCErrorDetail {
 	const ProtobufCErrorDetailKey *key;
 	void *data;
 	ProtobufCErrorDetail *next;
+	int flags;			/**< none defined: 0 */
+	void *reserved;			/**< NULL */
 };
 
 /** `message` was allocated with malloc(), and belongs to the error. */
