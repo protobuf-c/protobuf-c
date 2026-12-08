@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* Fast parsing of numbers, for the readers (not installed). */
-#ifndef PROTOBUF_C_TEXT_READ_HELPERS_H
-#define PROTOBUF_C_TEXT_READ_HELPERS_H
+/* Fast parsing of numbers, for the parsers (not installed). */
+#ifndef PROTOBUF_C_TEXT_PARSE_HELPERS_H
+#define PROTOBUF_C_TEXT_PARSE_HELPERS_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -18,7 +18,7 @@
  * significant digits, a literal that is not of that form, or a value that
  * is out of range (infinity). The point is always '.', whatever the locale.
  */
-int protobuf_c_text_read_double_fast(const char *s, size_t n, double *out);
+int protobuf_c_text_parse_double_fast(const char *s, size_t n, double *out);
 
 /*
  * The same for the JSON number (`-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?`)
@@ -26,7 +26,7 @@ int protobuf_c_text_read_double_fast(const char *s, size_t n, double *out);
  * `end`). Returns the length of the number, or 0 if there is none or it does
  * not apply (as above): then the caller does it the long way.
  */
-size_t protobuf_c_text_read_double_prefix(const char *s, const char *end, double *out);
+size_t protobuf_c_text_parse_double_prefix(const char *s, const char *end, double *out);
 
 /*
  * w * 10^e10 (w < 10^19, so at most 19 digits), negative if `neg`, as a double,

@@ -46,29 +46,29 @@ read_to_wire(const ProtobufCMessageDescriptor *desc, int as_text, const char *te
 
 	memset(g, 0, sizeof *g);
 	if (as_text) {
-		ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-		ProtobufCTextReader *r;
+		ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+		ProtobufCTextParser *r;
 
 		o.descriptor = desc;
 		o.on_message = got_cb;
 		o.user_data = g;
-		o.flags = PROTOBUF_C_TEXT_READER_ALLOW_PARTIAL;
-		r = protobuf_c_text_reader_new(&o);
-		ok = protobuf_c_text_reader_feed(r, text, n) && protobuf_c_text_reader_finish(r);
-		snprintf(err, errsize, "%s", ok ? "" : protobuf_c_text_reader_error(r)->message);
-		protobuf_c_text_reader_free(r);
+		o.flags = PROTOBUF_C_TEXT_PARSER_ALLOW_PARTIAL;
+		r = protobuf_c_text_parser_new(&o);
+		ok = protobuf_c_text_parser_feed(r, text, n) && protobuf_c_text_parser_finish(r);
+		snprintf(err, errsize, "%s", ok ? "" : protobuf_c_text_parser_error(r)->message);
+		protobuf_c_text_parser_free(r);
 	} else {
-		ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
-		ProtobufCJsonReader *r;
+		ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
+		ProtobufCJsonParser *r;
 
 		o.descriptor = desc;
 		o.on_message = got_cb;
 		o.user_data = g;
-		o.flags = PROTOBUF_C_JSON_READER_SINGLE_VALUE;
-		r = protobuf_c_json_reader_new(&o);
-		ok = protobuf_c_json_reader_feed(r, text, n) && protobuf_c_json_reader_finish(r);
-		snprintf(err, errsize, "%s", ok ? "" : protobuf_c_json_reader_error(r)->message);
-		protobuf_c_json_reader_free(r);
+		o.flags = PROTOBUF_C_JSON_PARSER_SINGLE_VALUE;
+		r = protobuf_c_json_parser_new(&o);
+		ok = protobuf_c_json_parser_feed(r, text, n) && protobuf_c_json_parser_finish(r);
+		snprintf(err, errsize, "%s", ok ? "" : protobuf_c_json_parser_error(r)->message);
+		protobuf_c_json_parser_free(r);
 	}
 	return ok;
 }
@@ -85,12 +85,12 @@ write_wire(const ProtobufCMessageDescriptor *desc, int as_text, const Got *g)
 
 	test_assert(m != NULL);
 	if (as_text) {
-		ProtobufCTextWriteOptions o = PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT;
+		ProtobufCTextPrintOptions o = PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT;
 
-		o.flags = PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS;
-		ok = protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o);
+		o.flags = PROTOBUF_C_TEXT_PRINT_SINGLE_LINE | PROTOBUF_C_TEXT_PRINT_SORT_MAPS;
+		ok = protobuf_c_text_print(m, (ProtobufCBuffer *) &out, &o);
 	} else {
-		ok = protobuf_c_json_write(m, (ProtobufCBuffer *) &out, NULL);
+		ok = protobuf_c_json_print(m, (ProtobufCBuffer *) &out, NULL);
 	}
 	test_assert(ok);
 	s = malloc(out.len + 1);

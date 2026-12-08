@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "protobuf-c-text-read-helpers.h"
+#include "protobuf-c-text-parse-helpers.h"
 #include "protobuf-c-text-pow5-table.h"
 
 #ifdef __SIZEOF_INT128__
@@ -155,7 +155,7 @@ protobuf_c_text_decimal_to_double(uint64_t w, int e10, int neg, double *out)
 }
 
 int
-protobuf_c_text_read_double_fast(const char *s, size_t n, double *out)
+protobuf_c_text_parse_double_fast(const char *s, size_t n, double *out)
 {
 	const char *p = s, *end = s + n;
 	uint64_t w = 0;
@@ -206,7 +206,7 @@ protobuf_c_text_read_double_fast(const char *s, size_t n, double *out)
 }
 
 size_t
-protobuf_c_text_read_double_prefix(const char *s, const char *end, double *out)
+protobuf_c_text_parse_double_prefix(const char *s, const char *end, double *out)
 {
 	const char *p = s;
 	uint64_t w = 0;

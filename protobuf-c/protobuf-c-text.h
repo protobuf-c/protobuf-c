@@ -41,7 +41,7 @@
 PROTOBUF_C__BEGIN_DECLS
 
 /**
- * \defgroup text Reading and writing the text format
+ * \defgroup text Parsing and printing the text format
  *
  * The protobuf text format (https://protobuf.dev/reference/protobuf/textformat-spec/),
  * the human-readable form of a message that `.textproto` files, `protoc
@@ -55,13 +55,13 @@ tags: ["a", "b"]
 address { street: "1 Main St" zip: 12345 }
 ~~~
  *
- * The API is that of the JSON reader and writer (protobuf-c-json.h): a reader
+ * The API is that of the JSON parser and printer (protobuf-c-json.h): a parser
  * that takes the text in pieces and calls you back with the message, which it
  * owns until you return (so there is nothing to free), with a secure mode that
- * wipes everything it used; and a writer that appends to a ProtobufCBuffer.
+ * wipes everything it used; and a printer that appends to a ProtobufCBuffer.
  *
- * **Reading.** A text format file is one message, so a reader gives you one
- * message, at protobuf_c_text_reader_finish() (the text is kept until then,
+ * **Parsing.** A text format file is one message, so a parser gives you one
+ * message, at protobuf_c_text_parser_finish() (the text is kept until then,
  * and a message cannot be told to be complete earlier). Fields may be in any
  * order and are named as in the .proto file. `:` is needed before a scalar and
  * optional before a message or a list of messages; `{ }` and `< >` are the
@@ -79,7 +79,7 @@ address { street: "1 Main St" zip: 12345 }
  * `google.protobuf.Any` may be written expanded, `[type.googleapis.com/pkg.Msg]
  * { ... }`, if a resolver can find the type (see ::ProtobufCJsonResolveFn).
  *
- * **Writing.** One field to a line, indented two spaces for each level of
+ * **Printing.** One field to a line, indented two spaces for each level of
  * nesting, in the order of the field numbers, as the C++ library does; the
  * options below make a single line, list syntax for repeated scalars, and
  * so on.
@@ -87,8 +87,8 @@ address { street: "1 Main St" zip: 12345 }
  * @{
  */
 
-typedef struct ProtobufCTextReader ProtobufCTextReader;
-typedef struct ProtobufCTextReaderOptions ProtobufCTextReaderOptions;
+typedef struct ProtobufCTextParser ProtobufCTextParser;
+typedef struct ProtobufCTextParserOptions ProtobufCTextParserOptions;
 typedef struct ProtobufCTextError ProtobufCTextError;
 
 /** Why reading failed. */
@@ -145,30 +145,30 @@ typedef protobuf_c_boolean (*ProtobufCTextMessageFn)(const ProtobufCMessage *mes
 						     void *user_data);
 
 typedef enum {
-	/** Wipe all memory the reader used, and the text it kept, after the
+	/** Wipe all memory the parser used, and the text it kept, after the
 	 *  callback has returned, in a way the compiler cannot optimize away. */
-	PROTOBUF_C_TEXT_READER_SECURE = (1 << 0),
+	PROTOBUF_C_TEXT_PARSER_SECURE = (1 << 0),
 	/** Skip fields that are not fields of the message instead of failing.
 	 *  They still have to be valid text format. */
-	PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS = (1 << 1),
+	PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS = (1 << 1),
 	/** Leave a field unset if its enum value is one that the enum does not
 	 *  have (a name; a number, if the enum is closed), instead of failing. */
-	PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES = (1 << 2),
+	PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_ENUM_VALUES = (1 << 2),
 	/** Do not fail if a `required` field is missing. */
-	PROTOBUF_C_TEXT_READER_ALLOW_PARTIAL = (1 << 3)
-} ProtobufCTextReaderFlag;
+	PROTOBUF_C_TEXT_PARSER_ALLOW_PARTIAL = (1 << 3)
+} ProtobufCTextParserFlag;
 
-/** Settings of a reader: set `struct_size` (the _INIT macro does) and leave
+/** Settings of a parser: set `struct_size` (the _INIT macro does) and leave
  *  what you do not use zero. */
-struct ProtobufCTextReaderOptions {
-	/** sizeof(ProtobufCTextReaderOptions). */
+struct ProtobufCTextParserOptions {
+	/** sizeof(ProtobufCTextParserOptions). */
 	size_t struct_size;
 	/** Required: the type of the message. */
 	const ProtobufCMessageDescriptor *descriptor;
 	/** Required: called with the message. */
 	ProtobufCTextMessageFn on_message;
 	void *user_data;
-	/** Zero or more ::ProtobufCTextReaderFlag. */
+	/** Zero or more ::ProtobufCTextParserFlag. */
 	unsigned flags;
 	/** How deeply messages may nest; 0 means 100. */
 	unsigned max_depth;
@@ -182,85 +182,85 @@ struct ProtobufCTextReaderOptions {
 	void *resolve_data;
 };
 
-#define PROTOBUF_C_TEXT_READER_OPTIONS_INIT \
-	{ sizeof(ProtobufCTextReaderOptions) }
+#define PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT \
+	{ sizeof(ProtobufCTextParserOptions) }
 
-/** Create a reader. NULL if `options` is unusable or memory is out. */
+/** Create a parser. NULL if `options` is unusable or memory is out. */
 PROTOBUF_C__API
-ProtobufCTextReader *
-protobuf_c_text_reader_new(const ProtobufCTextReaderOptions *options);
+ProtobufCTextParser *
+protobuf_c_text_parser_new(const ProtobufCTextParserOptions *options);
 
 /**
- * Give the reader the next `len` bytes of the text, in pieces of any size.
- * Returns false if there is too much text or the reader has failed.
+ * Give the parser the next `len` bytes of the text, in pieces of any size.
+ * Returns false if there is too much text or the parser has failed.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_text_reader_feed(ProtobufCTextReader *reader, const void *data, size_t len);
+protobuf_c_text_parser_feed(ProtobufCTextParser *parser, const void *data, size_t len);
 
 /**
  * The text has ended: parse it and call `on_message` with the message (an
  * empty text is the empty message). Returns false if the text is bad (see
- * protobuf_c_text_reader_error()) or the callback said to stop.
+ * protobuf_c_text_parser_error()) or the callback said to stop.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_text_reader_finish(ProtobufCTextReader *reader);
+protobuf_c_text_parser_finish(ProtobufCTextParser *parser);
 
 /** The error of the call that returned false, or code NONE. */
 PROTOBUF_C__API
 const ProtobufCTextError *
-protobuf_c_text_reader_error(const ProtobufCTextReader *reader);
+protobuf_c_text_parser_error(const ProtobufCTextParser *parser);
 
-/** Free the reader (wiping its memory, if it is secure). NULL is allowed. */
+/** Free the parser (wiping its memory, if it is secure). NULL is allowed. */
 PROTOBUF_C__API
 void
-protobuf_c_text_reader_free(ProtobufCTextReader *reader);
+protobuf_c_text_parser_free(ProtobufCTextParser *parser);
 
 /**
- * Read a whole text: create a reader, feed it `len` bytes, finish, free it.
+ * Read a whole text: create a parser, feed it `len` bytes, finish, free it.
  * `error` may be NULL.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_text_read(const ProtobufCTextReaderOptions *options, const char *text,
+protobuf_c_text_parse(const ProtobufCTextParserOptions *options, const char *text,
 		     size_t len, ProtobufCTextError *error);
 
 typedef enum {
 	/** Everything on one line, fields separated by a space. */
-	PROTOBUF_C_TEXT_WRITE_SINGLE_LINE = (1 << 0),
+	PROTOBUF_C_TEXT_PRINT_SINGLE_LINE = (1 << 0),
 	/** Write the characters of a `string` field that are valid UTF-8 as
 	 *  they are, instead of as octal escapes of their bytes (`bytes` are
 	 *  always escaped). */
-	PROTOBUF_C_TEXT_WRITE_UTF8 = (1 << 1),
+	PROTOBUF_C_TEXT_PRINT_UTF8 = (1 << 1),
 	/** Write a repeated field of scalars as a list on one line
 	 *  (`f: [1, 2, 3]`) instead of a line for each value. */
-	PROTOBUF_C_TEXT_WRITE_LIST_SYNTAX = (1 << 2),
+	PROTOBUF_C_TEXT_PRINT_LIST_SYNTAX = (1 << 2),
 	/** Write the fields that are not set and have no presence (the zero of
 	 *  a proto3 scalar...). Unset messages and optional fields are not. */
-	PROTOBUF_C_TEXT_WRITE_EMIT_DEFAULTS = (1 << 3),
+	PROTOBUF_C_TEXT_PRINT_EMIT_DEFAULTS = (1 << 3),
 	/** Write the entries of maps ordered by key, as the C++ library does
 	 *  (the order of the message is not that of the keys). */
-	PROTOBUF_C_TEXT_WRITE_SORT_MAPS = (1 << 4),
+	PROTOBUF_C_TEXT_PRINT_SORT_MAPS = (1 << 4),
 	/** Write an `Any` whose type the resolver finds expanded
 	 *  (`[type.googleapis.com/pkg.Msg] { ... }`). */
-	PROTOBUF_C_TEXT_WRITE_EXPAND_ANY = (1 << 5),
-	/** Wipe the writer's own memory (see ::PROTOBUF_C_JSON_WRITE_SECURE). */
-	PROTOBUF_C_TEXT_WRITE_SECURE = (1 << 6)
-} ProtobufCTextWriteFlag;
+	PROTOBUF_C_TEXT_PRINT_EXPAND_ANY = (1 << 5),
+	/** Wipe the printer's own memory (see ::PROTOBUF_C_JSON_PRINT_SECURE). */
+	PROTOBUF_C_TEXT_PRINT_SECURE = (1 << 6)
+} ProtobufCTextPrintFlag;
 
-/** Settings of protobuf_c_text_write(). */
+/** Settings of protobuf_c_text_print(). */
 typedef struct {
-	/** sizeof(ProtobufCTextWriteOptions). */
+	/** sizeof(ProtobufCTextPrintOptions). */
 	size_t struct_size;
-	/** Zero or more ::ProtobufCTextWriteFlag. */
+	/** Zero or more ::ProtobufCTextPrintFlag. */
 	unsigned flags;
-	/** Finds the types of `Any` messages, for ::PROTOBUF_C_TEXT_WRITE_EXPAND_ANY. */
+	/** Finds the types of `Any` messages, for ::PROTOBUF_C_TEXT_PRINT_EXPAND_ANY. */
 	ProtobufCJsonResolveFn resolve;
 	void *resolve_data;
-} ProtobufCTextWriteOptions;
+} ProtobufCTextPrintOptions;
 
-#define PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT { sizeof(ProtobufCTextWriteOptions) }
+#define PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT { sizeof(ProtobufCTextPrintOptions) }
 
 /**
  * Append `message` in text format to `buffer`. `options` may be NULL. Returns
@@ -271,8 +271,8 @@ typedef struct {
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_text_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      const ProtobufCTextWriteOptions *options);
+protobuf_c_text_print(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCTextPrintOptions *options);
 
 /** @} */
 

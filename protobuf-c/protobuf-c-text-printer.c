@@ -26,7 +26,7 @@
  */
 
 /*
- * Writing messages in the text format (the inverse of protobuf-c-text.c).
+ * Writing messages in the text format (the inverse of protobuf-c-text-parser.c).
  */
 
 #include <inttypes.h>
@@ -38,9 +38,9 @@
 #include <string.h>
 
 #include "protobuf-c-text.h"
-#include "protobuf-c-text-write-helpers.h"
+#include "protobuf-c-text-print-helpers.h"
 
-#define MAX_WRITE_DEPTH 500
+#define MAX_PRINT_DEPTH 500
 
 typedef struct {
 	ProtobufCBuffer *buffer;
@@ -101,7 +101,7 @@ static ProtobufCAllocator wiping_allocator = { wipe_alloc, wipe_free, NULL };
 static int
 secure(const Out *o)
 {
-	return (o->flags & PROTOBUF_C_TEXT_WRITE_SECURE) != 0;
+	return (o->flags & PROTOBUF_C_TEXT_PRINT_SECURE) != 0;
 }
 
 static void
@@ -146,7 +146,7 @@ out_str(Out *o, const char *s)
 static int
 single_line(const Out *o)
 {
-	return (o->flags & PROTOBUF_C_TEXT_WRITE_SINGLE_LINE) != 0;
+	return (o->flags & PROTOBUF_C_TEXT_PRINT_SINGLE_LINE) != 0;
 }
 
 /* Before a field: its line's indentation, or the space between fields. */
@@ -184,7 +184,7 @@ static int
 write_quoted(Out *o, const char *s, size_t len, int is_string)
 {
 	size_t i;
-	int keep_utf8 = is_string && (o->flags & PROTOBUF_C_TEXT_WRITE_UTF8);
+	int keep_utf8 = is_string && (o->flags & PROTOBUF_C_TEXT_PRINT_UTF8);
 
 	if (is_string && !protobuf_c_validate_utf8_strict(len, s))
 		return 0;
@@ -221,7 +221,7 @@ static void
 write_int(Out *o, int64_t v)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
-	size_t n = protobuf_c_text_write_int64(t, v);
+	size_t n = protobuf_c_text_print_int64(t, v);
 
 	out_write(o, t, n);
 	if (secure(o))
@@ -232,7 +232,7 @@ static void
 write_uint(Out *o, uint64_t v)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
-	size_t n = protobuf_c_text_write_uint64(t, v);
+	size_t n = protobuf_c_text_print_uint64(t, v);
 
 	out_write(o, t, n);
 	if (secure(o))
@@ -244,8 +244,8 @@ static void
 write_floating(Out *o, double d, int is_float)
 {
 	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
-	size_t n = is_float ? protobuf_c_text_write_float(t, (float) d)
-			    : protobuf_c_text_write_double(t, d);
+	size_t n = is_float ? protobuf_c_text_print_float(t, (float) d)
+			    : protobuf_c_text_print_double(t, d);
 
 	out_write(o, t, n);
 	if (secure(o))
@@ -471,7 +471,7 @@ field_is_written(const Out *o, const ProtobufCMessage *m, const ProtobufCFieldDe
 	}
 	if (!zeroish(f, member))
 		return 1;
-	return (o->flags & PROTOBUF_C_TEXT_WRITE_EMIT_DEFAULTS) != 0 &&
+	return (o->flags & PROTOBUF_C_TEXT_PRINT_EMIT_DEFAULTS) != 0 &&
 	       f->type != PROTOBUF_C_TYPE_MESSAGE;
 }
 
@@ -582,7 +582,7 @@ write_field(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 		size_t es = is_bd(f) ? sizeof(ProtobufCBinaryData) : element_size(f->type);
 		const ProtobufCMessage **order = NULL, **tmp = NULL;
 
-		if ((f->flags & PROTOBUF_C_FIELD_FLAG_MAP) && (o->flags & PROTOBUF_C_TEXT_WRITE_SORT_MAPS) &&
+		if ((f->flags & PROTOBUF_C_FIELD_FLAG_MAP) && (o->flags & PROTOBUF_C_TEXT_PRINT_SORT_MAPS) &&
 		    n > 1 && f->descriptor != NULL) {
 			const ProtobufCMessageDescriptor *ed = f->descriptor;
 			const ProtobufCFieldDescriptor *kf = NULL;
@@ -606,7 +606,7 @@ write_field(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 				tmp = NULL;
 			}
 		}
-		if ((o->flags & PROTOBUF_C_TEXT_WRITE_LIST_SYNTAX) && f->type != PROTOBUF_C_TYPE_MESSAGE) {
+		if ((o->flags & PROTOBUF_C_TEXT_PRINT_LIST_SYNTAX) && f->type != PROTOBUF_C_TYPE_MESSAGE) {
 			begin_field(o, first);
 			out_str(o, f->name);
 			out_str(o, ": [");
@@ -691,10 +691,10 @@ write_message(Out *o, const ProtobufCMessage *m)
 	unsigned i;
 	int first = 1;
 
-	if (d == NULL || o->depth >= MAX_WRITE_DEPTH ||
+	if (d == NULL || o->depth >= MAX_PRINT_DEPTH ||
 	    (d->n_fields > 0 && d->fields[0].name == NULL))
 		return 0;
-	if ((o->flags & PROTOBUF_C_TEXT_WRITE_EXPAND_ANY) && d->name != NULL &&
+	if ((o->flags & PROTOBUF_C_TEXT_PRINT_EXPAND_ANY) && d->name != NULL &&
 	    strcmp(d->name, "google.protobuf.Any") == 0) {
 		int rc = write_any_expanded(o, m, &first);
 
@@ -713,10 +713,10 @@ write_message(Out *o, const ProtobufCMessage *m)
 }
 
 protobuf_c_boolean
-protobuf_c_text_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      const ProtobufCTextWriteOptions *options)
+protobuf_c_text_print(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCTextPrintOptions *options)
 {
-	ProtobufCTextWriteOptions opt;
+	ProtobufCTextPrintOptions opt;
 	Out o;
 	int ok;
 
@@ -733,7 +733,7 @@ protobuf_c_text_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 	o.resolve_data = opt.resolve_data;
 	ok = write_message(&o, message);
 	out_flush(&o);
-	if (opt.flags & PROTOBUF_C_TEXT_WRITE_SECURE)
+	if (opt.flags & PROTOBUF_C_TEXT_PRINT_SECURE)
 		wipe(o.buf, sizeof o.buf);
 	return ok;
 }

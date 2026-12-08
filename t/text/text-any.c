@@ -47,7 +47,7 @@ keep(const ProtobufCMessage *m, void *data)
 static int
 read_w(const char *text, unsigned flags, int resolver, Got *g, ProtobufCTextError *err)
 {
-	ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
+	ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
 
 	memset(g, 0, sizeof *g);
 	o.descriptor = W_DESC;
@@ -58,7 +58,7 @@ read_w(const char *text, unsigned flags, int resolver, Got *g, ProtobufCTextErro
 		o.resolve = protobuf_c_json_resolve_in_list;
 		o.resolve_data = (void *) &list;
 	}
-	return protobuf_c_text_read(&o, text, strlen(text), err);
+	return protobuf_c_text_parse(&o, text, strlen(text), err);
 }
 
 static char *
@@ -66,7 +66,7 @@ write_w(const ProtobufCMessage *m, unsigned flags, int resolver)
 {
 	uint8_t pad[64];
 	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-	ProtobufCTextWriteOptions o = PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT;
+	ProtobufCTextPrintOptions o = PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT;
 	char *rv;
 
 	o.flags = flags;
@@ -74,7 +74,7 @@ write_w(const ProtobufCMessage *m, unsigned flags, int resolver)
 		o.resolve = protobuf_c_json_resolve_in_list;
 		o.resolve_data = (void *) &list;
 	}
-	test_assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
+	test_assert(protobuf_c_text_print(m, (ProtobufCBuffer *) &out, &o));
 	rv = malloc(out.len + 1);
 	memcpy(rv, out.data, out.len);
 	rv[out.len] = '\0';
@@ -107,7 +107,7 @@ test_ordinary_messages(void)
 		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
 		ts.seconds = 5;
-		test_assert(protobuf_c_text_write(&ts.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(protobuf_c_text_print(&ts.base, (ProtobufCBuffer *) &out, NULL));
 		test_assert(out.len == 11 && memcmp(out.data, "seconds: 5\n", 11) == 0);
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
@@ -130,10 +130,10 @@ test_any(void)
 	test_assert(p != NULL && strcmp(p->name, "nm") == 0 && p->n == 7);
 	json_wkt__payload__free_unpacked(p, NULL);
 	/* written expanded, and as it was read */
-	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 1);
+	text = write_w(&g.w->base, PROTOBUF_C_TEXT_PRINT_EXPAND_ANY | PROTOBUF_C_TEXT_PRINT_SINGLE_LINE, 1);
 	test_assert(strcmp(text, "any { [type.googleapis.com/json_wkt.Payload] { name: \"nm\" n: 7 } }") == 0);
 	free(text);
-	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY, 1);
+	text = write_w(&g.w->base, PROTOBUF_C_TEXT_PRINT_EXPAND_ANY, 1);
 	test_assert(strcmp(text, "any {\n  [type.googleapis.com/json_wkt.Payload] {\n    name: \"nm\"\n    n: 7\n  }\n}\n") == 0);
 	again = NULL;
 	{
@@ -146,8 +146,8 @@ test_any(void)
 	}
 	free(text);
 	(void) again;
-	/* not expanded: the raw form, which any reader reads */
-	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 0);
+	/* not expanded: the raw form, which any parser reads */
+	text = write_w(&g.w->base, PROTOBUF_C_TEXT_PRINT_SINGLE_LINE, 0);
 	test_assert(strcmp(text, "any { type_url: \"type.googleapis.com/json_wkt.Payload\" value: \"\\n\\002nm\\020\\007\" }") == 0);
 	{
 		Got g2;
@@ -158,7 +158,7 @@ test_any(void)
 	}
 	free(text);
 	/* with the flag but a type nobody knows, or no resolver: the raw form */
-	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 0);
+	text = write_w(&g.w->base, PROTOBUF_C_TEXT_PRINT_EXPAND_ANY | PROTOBUF_C_TEXT_PRINT_SINGLE_LINE, 0);
 	test_assert(strstr(text, "type_url:") != NULL);
 	free(text);
 	json_wkt__w__free_unpacked(g.w, NULL);
@@ -184,7 +184,7 @@ test_any(void)
 	       err.code == PROTOBUF_C_TEXT_ERROR_UNKNOWN_FIELD);
 	test_assert(!read_w("any { [ext.name]: 1 }", 0, 1, &g, &err) && err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
 	/* unknown, but ignored */
-	test_assert(read_w("any { [t/nobody.Knows] { z: 1 } } i32 { value: 3 }", PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS,
+	test_assert(read_w("any { [t/nobody.Knows] { z: 1 } } i32 { value: 3 }", PROTOBUF_C_TEXT_PARSER_IGNORE_UNKNOWN_FIELDS,
 		      1, &g, &err));
 	test_assert(g.w->i32->value == 3 && g.w->any != NULL && g.w->any->type_url[0] == '\0');
 	json_wkt__w__free_unpacked(g.w, NULL);

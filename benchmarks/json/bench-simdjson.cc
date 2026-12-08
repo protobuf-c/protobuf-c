@@ -8,7 +8,7 @@
  *   read-parse-only  dom::parser::parse() of every line (one parser reused): no message
  *   read-line        parse() + conversion to a ProtobufCMessage + free of the message
  *
- * Before the timing, the first lines are read with the reader of
+ * Before the timing, the first lines are read with the parser of
  * protobuf-c-text-formats too: the messages must be equal.
  */
 #include <cerrno>
@@ -697,20 +697,20 @@ keep_message(const ProtobufCMessage *m, void *user_data)
 static ProtobufCMessage *
 read_with_library(const char *p, size_t n)
 {
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
 	ProtobufCMessage *result = NULL;
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParser *r;
 
 	o.descriptor = &bench__record__descriptor;
 	o.on_message = keep_message;
 	o.user_data = &result;
-	r = protobuf_c_json_reader_new(&o);
-	if (!r || !protobuf_c_json_reader_feed(r, p, n) || !protobuf_c_json_reader_finish(r)) {
+	r = protobuf_c_json_parser_new(&o);
+	if (!r || !protobuf_c_json_parser_feed(r, p, n) || !protobuf_c_json_parser_finish(r)) {
 		if (r)
-			protobuf_c_json_reader_free(r);
+			protobuf_c_json_parser_free(r);
 		return NULL;
 	}
-	protobuf_c_json_reader_free(r);
+	protobuf_c_json_parser_free(r);
 	return result;
 }
 
@@ -754,7 +754,7 @@ main(int argc, char **argv)
 		if (!m) die("conversion failed");
 		ref = read_with_library(lines[i].p, lines[i].n);
 		if (!ref || !same_message(ref, m)) {
-			fprintf(stderr, "bench-simdjson: line %zu differs from the library's reader\n", i + 1);
+			fprintf(stderr, "bench-simdjson: line %zu differs from the library's parser\n", i + 1);
 			return 1;
 		}
 		protobuf_c_message_free_unpacked(ref, NULL);

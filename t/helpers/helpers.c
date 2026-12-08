@@ -1,4 +1,4 @@
-/* Tests of protobuf-c-text-write-helpers. */
+/* Tests of protobuf-c-text-print-helpers. */
 #include <float.h>
 #include <locale.h>
 #include <math.h>
@@ -6,14 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c/protobuf-c-text-write-helpers.h"
+#include "protobuf-c/protobuf-c-text-print-helpers.h"
 #include "t/test-assert.h"
 
 static void
 check_double(double v, const char *want)
 {
 	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
-	size_t n = protobuf_c_text_write_double(t, v);
+	size_t n = protobuf_c_text_print_double(t, v);
 
 	if (strcmp(t, want) != 0)
 		fprintf(stderr, "double: got %s, want %s\n", t, want);
@@ -24,7 +24,7 @@ static void
 check_float(float v, const char *want)
 {
 	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
-	size_t n = protobuf_c_text_write_float(t, v);
+	size_t n = protobuf_c_text_print_float(t, v);
 
 	if (strcmp(t, want) != 0)
 		fprintf(stderr, "float: got %s, want %s\n", t, want);
@@ -36,7 +36,7 @@ check_int(int64_t v, const char *want)
 {
 	char t[PROTOBUF_C_TEXT_INT_SIZE];
 
-	test_assert(protobuf_c_text_write_int64(t, v) == strlen(want));
+	test_assert(protobuf_c_text_print_int64(t, v) == strlen(want));
 	test_assert(strcmp(t, want) == 0);
 }
 
@@ -44,7 +44,7 @@ static void
 check_base64(const char *in, const char *want)
 {
 	char t[PROTOBUF_C_TEXT_BASE64_SIZE(16)];
-	size_t n = protobuf_c_text_write_base64(t, (const uint8_t *) in, strlen(in));
+	size_t n = protobuf_c_text_print_base64(t, (const uint8_t *) in, strlen(in));
 
 	test_assert(n == strlen(want) && strcmp(t, want) == 0);
 	test_assert(sizeof t > n);
@@ -59,8 +59,8 @@ check_same_double(double v, long *n_diff)
 
 	if (!isfinite(v))
 		return;
-	protobuf_c_text_write_double(a, v);
-	protobuf_c_text_write_double_simple(b, v);
+	protobuf_c_text_print_double(a, v);
+	protobuf_c_text_print_double_simple(b, v);
 	if (strcmp(a, b) == 0)
 		return;
 	(*n_diff)++;
@@ -77,8 +77,8 @@ check_same_float(float v, long *n_diff)
 
 	if (!isfinite(v))
 		return;
-	protobuf_c_text_write_float(a, v);
-	protobuf_c_text_write_float_simple(b, v);
+	protobuf_c_text_print_float(a, v);
+	protobuf_c_text_print_float_simple(b, v);
 	if (strcmp(a, b) == 0)
 		return;
 	(*n_diff)++;
@@ -99,7 +99,7 @@ main(void)
 	check_int(-1, "-1");
 	check_int(INT64_MAX, "9223372036854775807");
 	check_int(INT64_MIN, "-9223372036854775808");
-	test_assert(protobuf_c_text_write_uint64(t, UINT64_MAX) == 20);
+	test_assert(protobuf_c_text_print_uint64(t, UINT64_MAX) == 20);
 	test_assert(strcmp(t, "18446744073709551615") == 0);
 	test_assert(sizeof t >= 21 + 1);
 
@@ -129,13 +129,13 @@ main(void)
 		r = ((uint64_t) rand() << 42) ^ ((uint64_t) rand() << 21) ^ (uint64_t) rand();
 		memcpy(&d, &r, sizeof d);
 		if (isfinite(d)) {
-			protobuf_c_text_write_double(b, d);
+			protobuf_c_text_print_double(b, d);
 			test_assert(strtod(b, NULL) == d);
 		}
 		r = (uint32_t) r;
 		memcpy(&f, &r, sizeof f);
 		if (isfinite(f)) {
-			protobuf_c_text_write_float(b, f);
+			protobuf_c_text_print_float(b, f);
 			test_assert(strtof(b, NULL) == f);
 		}
 	}
@@ -203,7 +203,7 @@ main(void)
 	{	/* the basic auth example of RFC 7617 */
 		char b[PROTOBUF_C_TEXT_BASE64_SIZE(21)];
 
-		protobuf_c_text_write_base64(b, (const uint8_t *) "Aladdin:open sesame", 19);
+		protobuf_c_text_print_base64(b, (const uint8_t *) "Aladdin:open sesame", 19);
 		test_assert(strcmp(b, "QWxhZGRpbjpvcGVuIHNlc2FtZQ==") == 0);
 	}
 	puts("ok");

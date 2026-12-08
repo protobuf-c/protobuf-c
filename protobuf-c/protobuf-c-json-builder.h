@@ -75,7 +75,7 @@ typedef enum {
 } BuilderResult;
 
 typedef struct {
-	/** PROTOBUF_C_JSON_READER_* flags (SECURE, IGNORE_UNKNOWN_*) */
+	/** PROTOBUF_C_JSON_PARSER_* flags (SECURE, IGNORE_UNKNOWN_*) */
 	unsigned flags;
 	/** How many messages may be open at once; 0 means 100. */
 	unsigned max_depth;
@@ -106,8 +106,8 @@ void builder_reset(Builder *b);
 const ProtobufCJsonError *builder_error(const Builder *b);
 
 /* --- The structure ---------------------------------------------------------
- * Visible so that the reader can hold a builder in itself, not behind a
- * pointer. Nothing outside builder.c and the reader looks at it. */
+ * Visible so that the parser can hold a builder in itself, not behind a
+ * pointer. Nothing outside builder.c and the parser looks at it. */
 
 /* A buffer that grows and is emptied, not freed. */
 typedef struct {

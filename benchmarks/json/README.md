@@ -1,17 +1,17 @@
 # Benchmarks
 
-Compares the JSON reader and writer of this library with other implementations
+Compares the JSON parser and printer of this library with other implementations
 on the same data: JSONL files (one `bench.Record` message per line, see
-`bench.proto`). JSONL exercises a streaming reader and a string-at-a-time parser
-alike: the reader here is fed the whole file, 64 KiB or 4 KiB pieces, or one line
+`bench.proto`). JSONL exercises a streaming parser and a string-at-a-time parser
+alike: the parser here is fed the whole file, 64 KiB or 4 KiB pieces, or one line
 at a time; the others are given one line at a time.
 
 | program | what it measures |
 | --- | --- |
 | `bench-c` | this library: `read-whole`, `read-64k`, `read-4k`, `read-line`, `read-secure` (wipes its memory), `write` |
 | `bench-cpp` | Google's C++ protobuf, `JsonStringToMessage` (`read-line`, `read-reuse` = into one message that is `Clear()`ed) and `MessageToJsonString` (`write`) |
-| `bench-yyjson` | [yyjson](https://github.com/ibireme/yyjson) with a converter between `ProtobufCMessage` and yyjson values (`protobuf-c-yyjson.[ch]`: `protobuf_c_to_yyjson()`, `protobuf_c_from_yyjson()`, `protobuf_c_message_free_yyjson()`): `read-parse-only` (yyjson alone), `read-line`, `write` (mutable document), `write-imut` (immutable document). Built with `-DYYJSON_DIR=<dir with yyjson.c and yyjson.h>`. Before timing, its messages are checked against this library's reader. Not done by the converter: well-known types, binary-data fields. |
-| `bench-simdjson` | [simdjson](https://github.com/simdjson/simdjson) (DOM API, C++) with the reading half of the same converter (`bench-simdjson.cc`): `read-parse-only` (simdjson alone) and `read-line`. Built when `simdjson.h` and the library are found (`-DSIMDJSON_DIR=<prefix>`, or Homebrew). Before timing, its messages are checked against this library's reader. |
+| `bench-yyjson` | [yyjson](https://github.com/ibireme/yyjson) with a converter between `ProtobufCMessage` and yyjson values (`protobuf-c-yyjson.[ch]`: `protobuf_c_to_yyjson()`, `protobuf_c_from_yyjson()`, `protobuf_c_message_free_yyjson()`): `read-parse-only` (yyjson alone), `read-line`, `write` (mutable document), `write-imut` (immutable document). Built with `-DYYJSON_DIR=<dir with yyjson.c and yyjson.h>`. Before timing, its messages are checked against this library's parser. Not done by the converter: well-known types, binary-data fields. |
+| `bench-simdjson` | [simdjson](https://github.com/simdjson/simdjson) (DOM API, C++) with the reading half of the same converter (`bench-simdjson.cc`): `read-parse-only` (simdjson alone) and `read-line`. Built when `simdjson.h` and the library are found (`-DSIMDJSON_DIR=<prefix>`, or Homebrew). Before timing, its messages are checked against this library's parser. |
 | `bench-python.py` | Python's `json` module, as a point of reference. **Untyped**: it builds no protobuf message, so it does less work than the others. |
 
 Data (`gen-data.py`, deterministic) comes in four profiles: `mixed` (a bit of
@@ -39,7 +39,7 @@ To add another implementation, make a program that prints such lines for the sam
 ## Reading the numbers
 
 * Use a Release build and a quiet machine; the figures vary by 5-10% between runs.
-* The C library's reader is a byte-at-a-time state machine, so its speed does not
+* The C library's parser is a byte-at-a-time state machine, so its speed does not
   depend on how the input is split (the `read-*` rows agree); the cost of `read-secure` is
   the wiping.
 * The tests read from memory: file or socket speed is not measured.

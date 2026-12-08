@@ -26,14 +26,14 @@
  */
 
 /*
- * A streaming JSON reader for protobuf messages, in two parts:
+ * A streaming JSON parser for protobuf messages, in two parts:
  *
  *   1. THE BUILDER makes messages from the pieces of a JSON value. It knows the
  *      descriptors and does all the converting: names, numbers, escapes,
  *      base64, everything that depends on the type of a field. Its interface is
  *      protobuf-c-json-builder.h (not installed).
  *
- *   2. THE LEXER, which is the public reader (protobuf-c-json.h), looks at each
+ *   2. THE LEXER, which is the public parser (protobuf-c-json.h), looks at each
  *      byte once, checks that the input is JSON, and gives the pieces to the
  *      builder. It holds no text itself: a string or a number that is split
  *      between calls to feed() goes to the builder in the pieces it came in, so
@@ -54,7 +54,7 @@
 #include "protobuf-c-json.h"
 #include "protobuf-c-json-builder.h"
 #include "protobuf-c-json-internal.h"
-#include "protobuf-c-text-read-helpers.h"
+#include "protobuf-c-text-parse-helpers.h"
 
 /* The code is written with the usual case in line, and what is rare (growing a
  * pad, an error, the odd types) apart, so that the usual case stays small. */
@@ -509,7 +509,7 @@ builder_init_internal(Builder *b, const ProtobufCMessageDescriptor *root, const 
 	}
 	b->root_desc = root;
 	b->flags = o->flags;
-	b->secure = (o->flags & PROTOBUF_C_JSON_READER_SECURE) != 0;
+	b->secure = (o->flags & PROTOBUF_C_JSON_PARSER_SECURE) != 0;
 	b->max_depth = o->max_depth ? o->max_depth : DEFAULT_MAX_DEPTH;
 	b->min_pad = o->min_pad_size ? o->min_pad_size : DEFAULT_MIN_PAD;
 	b->resolve = o->resolve;
@@ -1702,7 +1702,7 @@ text_to_double(const char *t, size_t n, double *out)
 	size_t i;
 	double d;
 
-	if (protobuf_c_text_read_double_fast(t, n, out))
+	if (protobuf_c_text_parse_double_fast(t, n, out))
 		return true;
 	point = localeconv()->decimal_point;
 	if (n >= sizeof small - 8) {
@@ -1793,7 +1793,7 @@ integer_to_field(Builder *b, const ProtobufCFieldDescriptor *f, int neg, uint64_
 static BuilderResult
 unknown_enum(Builder *b, const ProtobufCFieldDescriptor *f)
 {
-	if (b->flags & PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_ENUM_VALUES)
+	if (b->flags & PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_ENUM_VALUES)
 		return ignore_value(b);
 	return fail(b, PROTOBUF_C_JSON_ERROR_UNKNOWN_ENUM, "field %s: unknown enum value",
 		    f->name);
@@ -1824,7 +1824,7 @@ store_number_text(Builder *b, const ProtobufCFieldDescriptor *f, const char *t, 
 
 		if (n == 0)
 			goto not_number;
-		if (protobuf_c_text_read_double_prefix(t, t + n, &d) != n) {
+		if (protobuf_c_text_parse_double_prefix(t, t + n, &d) != n) {
 			if (lex_number(t, t + n) != n)
 				goto not_number;
 			if (!text_to_double(t, n, &d))
@@ -2856,7 +2856,7 @@ field_name_slow(Builder *b, const char *bytes, size_t len, bool starting, bool d
 	if (f == NULL) {
 		char shown[56];
 
-		if (b->flags & PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_FIELDS) {
+		if (b->flags & PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_FIELDS) {
 			b->tmp.cur_size = 0;
 			b->skip_on = b->special = true;	/* the value that follows is skipped */
 			b->skip_depth = 0;
@@ -2945,7 +2945,7 @@ builder_append_string(Builder *b, const char *bytes, size_t len, bool starting, 
  *
  *   PART 2: THE LEXER
  *
- *   From bytes to the pieces of JSON values; the public ProtobufCJsonReader.
+ *   From bytes to the pieces of JSON values; the public ProtobufCJsonParser.
  *   It uses Part 1 only through protobuf-c-json-builder.h.
  *
  * ========================================================================
@@ -2985,7 +2985,7 @@ typedef enum {
 	NS_EXP			/* digits of the exponent */
 } NumState;
 
-struct ProtobufCJsonReader {
+struct ProtobufCJsonParser {
 	ProtobufCJsonMessageFn on_message;
 	void *user_data;
 	unsigned flags;
@@ -3031,7 +3031,7 @@ struct ProtobufCJsonReader {
 /* errors */
 
 static int
-set_error(ProtobufCJsonReader *r, ProtobufCJsonErrorCode code, uint64_t off,
+set_error(ProtobufCJsonParser *r, ProtobufCJsonErrorCode code, uint64_t off,
 	  uint64_t line, uint64_t line_start, const char *fmt, ...)
 {
 	va_list ap;
@@ -3050,21 +3050,21 @@ set_error(ProtobufCJsonReader *r, ProtobufCJsonErrorCode code, uint64_t off,
 #define OFF(r, d, p) ((r)->consumed + (uint64_t) ((p) - (d)))
 
 static int
-error_at(ProtobufCJsonReader *r, ProtobufCJsonErrorCode code, uint64_t off, const char *msg)
+error_at(ProtobufCJsonParser *r, ProtobufCJsonErrorCode code, uint64_t off, const char *msg)
 {
 	return set_error(r, code, off, r->line, r->line_start, "%s", msg);
 }
 
 /* An error in the token that began at tok_off. */
 static int
-token_error(ProtobufCJsonReader *r, ProtobufCJsonErrorCode code, const char *msg)
+token_error(ProtobufCJsonParser *r, ProtobufCJsonErrorCode code, const char *msg)
 {
 	return set_error(r, code, r->tok_off, r->line, r->line_start, "%s", msg);
 }
 
 /* The builder failed: its message, at the token. */
 static int
-builder_failed(ProtobufCJsonReader *r)
+builder_failed(ProtobufCJsonParser *r)
 {
 	const ProtobufCJsonError *e = builder_error(&r->builder);
 
@@ -3079,7 +3079,7 @@ builder_failed(ProtobufCJsonReader *r)
 #define BUILD(r, call) do { if ((call) != BUILDER_OK) return builder_failed(r); } while (0)
 
 static void
-token_start(ProtobufCJsonReader *r, uint64_t off)
+token_start(ProtobufCJsonParser *r, uint64_t off)
 {
 	r->tok_off = off;
 }
@@ -3151,7 +3151,7 @@ is_hex(char c)
 }
 
 static bool
-top_is_object(const ProtobufCJsonReader *r)
+top_is_object(const ProtobufCJsonParser *r)
 {
 	return (r->stack[(r->depth - 1) / 8] >> ((r->depth - 1) % 8)) & 1;
 }
@@ -3308,7 +3308,7 @@ scan_number(const char *p, const char *end, const char **qp, BuilderNumber *n)
 
 /* A container is opened: the nesting, and the check of it. */
 static int
-push_container(ProtobufCJsonReader *r, bool is_object)
+push_container(ProtobufCJsonParser *r, bool is_object)
 {
 	if (r->depth >= r->max_depth)
 		return token_error(r, PROTOBUF_C_JSON_ERROR_TOO_DEEP, "nested too deeply");
@@ -3324,7 +3324,7 @@ push_container(ProtobufCJsonReader *r, bool is_object)
 
 /* The top level message is complete: hand it out. */
 static int
-emit(ProtobufCJsonReader *r)
+emit(ProtobufCJsonParser *r)
 {
 	int ok;
 
@@ -3338,7 +3338,7 @@ emit(ProtobufCJsonReader *r)
 
 /* The state after a value: for the top level, the next message. */
 static void
-after_value(ProtobufCJsonReader *r)
+after_value(ProtobufCJsonParser *r)
 {
 	r->state = r->depth == 0 ? ST_TOP : ST_AFTER_VALUE;
 }
@@ -3346,7 +3346,7 @@ after_value(ProtobufCJsonReader *r)
 /* The start of a value, at *p (not white space). Returns 0 on error, 2 for the
  * start of a comment (when they are skipped), else 1. */
 static int
-value_start(ProtobufCJsonReader *r, const char *d, const char **pp, const char *end)
+value_start(ProtobufCJsonParser *r, const char *d, const char **pp, const char *end)
 {
 	const char *p = *pp;
 	char c = *p;
@@ -3438,7 +3438,7 @@ value_start(ProtobufCJsonReader *r, const char *d, const char **pp, const char *
 		p++;
 		break;
 	default:
-		if (c == '/' && (r->flags & PROTOBUF_C_JSON_READER_SKIP_COMMENTS))
+		if (c == '/' && (r->flags & PROTOBUF_C_JSON_PARSER_SKIP_COMMENTS))
 			return 2;		/* a comment: the caller skips it */
 		return token_error(r, PROTOBUF_C_JSON_ERROR_SYNTAX, "a value is expected");
 	}
@@ -3449,7 +3449,7 @@ value_start(ProtobufCJsonReader *r, const char *d, const char **pp, const char *
 
 /* A '}' or ']' at p: the end of the container. */
 static int
-close_container(ProtobufCJsonReader *r, const char *d, const char *p)
+close_container(ProtobufCJsonParser *r, const char *d, const char *p)
 {
 	bool obj = *p == '}';
 
@@ -3481,12 +3481,12 @@ close_container(ProtobufCJsonReader *r, const char *d, const char *p)
 	c = (unsigned char) *p; goto label; } } while (0)
 /* A '/' where a token is expected: a comment, if they are skipped. (Only in
  * the places that would otherwise fail, so the usual path has no check.) */
-#define COMMENT_IF_SLASH() do { if (c == '/' && (r->flags & PROTOBUF_C_JSON_READER_SKIP_COMMENTS)) \
+#define COMMENT_IF_SLASH() do { if (c == '/' && (r->flags & PROTOBUF_C_JSON_PARSER_SKIP_COMMENTS)) \
 	goto start_comment; } while (0)
 #define NEXT_IF_AFTER_VALUE() do { if (r->state == ST_AFTER_VALUE) NEXT(state_after_value); } while (0)
 
 protobuf_c_boolean
-protobuf_c_json_reader_feed(ProtobufCJsonReader *r, const void *data, size_t len)
+protobuf_c_json_parser_feed(ProtobufCJsonParser *r, const void *data, size_t len)
 {
 	const char *d = data, *p = d, *end = d + len;
 
@@ -3494,7 +3494,7 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *r, const void *data, size_t len
 		return 0;
 	if (r->on_message == NULL)
 		return error_at(r, PROTOBUF_C_JSON_ERROR_UNSUPPORTED, r->consumed,
-				"the reader has no on_message: use feed_document()");
+				"the parser has no on_message: use feed_document()");
 	while (p < end) {
 		unsigned char c;
 
@@ -3775,7 +3775,7 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *r, const void *data, size_t len
 		case ST_TOP:
 			COMMENT_IF_SLASH();
 			token_start(r, OFF(r, d, p));
-			if ((r->flags & PROTOBUF_C_JSON_READER_SINGLE_VALUE) && r->n_values > 0)
+			if ((r->flags & PROTOBUF_C_JSON_PARSER_SINGLE_VALUE) && r->n_values > 0)
 				return token_error(r, PROTOBUF_C_JSON_ERROR_TRAILING, "data after the value");
 			if (c != '{')
 				return token_error(r, PROTOBUF_C_JSON_ERROR_SYNTAX, "a JSON object is expected");
@@ -3933,7 +3933,7 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *r, const void *data, size_t len
  */
 
 typedef struct {
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParser *r;
 	const char *d, *end;
 	unsigned depth;
 	bool comments;			/* SKIP_COMMENTS */
@@ -3966,7 +3966,7 @@ doc_incomplete(Doc *D)
 static const char *
 doc_builder_failed(Doc *D, const char *tok)
 {
-	ProtobufCJsonReader *r = D->r;
+	ProtobufCJsonParser *r = D->r;
 	const ProtobufCJsonError *e = builder_error(&r->builder);
 	uint64_t line = 1, line_start = 0;
 	const char *q;
@@ -4264,7 +4264,7 @@ bad_literal:
 }
 
 const ProtobufCMessage *
-protobuf_c_json_reader_feed_document(ProtobufCJsonReader *r, const char *data, size_t len,
+protobuf_c_json_parser_feed_document(ProtobufCJsonParser *r, const char *data, size_t len,
 				     const char **end_out)
 {
 	Doc D;
@@ -4276,7 +4276,7 @@ protobuf_c_json_reader_feed_document(ProtobufCJsonReader *r, const char *data, s
 	D.d = data;
 	D.end = end;
 	D.depth = 0;
-	D.comments = (r->flags & PROTOBUF_C_JSON_READER_SKIP_COMMENTS) != 0;
+	D.comments = (r->flags & PROTOBUF_C_JSON_PARSER_SKIP_COMMENTS) != 0;
 	if (r->state != ST_TOP || r->depth != 0) {
 		doc_error(&D, PROTOBUF_C_JSON_ERROR_UNSUPPORTED, data,
 			  "feed_document() while a value from feed() is not complete");
@@ -4326,7 +4326,7 @@ protobuf_c_json_reader_feed_document(ProtobufCJsonReader *r, const char *data, s
 }
 
 protobuf_c_boolean
-protobuf_c_json_reader_finish(ProtobufCJsonReader *r)
+protobuf_c_json_parser_finish(ProtobufCJsonParser *r)
 {
 	if (r->error.code != PROTOBUF_C_JSON_ERROR_NONE)
 		return 0;
@@ -4338,7 +4338,7 @@ protobuf_c_json_reader_finish(ProtobufCJsonReader *r)
 				   r->state >= ST_C_SLASH ? "the input ends inside a comment" :
 							    "the input ends inside a value");
 	}
-	if ((r->flags & PROTOBUF_C_JSON_READER_SINGLE_VALUE) && r->n_values == 0) {
+	if ((r->flags & PROTOBUF_C_JSON_PARSER_SINGLE_VALUE) && r->n_values == 0) {
 		token_start(r, r->consumed);
 		return token_error(r, PROTOBUF_C_JSON_ERROR_INCOMPLETE, "the input holds no value");
 	}
@@ -4346,14 +4346,14 @@ protobuf_c_json_reader_finish(ProtobufCJsonReader *r)
 }
 
 /* ------------------------------------------------------------------ */
-/* the reader */
+/* the parser */
 
-ProtobufCJsonReader *
-protobuf_c_json_reader_new(const ProtobufCJsonReaderOptions *options)
+ProtobufCJsonParser *
+protobuf_c_json_parser_new(const ProtobufCJsonParserOptions *options)
 {
-	ProtobufCJsonReaderOptions o;
+	ProtobufCJsonParserOptions o;
 	BuilderOptions bo = { 0 };
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParser *r;
 	ProtobufCAllocator *a;
 	JsonWkt kind;
 
@@ -4372,7 +4372,7 @@ protobuf_c_json_reader_new(const ProtobufCJsonReaderOptions *options)
 	r->on_message = o.on_message;
 	r->user_data = o.user_data;
 	r->flags = o.flags;
-	r->secure = (o.flags & PROTOBUF_C_JSON_READER_SECURE) != 0;
+	r->secure = (o.flags & PROTOBUF_C_JSON_PARSER_SECURE) != 0;
 	r->max_depth = o.max_depth != 0 ? o.max_depth : DEFAULT_MAX_DEPTH;
 	r->max_value = o.max_value_size != 0 ? o.max_value_size : DEFAULT_MAX_VALUE;
 	kind = json_wkt_kind(o.descriptor);
@@ -4399,7 +4399,7 @@ protobuf_c_json_reader_new(const ProtobufCJsonReaderOptions *options)
 }
 
 void
-protobuf_c_json_reader_reset(ProtobufCJsonReader *r)
+protobuf_c_json_parser_reset(ProtobufCJsonParser *r)
 {
 	builder_reset(&r->builder);
 	memset(&r->error, 0, sizeof r->error);
@@ -4420,13 +4420,13 @@ protobuf_c_json_reader_reset(ProtobufCJsonReader *r)
 }
 
 const ProtobufCJsonError *
-protobuf_c_json_reader_error(const ProtobufCJsonReader *r)
+protobuf_c_json_parser_error(const ProtobufCJsonParser *r)
 {
 	return &r->error;
 }
 
 void
-protobuf_c_json_reader_free(ProtobufCJsonReader *r)
+protobuf_c_json_parser_free(ProtobufCJsonParser *r)
 {
 	ProtobufCAllocator *a;
 

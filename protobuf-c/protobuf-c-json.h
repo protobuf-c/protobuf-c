@@ -41,9 +41,9 @@
 PROTOBUF_C__BEGIN_DECLS
 
 /**
- * \defgroup json Reading messages from JSON
+ * \defgroup json Parsing and printing JSON
  *
- * A streaming reader for the canonical JSON mapping of protobuf messages
+ * A streaming parser for the canonical JSON mapping of protobuf messages
  * (https://protobuf.dev/programming-guides/json/). Feed it text in pieces of
  * any size; it calls you back for each message it completes:
  *
@@ -57,37 +57,37 @@ on_message(const ProtobufCMessage *m, void *user_data)
 }
 
 ...
-ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
+ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
 o.descriptor = &person__descriptor;
 o.on_message = on_message;
-ProtobufCJsonReader *r = protobuf_c_json_reader_new(&o);
+ProtobufCJsonParser *r = protobuf_c_json_parser_new(&o);
 while ((n = read(fd, buf, sizeof buf)) > 0)
-        if (!protobuf_c_json_reader_feed(r, buf, n))
+        if (!protobuf_c_json_parser_feed(r, buf, n))
                 break;
-if (!protobuf_c_json_reader_finish(r))
-        fprintf(stderr, "%s\n", protobuf_c_json_reader_error(r)->message);
-protobuf_c_json_reader_free(r);
+if (!protobuf_c_json_parser_finish(r))
+        fprintf(stderr, "%s\n", protobuf_c_json_parser_error(r)->message);
+protobuf_c_json_parser_free(r);
 ~~~
  *
  * The input is a sequence of JSON objects, each of which becomes one message
- * of the reader's type: a single object, objects one after the other, or
+ * of the parser's type: a single object, objects one after the other, or
  * "JSON lines" (any whitespace, newlines included, may separate them; nothing
- * else may). Set ::PROTOBUF_C_JSON_READER_SINGLE_VALUE to accept exactly one.
+ * else may). Set ::PROTOBUF_C_JSON_PARSER_SINGLE_VALUE to accept exactly one.
  *
  * **Ownership.** The message handed to the callback, and everything it points
  * to (strings, byte arrays, repeated fields, submessages), is owned by the
- * reader and valid only until the callback returns: copy what you keep (for
+ * parser and valid only until the callback returns: copy what you keep (for
  * instance by packing it and unpacking the result, or by copying the fields
  * you need). Never free it, and never call
  * protobuf_c_message_free_unpacked() on it. This is what makes a free function
- * unnecessary, and what makes ::PROTOBUF_C_JSON_READER_SECURE possible.
+ * unnecessary, and what makes ::PROTOBUF_C_JSON_PARSER_SECURE possible.
  *
- * **Secure mode.** With ::PROTOBUF_C_JSON_READER_SECURE, the reader overwrites
+ * **Secure mode.** With ::PROTOBUF_C_JSON_PARSER_SECURE, the parser overwrites
  * with zeros every byte of memory it used (the text it buffered, the message,
  * and what the message points to) after the callback returns, and before
  * giving it back to the allocator, in a way the compiler cannot optimize away.
  * It cannot reach what is not its own: the buffer you passed to
- * protobuf_c_json_reader_feed() (clear it yourself), copies you made in the
+ * protobuf_c_json_parser_feed() (clear it yourself), copies you made in the
  * callback, and registers or stack slots that held a number or a pointer.
  *
  * **What is accepted.** Fields are matched by their JSON name (the
@@ -113,9 +113,9 @@ protobuf_c_json_reader_free(r);
  * an `"@type"` member (see ::ProtobufCJsonResolveFn for how its type is found).
  * These forms are not objects, with the exception of `Struct` and `Any`, so
  * apart from those two they work as fields, elements and map values, not as the
- * type of the reader's top-level messages. Extensions are not supported.
+ * type of the parser's top-level messages. Extensions are not supported.
  *
- * A reader is not thread safe, but separate readers are independent.
+ * A parser is not thread safe, but separate parsers are independent.
  *
  * @{
  */
@@ -153,8 +153,8 @@ PROTOBUF_C__API
 const ProtobufCMessageDescriptor *
 protobuf_c_json_resolve_in_list(void *list, const char *type_name);
 
-typedef struct ProtobufCJsonReader ProtobufCJsonReader;
-typedef struct ProtobufCJsonReaderOptions ProtobufCJsonReaderOptions;
+typedef struct ProtobufCJsonParser ProtobufCJsonParser;
+typedef struct ProtobufCJsonParserOptions ProtobufCJsonParserOptions;
 typedef struct ProtobufCJsonError ProtobufCJsonError;
 
 /** Why reading failed. */
@@ -162,9 +162,9 @@ typedef enum {
 	PROTOBUF_C_JSON_ERROR_NONE = 0,
 	/** Not JSON, or not an object where one is needed. */
 	PROTOBUF_C_JSON_ERROR_SYNTAX,
-	/** The input ended in the middle of a value (protobuf_c_json_reader_finish()). */
+	/** The input ended in the middle of a value (protobuf_c_json_parser_finish()). */
 	PROTOBUF_C_JSON_ERROR_INCOMPLETE,
-	/** Anything but whitespace after the one value of a SINGLE_VALUE reader. */
+	/** Anything but whitespace after the one value of a SINGLE_VALUE parser. */
 	PROTOBUF_C_JSON_ERROR_TRAILING,
 	/** Nested deeper than `max_depth`. */
 	PROTOBUF_C_JSON_ERROR_TOO_DEEP,
@@ -215,43 +215,43 @@ struct ProtobufCJsonError {
  * message lives only until this returns. Return true to go on; false stops the
  * reading: the feed or finish call that was running returns false with the
  * error ::PROTOBUF_C_JSON_ERROR_ABORTED. The callback must not call functions
- * of the reader that is calling it.
+ * of the parser that is calling it.
  */
 typedef protobuf_c_boolean (*ProtobufCJsonMessageFn)(const ProtobufCMessage *message,
 						     void *user_data);
 
 typedef enum {
 	/**
-	 * Wipe all memory the reader used, as described above. Costs one pass
+	 * Wipe all memory the parser used, as described above. Costs one pass
 	 * over that memory.
 	 */
-	PROTOBUF_C_JSON_READER_SECURE = (1 << 0),
+	PROTOBUF_C_JSON_PARSER_SECURE = (1 << 0),
 	/** Skip object members that are not fields of the message instead of
 	 *  failing. They still have to be valid JSON. */
-	PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_FIELDS = (1 << 1),
+	PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_FIELDS = (1 << 1),
 	/** Treat an enum name that the enum does not have, and a number that a
 	 *  closed enum does not have, as `null` instead of failing. */
-	PROTOBUF_C_JSON_READER_IGNORE_UNKNOWN_ENUM_VALUES = (1 << 2),
+	PROTOBUF_C_JSON_PARSER_IGNORE_UNKNOWN_ENUM_VALUES = (1 << 2),
 	/** Accept exactly one value: anything but whitespace after it is an
 	 *  error (::PROTOBUF_C_JSON_ERROR_TRAILING), and so is no value at all,
 	 *  when the input is finished. */
-	PROTOBUF_C_JSON_READER_SINGLE_VALUE = (1 << 3),
+	PROTOBUF_C_JSON_PARSER_SINGLE_VALUE = (1 << 3),
 	/** Skip comments, `/` `*` ... `*` `/` and `//` to the end of the line, wherever
 	 *  white space may be (not inside a string or a number, and a comment
 	 *  separates tokens like white space does). Not JSON, but what config
 	 *  files often hold. Without this flag a '/' is a syntax error. A
 	 *  comment that is not closed when the input is finished is
 	 *  ::PROTOBUF_C_JSON_ERROR_INCOMPLETE; a `//` comment may end the input. */
-	PROTOBUF_C_JSON_READER_SKIP_COMMENTS = (1 << 4)
-} ProtobufCJsonReaderFlag;
+	PROTOBUF_C_JSON_PARSER_SKIP_COMMENTS = (1 << 4)
+} ProtobufCJsonParserFlag;
 
 /**
- * Settings of a reader. Set `struct_size` to the size of the struct (the _INIT
+ * Settings of a parser. Set `struct_size` to the size of the struct (the _INIT
  * macro does), so that fields may be added later, and leave the fields you do
  * not use zero.
  */
-struct ProtobufCJsonReaderOptions {
-	/** sizeof(ProtobufCJsonReaderOptions). */
+struct ProtobufCJsonParserOptions {
+	/** sizeof(ProtobufCJsonParserOptions). */
 	size_t struct_size;
 	/** Required: the type of the messages the input holds. */
 	const ProtobufCMessageDescriptor *descriptor;
@@ -259,14 +259,14 @@ struct ProtobufCJsonReaderOptions {
 	ProtobufCJsonMessageFn on_message;
 	/** Passed to `on_message`. */
 	void *user_data;
-	/** Zero or more ::ProtobufCJsonReaderFlag. */
+	/** Zero or more ::ProtobufCJsonParserFlag. */
 	unsigned flags;
 	/** How deeply JSON may nest, counting the message itself as 1; 0 means
 	 *  100. */
 	unsigned max_depth;
 	/** The longest single value, in bytes of text: a value that is longer
 	 *  fails with ::PROTOBUF_C_JSON_ERROR_TOO_LARGE; 0 means 16 MiB. The
-	 *  reader holds at most this much text, and a message made from it
+	 *  parser holds at most this much text, and a message made from it
 	 *  takes about as much again. */
 	size_t max_value_size;
 	/** Where memory comes from; NULL means malloc and free. */
@@ -277,35 +277,35 @@ struct ProtobufCJsonReaderOptions {
 	void *resolve_data;
 };
 
-#define PROTOBUF_C_JSON_READER_OPTIONS_INIT \
-	{ sizeof(ProtobufCJsonReaderOptions) }
+#define PROTOBUF_C_JSON_PARSER_OPTIONS_INIT \
+	{ sizeof(ProtobufCJsonParserOptions) }
 
 /**
- * Create a reader. Returns NULL if `options` is unusable (no descriptor or
+ * Create a parser. Returns NULL if `options` is unusable (no descriptor or
  * callback) or on out of memory.
  */
 PROTOBUF_C__API
-ProtobufCJsonReader *
-protobuf_c_json_reader_new(const ProtobufCJsonReaderOptions *options);
+ProtobufCJsonParser *
+protobuf_c_json_parser_new(const ProtobufCJsonParserOptions *options);
 
 /**
- * Give the reader the next `len` bytes of the input, in any piece sizes
+ * Give the parser the next `len` bytes of the input, in any piece sizes
  * (splitting a value anywhere, even inside a string or a UTF-8 sequence,
  * makes no difference). Calls `on_message` for each message the bytes
  * complete, in order. Returns true, or false if the input is bad or the
- * callback said to stop: see protobuf_c_json_reader_error(). After a failure
- * the reader fails every further call the same way.
+ * callback said to stop: see protobuf_c_json_parser_error(). After a failure
+ * the parser fails every further call the same way.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_json_reader_feed(ProtobufCJsonReader *reader,
+protobuf_c_json_parser_feed(ProtobufCJsonParser *parser,
 			    const void *data, size_t len);
 
 /**
  * Read one message from a buffer that holds all of it (a document), the quick
  * way: no state is kept between calls. The result is the message, valid until
- * the next call of this function or of protobuf_c_json_reader_feed() on this
- * reader, or until the reader is freed (do not free it); the reader's own
+ * the next call of this function or of protobuf_c_json_parser_feed() on this
+ * parser, or until the parser is freed (do not free it); the parser's own
  * buffers are reused, so that when they are big enough nothing is allocated.
  *
  * If `end` is not NULL, it is set to the byte after the closing '}', and
@@ -315,55 +315,55 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *reader,
  * If `end` is NULL, the buffer must hold the one document and nothing but
  * white space after it (::PROTOBUF_C_JSON_ERROR_TRAILING).
  *
- * NULL with an error (see protobuf_c_json_reader_error(); the offset and line
- * are in `data`) for bad input; after that the reader fails every call. It
- * cannot be used while a protobuf_c_json_reader_feed() value is half read.
+ * NULL with an error (see protobuf_c_json_parser_error(); the offset and line
+ * are in `data`) for bad input; after that the parser fails every call. It
+ * cannot be used while a protobuf_c_json_parser_feed() value is half read.
  * The options need no `on_message` if only this function is used.
  */
 PROTOBUF_C__API
 const ProtobufCMessage *
-protobuf_c_json_reader_feed_document(ProtobufCJsonReader *reader,
+protobuf_c_json_parser_feed_document(ProtobufCJsonParser *parser,
 				     const char *data, size_t len, const char **end);
 
 /**
- * Tell the reader the input has ended. Returns false if a value is
- * unfinished (::PROTOBUF_C_JSON_ERROR_INCOMPLETE) or, for a reader with
- * ::PROTOBUF_C_JSON_READER_SINGLE_VALUE, if there was none.
+ * Tell the parser the input has ended. Returns false if a value is
+ * unfinished (::PROTOBUF_C_JSON_ERROR_INCOMPLETE) or, for a parser with
+ * ::PROTOBUF_C_JSON_PARSER_SINGLE_VALUE, if there was none.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_json_reader_finish(ProtobufCJsonReader *reader);
+protobuf_c_json_parser_finish(ProtobufCJsonParser *parser);
 
 /**
- * Make the reader ready for a new input, as if it were just made: the error,
+ * Make the parser ready for a new input, as if it were just made: the error,
  * a half read value, the position (offsets, lines) and the count of values
- * are forgotten, so a reader that failed can be used again. The memory that
- * it has grown for the messages is kept (wiped, for a SECURE reader), so the
+ * are forgotten, so a parser that failed can be used again. The memory that
+ * it has grown for the messages is kept (wiped, for a SECURE parser), so the
  * next messages need no allocation. The message that
- * protobuf_c_json_reader_feed_document() returned is gone.
+ * protobuf_c_json_parser_feed_document() returned is gone.
  */
 PROTOBUF_C__API
 void
-protobuf_c_json_reader_reset(ProtobufCJsonReader *reader);
+protobuf_c_json_parser_reset(ProtobufCJsonParser *parser);
 
 /** The error of the last call that returned false, or code NONE. Valid until
- *  the reader is freed. */
+ *  the parser is freed. */
 PROTOBUF_C__API
 const ProtobufCJsonError *
-protobuf_c_json_reader_error(const ProtobufCJsonReader *reader);
+protobuf_c_json_parser_error(const ProtobufCJsonParser *parser);
 
-/** Free the reader (wiping its memory, if it is secure). NULL is allowed. */
+/** Free the parser (wiping its memory, if it is secure). NULL is allowed. */
 PROTOBUF_C__API
 void
-protobuf_c_json_reader_free(ProtobufCJsonReader *reader);
+protobuf_c_json_parser_free(ProtobufCJsonParser *parser);
 
 /** @} */
 
 /**
  * \defgroup jsonwrite Writing messages as JSON
  *
- * protobuf_c_json_write() writes a message in the canonical JSON mapping, the
- * inverse of the reader: field names in lowerCamelCase (or the `json_name`
+ * protobuf_c_json_print() writes a message in the canonical JSON mapping, the
+ * inverse of the parser: field names in lowerCamelCase (or the `json_name`
  * option), 64-bit integers as strings, enums by name, `bytes` as padded base64,
  * `NaN`/`Infinity` as strings, maps as objects, and only the fields that are
  * set. Floating point numbers are written with the fewest digits that read
@@ -372,9 +372,9 @@ protobuf_c_json_reader_free(ProtobufCJsonReader *reader);
 ~~~{.c}
 uint8_t pad[256];
 ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
-o.format = PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY;
-if (protobuf_c_json_write(&msg.base, (ProtobufCBuffer *) &out, &o))
+ProtobufCJsonPrintOptions o = PROTOBUF_C_JSON_PRINT_OPTIONS_INIT;
+o.format = PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY;
+if (protobuf_c_json_print(&msg.base, (ProtobufCBuffer *) &out, &o))
         fwrite(out.data, 1, out.len, stdout);
 PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 ~~~
@@ -385,20 +385,20 @@ PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 /** How the text is laid out. */
 typedef enum {
 	/** No white space at all. The default. */
-	PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT = 0,
+	PROTOBUF_C_JSON_PRINT_FORMAT_COMPACT = 0,
 	/** Indent with two spaces and put each member and element on a line. */
-	PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY = 1,
+	PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY = 1,
 	/**
 	 * The layout of FracturedJson (https://github.com/j-brooke/FracturedJson):
 	 * short arrays and objects stay on one line, long arrays of numbers fill
 	 * lines like text, and arrays of similar objects or arrays become tables
 	 * with aligned columns; everything else is indented, one member to a
-	 * line. Set ::ProtobufCJsonWriteOptions::fractured to tune it. This
+	 * line. Set ::ProtobufCJsonPrintOptions::fractured to tune it. This
 	 * format needs the whole document before it can write any of it, so it
 	 * is slower than the others and uses memory in proportion to the output.
 	 */
-	PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED = 2
-} ProtobufCJsonWriteFormat;
+	PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED = 2
+} ProtobufCJsonPrintFormat;
 
 /** Where the commas of a table go (::ProtobufCJsonFracturedOptions::table_comma_placement). */
 typedef enum {
@@ -453,7 +453,7 @@ typedef enum {
 } ProtobufCJsonFracturedFlag;
 
 /**
- * Settings of ::PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED, which are those of
+ * Settings of ::PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED, which are those of
  * FracturedJson that apply to a message (it has no comments or blank lines
  * to keep). Start from ::PROTOBUF_C_JSON_FRACTURED_OPTIONS_INIT, which has
  * FracturedJson's defaults, and change what you want; the zero of a field is
@@ -505,31 +505,31 @@ typedef enum {
 	/** Also write the fields that are not set and have no presence: the
 	 *  zero of a proto3 scalar, an empty string, and empty repeated fields
 	 *  and maps. Unset messages and optional fields are still left out. */
-	PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS = (1 << 0),
+	PROTOBUF_C_JSON_PRINT_EMIT_DEFAULTS = (1 << 0),
 	/** Use the field names of the .proto file (`snake_case`) instead of the
-	 *  JSON names. The reader takes either. */
-	PROTOBUF_C_JSON_WRITE_PROTO_NAMES = (1 << 1),
+	 *  JSON names. The parser takes either. */
+	PROTOBUF_C_JSON_PRINT_PROTO_NAMES = (1 << 1),
 	/** Write enums as numbers instead of names. */
-	PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS = (1 << 2),
+	PROTOBUF_C_JSON_PRINT_ENUMS_AS_NUMBERS = (1 << 2),
 	/** End with a newline, which makes a sequence of writes JSON lines
-	 *  (use it with ::PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT). */
-	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 3),
-	/** Overwrite with zeros, before returning, the memory the writer used
+	 *  (use it with ::PROTOBUF_C_JSON_PRINT_FORMAT_COMPACT). */
+	PROTOBUF_C_JSON_PRINT_NEWLINE = (1 << 3),
+	/** Overwrite with zeros, before returning, the memory the printer used
 	 *  besides the output: its staging buffer, the scratch it formats
 	 *  numbers in, and the copies it makes of the messages inside an `Any`.
 	 *  The output goes to your buffer, which is yours to protect: see
 	 *  ::ProtobufCSecureBuffer. The C library's own internals (what
 	 *  snprintf() used) and the registers are out of reach. */
-	PROTOBUF_C_JSON_WRITE_SECURE = (1 << 4),
+	PROTOBUF_C_JSON_PRINT_SECURE = (1 << 4),
 	/** Write every character beyond ASCII in a name or string as `\uXXXX`,
 	 *  and as a surrogate pair of them beyond U+FFFF, so the message's text
 	 *  is all ASCII. (::ProtobufCJsonFracturedOptions::prefix_string is
 	 *  written as it is.) */
-	PROTOBUF_C_JSON_WRITE_ASCII = (1 << 5)
-} ProtobufCJsonWriteFlag;
+	PROTOBUF_C_JSON_PRINT_ASCII = (1 << 5)
+} ProtobufCJsonPrintFlag;
 
 /**
- * Colors for output that goes to a terminal (::ProtobufCJsonWriteOptions::colors).
+ * Colors for output that goes to a terminal (::ProtobufCJsonPrintOptions::colors).
  * Each string is written before the tokens of its kind, and `reset` after
  * each; they are usually ANSI sequences, but are written as they are. A NULL
  * one leaves its kind alone. They count for nothing in the widths of the
@@ -564,16 +564,16 @@ typedef struct {
 	{ sizeof(ProtobufCJsonColors), "\033[1;34m", "\033[32m", "\033[36m", \
 	  "\033[33m", "\033[35m", "\033[90m", "\033[1m", "\033[0m" }
 
-/** Settings for protobuf_c_json_write(). Set `struct_size` (the _INIT macro
+/** Settings for protobuf_c_json_print(). Set `struct_size` (the _INIT macro
  *  does) and leave the fields you do not use zero. */
 typedef struct {
-	/** sizeof(ProtobufCJsonWriteOptions). */
+	/** sizeof(ProtobufCJsonPrintOptions). */
 	size_t struct_size;
-	/** Zero or more ::ProtobufCJsonWriteFlag, or'd together. */
+	/** Zero or more ::ProtobufCJsonPrintFlag, or'd together. */
 	unsigned flags;
-	/** The layout of the text (::ProtobufCJsonWriteFormat). */
-	ProtobufCJsonWriteFormat format;
-	/** Settings of ::PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED; NULL for the defaults. */
+	/** The layout of the text (::ProtobufCJsonPrintFormat). */
+	ProtobufCJsonPrintFormat format;
+	/** Settings of ::PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED; NULL for the defaults. */
 	const ProtobufCJsonFracturedOptions *fractured;
 	/** Finds the types of `Any` messages (see ::ProtobufCJsonResolveFn);
 	 *  without it, an `Any` that holds something cannot be written. */
@@ -581,23 +581,23 @@ typedef struct {
 	void *resolve_data;
 	/** If not NULL, color the output. */
 	const ProtobufCJsonColors *colors;
-} ProtobufCJsonWriteOptions;
+} ProtobufCJsonPrintOptions;
 
-#define PROTOBUF_C_JSON_WRITE_OPTIONS_INIT { sizeof(ProtobufCJsonWriteOptions) }
+#define PROTOBUF_C_JSON_PRINT_OPTIONS_INIT { sizeof(ProtobufCJsonPrintOptions) }
 
 /**
  * Append `message` as JSON to `buffer`. `options` may be NULL, for compact
  * output with no `Any` resolver. Returns false if the message cannot be
  * written: a string that is not valid UTF-8 (JSON has no way to hold it), a
  * `Timestamp` or `Duration` out of range, an `Any` whose type is not known (see
- * ::ProtobufCJsonWriteOptions::resolve), a descriptor without field names, or
+ * ::ProtobufCJsonPrintOptions::resolve), a descriptor without field names, or
  * nesting deeper than 500. The buffer may then hold part of the output, so
  * write into a buffer you can discard, like a ProtobufCBufferSimple.
  */
 PROTOBUF_C__API
 protobuf_c_boolean
-protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
-		      const ProtobufCJsonWriteOptions *options);
+protobuf_c_json_print(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
+		      const ProtobufCJsonPrintOptions *options);
 
 /** @} */
 

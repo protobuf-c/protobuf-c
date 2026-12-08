@@ -26,7 +26,7 @@
  */
 
 /*
- * Shared by the JSON reader and writer (not installed): which messages are
+ * Shared by the JSON parser and printer (not installed): which messages are
  * well-known types with their own JSON form, and calendar arithmetic.
  */
 

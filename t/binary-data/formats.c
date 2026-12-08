@@ -39,9 +39,9 @@ write_it(const ProtobufCMessage *m, int text)
 	char *rv;
 
 	if (text)
-		assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, NULL));
+		assert(protobuf_c_text_print(m, (ProtobufCBuffer *) &out, NULL));
 	else
-		assert(protobuf_c_json_write(m, (ProtobufCBuffer *) &out, NULL));
+		assert(protobuf_c_json_print(m, (ProtobufCBuffer *) &out, NULL));
 	rv = malloc(out.len + 1);
 	memcpy(rv, out.data, out.len);
 	rv[out.len] = 0;
@@ -54,27 +54,27 @@ read_it(const char *s, int text, Got *got)
 {
 	got->n = 0;
 	if (text) {
-		ProtobufCTextReaderOptions o = PROTOBUF_C_TEXT_READER_OPTIONS_INIT;
-		ProtobufCTextReader *r;
+		ProtobufCTextParserOptions o = PROTOBUF_C_TEXT_PARSER_OPTIONS_INIT;
+		ProtobufCTextParser *r;
 
 		o.descriptor = &bd__msg__descriptor;
 		o.on_message = keep;
 		o.user_data = got;
-		r = protobuf_c_text_reader_new(&o);
-		assert(protobuf_c_text_reader_feed(r, s, strlen(s)));
-		assert(protobuf_c_text_reader_finish(r));
-		protobuf_c_text_reader_free(r);
+		r = protobuf_c_text_parser_new(&o);
+		assert(protobuf_c_text_parser_feed(r, s, strlen(s)));
+		assert(protobuf_c_text_parser_finish(r));
+		protobuf_c_text_parser_free(r);
 	} else {
-		ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
-		ProtobufCJsonReader *r;
+		ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
+		ProtobufCJsonParser *r;
 
 		o.descriptor = &bd__msg__descriptor;
 		o.on_message = keep;
 		o.user_data = got;
-		r = protobuf_c_json_reader_new(&o);
-		assert(protobuf_c_json_reader_feed(r, s, strlen(s)));
-		assert(protobuf_c_json_reader_finish(r));
-		protobuf_c_json_reader_free(r);
+		r = protobuf_c_json_parser_new(&o);
+		assert(protobuf_c_json_parser_feed(r, s, strlen(s)));
+		assert(protobuf_c_json_parser_finish(r));
+		protobuf_c_json_parser_free(r);
 	}
 	assert(got->n == 1);
 }
@@ -105,15 +105,15 @@ check(const Bd__Plain *plain)
 	}
 	/* the secure flag changes nothing in what is written */
 	{
-		ProtobufCJsonWriteOptions jo = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
-		ProtobufCTextWriteOptions to = PROTOBUF_C_TEXT_WRITE_OPTIONS_INIT;
+		ProtobufCJsonPrintOptions jo = PROTOBUF_C_JSON_PRINT_OPTIONS_INIT;
+		ProtobufCTextPrintOptions to = PROTOBUF_C_TEXT_PRINT_OPTIONS_INIT;
 		uint8_t pad[512];
 		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
-		jo.flags = PROTOBUF_C_JSON_WRITE_SECURE;
-		to.flags = PROTOBUF_C_TEXT_WRITE_SECURE;
-		assert(protobuf_c_json_write(&msg->base, (ProtobufCBuffer *) &out, &jo));
-		assert(protobuf_c_text_write(&msg->base, (ProtobufCBuffer *) &out, &to));
+		jo.flags = PROTOBUF_C_JSON_PRINT_SECURE;
+		to.flags = PROTOBUF_C_TEXT_PRINT_SECURE;
+		assert(protobuf_c_json_print(&msg->base, (ProtobufCBuffer *) &out, &jo));
+		assert(protobuf_c_text_print(&msg->base, (ProtobufCBuffer *) &out, &to));
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
 	bd__msg__free_unpacked(msg, NULL);

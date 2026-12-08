@@ -93,21 +93,21 @@ add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-registry-describe.c
                        ${MAIN_DIR}/protobuf-c/google/protobuf/descriptor.pb-c.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-svc.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-write.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-write-stream.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-write-fractured.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-yaml-write.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-text.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-write-helpers.c
-                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-read-helpers.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-parser.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-printer.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-printer-stream.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-json-printer-fractured.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-yaml-printer.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-parser.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-printer.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-print-helpers.c
+                       ${MAIN_DIR}/protobuf-c/protobuf-c-text-parse-helpers.c
                        ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
-option(OPTIMIZED_FLOAT_WRITING
+option(OPTIMIZED_FLOAT_PRINTING
   "Write float and double with Schubfach (fast); OFF: with snprintf() and strtod() (slow, simple)" ON)
-if(OPTIMIZED_FLOAT_WRITING)
-  target_compile_definitions(protobuf-c PRIVATE PROTOBUF_C_TEXT_OPTIMIZED_FLOAT_WRITING=1)
+if(OPTIMIZED_FLOAT_PRINTING)
+  target_compile_definitions(protobuf-c PRIVATE PROTOBUF_C_TEXT_OPTIMIZED_FLOAT_PRINTING=1)
 endif()
 find_library(MATH_LIBRARY m)
 if(MATH_LIBRARY)
@@ -503,12 +503,12 @@ if(BUILD_PROTOC)
     target_include_directories(test-helpers PRIVATE ${MAIN_DIR})
     target_link_libraries(test-helpers protobuf-c ${MATH_LIBRARY})
     # these test the insides, which the shared library does not export
-    set(READ_HELPERS ${MAIN_DIR}/protobuf-c/protobuf-c-text-read-helpers.c)
-    add_executable(test-read-helpers ${TEST_DIR}/helpers/read-helpers.c ${READ_HELPERS})
-    target_include_directories(test-read-helpers PRIVATE ${MAIN_DIR} ${MAIN_DIR}/protobuf-c)
-    target_link_libraries(test-read-helpers protobuf-c ${MATH_LIBRARY})
-    add_executable(test-builder ${TEST_DIR}/json/builder.c ${READ_HELPERS}
-                   ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
+    set(PARSE_HELPERS ${MAIN_DIR}/protobuf-c/protobuf-c-text-parse-helpers.c)
+    add_executable(test-parse-helpers ${TEST_DIR}/helpers/parse-helpers.c ${PARSE_HELPERS})
+    target_include_directories(test-parse-helpers PRIVATE ${MAIN_DIR} ${MAIN_DIR}/protobuf-c)
+    target_link_libraries(test-parse-helpers protobuf-c ${MATH_LIBRARY})
+    add_executable(test-builder ${TEST_DIR}/json/builder.c ${PARSE_HELPERS}
+                   ${MAIN_DIR}/protobuf-c/protobuf-c-json-parser.c
                    t/json/json.pb-c.c t/json/json.pb-c.h
                    t/json/json-proto2.pb-c.c t/json/json-proto2.pb-c.h)
     target_include_directories(test-builder PRIVATE ${MAIN_DIR}
@@ -572,8 +572,8 @@ if(BUILD_PROTOC)
       target_include_directories(test-json-wkt PRIVATE ${MAIN_DIR}
                                  ${CMAKE_CURRENT_BINARY_DIR})
       target_link_libraries(test-json-wkt protobuf-c)
-      add_executable(test-builder-wkt ${TEST_DIR}/json/builder-wkt.c ${READ_HELPERS}
-                     ${MAIN_DIR}/protobuf-c/protobuf-c-json-reader.c
+      add_executable(test-builder-wkt ${TEST_DIR}/json/builder-wkt.c ${PARSE_HELPERS}
+                     ${MAIN_DIR}/protobuf-c/protobuf-c-json-parser.c
                      t/json/json-wkt.pb-c.c t/json/json-wkt.pb-c.h
                      t/json/json.pb-c.c t/json/json.pb-c.h ${WKT_SOURCES})
       target_include_directories(test-builder-wkt PRIVATE ${MAIN_DIR}
@@ -635,7 +635,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-json.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-text.h
-              ${MAIN_DIR}/protobuf-c/protobuf-c-text-write-helpers.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-text-print-helpers.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-yaml.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
@@ -721,7 +721,7 @@ if(BUILD_TESTS)
   add_test(test-sync-service test-sync-service)
   add_test(test-json test-json)
   add_test(test-helpers test-helpers)
-  add_test(test-read-helpers test-read-helpers)
+  add_test(test-parse-helpers test-parse-helpers)
   add_test(test-builder test-builder)
   add_test(test-yaml test-yaml)
   add_test(test-bd test-bd)

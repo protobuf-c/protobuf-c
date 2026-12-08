@@ -12,8 +12,8 @@
  *   write            protobuf_c_to_yyjson_mut() + yyjson_mut_write() of every message
  *   write-imut       protobuf_c_to_yyjson() (an immutable document) + yyjson_val_write()
  *
- * Before the timing, the first lines are read with the reader of
- * protobuf-c-text-formats too: the messages must be equal, and what the writer
+ * Before the timing, the first lines are read with the parser of
+ * protobuf-c-text-formats too: the messages must be equal, and what the printer
  * gives must read back as the same message.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -85,8 +85,8 @@ same_message(const ProtobufCMessage *a, const ProtobufCMessage *b)
 	return same;
 }
 
-/* The message that the reader of the library makes of one JSON text (a copy:
- * the reader owns its message). */
+/* The message that the parser of the library makes of one JSON text (a copy:
+ * the parser owns its message). */
 static protobuf_c_boolean
 keep_message(const ProtobufCMessage *m, void *user_data)
 {
@@ -102,20 +102,20 @@ keep_message(const ProtobufCMessage *m, void *user_data)
 static ProtobufCMessage *
 read_with_library(const char *p, size_t n)
 {
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
 	ProtobufCMessage *result = NULL;
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParser *r;
 
 	o.descriptor = &bench__record__descriptor;
 	o.on_message = keep_message;
 	o.user_data = &result;
-	r = protobuf_c_json_reader_new(&o);
-	if (!r || !protobuf_c_json_reader_feed(r, p, n) || !protobuf_c_json_reader_finish(r)) {
+	r = protobuf_c_json_parser_new(&o);
+	if (!r || !protobuf_c_json_parser_feed(r, p, n) || !protobuf_c_json_parser_finish(r)) {
 		if (r)
-			protobuf_c_json_reader_free(r);
+			protobuf_c_json_parser_free(r);
 		return NULL;
 	}
-	protobuf_c_json_reader_free(r);
+	protobuf_c_json_parser_free(r);
 	return result;
 }
 
@@ -158,7 +158,7 @@ main(int argc, char **argv)
 		m = protobuf_c_from_yyjson(&bench__record__descriptor, yyjson_doc_get_root(doc));
 		if (!m) die("protobuf_c_from_yyjson failed");
 		recs[i] = (Bench__Record *) m;
-		if (i < 2000) {	/* equal to what the reader of the library makes? */
+		if (i < 2000) {	/* equal to what the parser of the library makes? */
 			ProtobufCMessage *ref = read_with_library(lines[i].p, lines[i].n);
 			yyjson_doc *back;
 			yyjson_val *root;
@@ -166,13 +166,13 @@ main(int argc, char **argv)
 			ProtobufCMessage *again;
 
 			if (!ref || !same_message(ref, m)) {
-				fprintf(stderr, "bench-yyjson: line %zu differs from the library's reader\n", i + 1);
+				fprintf(stderr, "bench-yyjson: line %zu differs from the library's parser\n", i + 1);
 				for (int w = 0; w < 2; w++) {
 					uint8_t pad[1];
 					ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
 					if (w ? m != NULL : ref != NULL) {
-						protobuf_c_json_write(w ? m : ref, (ProtobufCBuffer *) &out, NULL);
+						protobuf_c_json_print(w ? m : ref, (ProtobufCBuffer *) &out, NULL);
 						fprintf(stderr, "%s: %.*s\n", w ? "yyjson" : "library", (int) out.len, out.data);
 					}
 					PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);

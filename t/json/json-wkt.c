@@ -1,5 +1,5 @@
 /*
- * The well-known types in the JSON reader and writer: Timestamp, Duration,
+ * The well-known types in the JSON parser and printer: Timestamp, Duration,
  * FieldMask, the wrappers, Struct/Value/ListValue and Any.
  */
 
@@ -63,8 +63,8 @@ static ProtobufCJsonErrorCode
 read_as(const ProtobufCMessageDescriptor *desc, const char *text, size_t chunk,
 	Got *g)
 {
-	ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
-	ProtobufCJsonReader *r;
+	ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
+	ProtobufCJsonParser *r;
 	size_t len = strlen(text), i;
 	ProtobufCJsonErrorCode code;
 	int ok = 1;
@@ -74,18 +74,18 @@ read_as(const ProtobufCMessageDescriptor *desc, const char *text, size_t chunk,
 	o.user_data = g;
 	o.resolve = protobuf_c_json_resolve_in_list;
 	o.resolve_data = (void *) &list;
-	r = protobuf_c_json_reader_new(&o);
+	r = protobuf_c_json_parser_new(&o);
 	test_assert(r != NULL);
 	if (chunk == 0)
 		chunk = len ? len : 1;
 	for (i = 0; ok && i < len; i += chunk)
-		ok = protobuf_c_json_reader_feed(r, text + i,
+		ok = protobuf_c_json_parser_feed(r, text + i,
 						 len - i < chunk ? len - i : chunk);
 	if (ok)
-		ok = protobuf_c_json_reader_finish(r);
-	code = protobuf_c_json_reader_error(r)->code;
+		ok = protobuf_c_json_parser_finish(r);
+	code = protobuf_c_json_parser_error(r)->code;
 	test_assert(ok == (code == PROTOBUF_C_JSON_ERROR_NONE));
-	protobuf_c_json_reader_free(r);
+	protobuf_c_json_parser_free(r);
 	return code;
 }
 
@@ -122,15 +122,15 @@ write_with(const ProtobufCMessage *m, unsigned flags)
 {
 	uint8_t pad[64];
 	ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-	ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
+	ProtobufCJsonPrintOptions o = PROTOBUF_C_JSON_PRINT_OPTIONS_INIT;
 	char *rv = NULL;
 
 	o.flags = flags & ~(TEST_PRETTY | TEST_FRACTURED);
-	o.format = (flags & TEST_FRACTURED) ? PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED :
-		   (flags & TEST_PRETTY) ? PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY : PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT;
+	o.format = (flags & TEST_FRACTURED) ? PROTOBUF_C_JSON_PRINT_FORMAT_FRACTURED :
+		   (flags & TEST_PRETTY) ? PROTOBUF_C_JSON_PRINT_FORMAT_PRETTY : PROTOBUF_C_JSON_PRINT_FORMAT_COMPACT;
 	o.resolve = protobuf_c_json_resolve_in_list;
 	o.resolve_data = (void *) &list;
-	if (protobuf_c_json_write(m, (ProtobufCBuffer *) &out, &o)) {
+	if (protobuf_c_json_print(m, (ProtobufCBuffer *) &out, &o)) {
 		rv = malloc(out.len + 1);
 		memcpy(rv, out.data, out.len);
 		rv[out.len] = '\0';
@@ -415,7 +415,7 @@ test_any(void)
 		"    \"name\": \"nm\",\n    \"n\": 7\n  }\n}");
 	/* the secure flag (the copy of the embedded message is wiped) changes
 	 * nothing about the output */
-	expect_written(&w->base, PROTOBUF_C_JSON_WRITE_SECURE,
+	expect_written(&w->base, PROTOBUF_C_JSON_PRINT_SECURE,
 		"{\"any\":{\"@type\":\"type.googleapis.com/json_wkt.Payload\","
 		"\"name\":\"nm\",\"n\":7}}");
 	protobuf_c_message_free_unpacked(g.msg, NULL);
@@ -468,19 +468,19 @@ test_any(void)
 
 	/* without a resolver an Any that holds something cannot be read */
 	{
-		ProtobufCJsonReaderOptions o = PROTOBUF_C_JSON_READER_OPTIONS_INIT;
-		ProtobufCJsonReader *r;
+		ProtobufCJsonParserOptions o = PROTOBUF_C_JSON_PARSER_OPTIONS_INIT;
+		ProtobufCJsonParser *r;
 		Got t = { 0 };
 		const char *s = "{\"any\":{\"@type\":\"t/json_wkt.Payload\"}}";
 
 		o.descriptor = W_DESC;
 		o.on_message = got_cb;
 		o.user_data = &t;
-		r = protobuf_c_json_reader_new(&o);
-		test_assert(!protobuf_c_json_reader_feed(r, s, strlen(s)));
-		test_assert(protobuf_c_json_reader_error(r)->code ==
+		r = protobuf_c_json_parser_new(&o);
+		test_assert(!protobuf_c_json_parser_feed(r, s, strlen(s)));
+		test_assert(protobuf_c_json_parser_error(r)->code ==
 		       PROTOBUF_C_JSON_ERROR_UNSUPPORTED);
-		protobuf_c_json_reader_free(r);
+		protobuf_c_json_parser_free(r);
 	}
 	/* nor written */
 	{
@@ -491,7 +491,7 @@ test_any(void)
 
 		any.type_url = "t/json_wkt.Payload";
 		v.any = &any;
-		test_assert(!protobuf_c_json_write(&v.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(!protobuf_c_json_print(&v.base, (ProtobufCBuffer *) &out, NULL));
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 		any.type_url = "t/nobody.Knows";
 		test_assert(write_with(&v.base, 0) == NULL);
@@ -529,9 +529,9 @@ test_containers_and_roundtrips(void)
 			"\"empty\":{},\"tss\":[\"2000-01-01T00:00:00Z\"],"
 			"\"vals\":[1,[2]],\"durs\":{\"k\":\"0.001s\"},\"nothing\":null}";
 		unsigned modes[] = { 0, TEST_PRETTY,
-				     PROTOBUF_C_JSON_WRITE_PROTO_NAMES,
-				     PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS,
-				     TEST_FRACTURED, TEST_FRACTURED | PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS };
+				     PROTOBUF_C_JSON_PRINT_PROTO_NAMES,
+				     PROTOBUF_C_JSON_PRINT_EMIT_DEFAULTS,
+				     TEST_FRACTURED, TEST_FRACTURED | PROTOBUF_C_JSON_PRINT_EMIT_DEFAULTS };
 		size_t k;
 
 		for (k = 0; k < 6; k++)
