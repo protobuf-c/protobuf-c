@@ -1,3 +1,8 @@
+# Unreleased
+
+## What's Changed
+* protobuf-c.c: A selected oneof string is written even when it points at the field's default (or at protobuf_c_empty_string), where it was left out and the receiver saw the oneof unset by @davebenson
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed
