@@ -8,6 +8,11 @@ message Sub {
   optional int32 x = 1;
 }
 
+// a required message that may be empty
+message HoldsSub {
+  required Sub sub = 1;
+}
+
 message Choice {
   oneof which {
     string text = 1 [default = "dflt"];
