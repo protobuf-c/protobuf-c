@@ -1,0 +1,38 @@
+// Fields stored as a ProtobufCBinaryData (the option represented_as_binary_data)
+// and the same fields as ordinary C types, for comparing the two.
+syntax = "proto3";
+
+import "protobuf-c/protobuf-c.proto";
+
+package bd_test;
+
+message Inner {
+  int32 x = 1;
+  string s = 2;
+}
+
+message Bin {
+  string str = 1 [(pb_c_field).represented_as_binary_data = true];
+  Inner inner = 3 [(pb_c_field).represented_as_binary_data = true];
+  repeated string strs = 4 [(pb_c_field).represented_as_binary_data = true];
+  oneof o {
+    string o_str = 6 [(pb_c_field).represented_as_binary_data = true];
+    int32 o_int = 7;
+  }
+  string plain = 8;
+  repeated Inner inners = 9 [(pb_c_field).represented_as_binary_data = true];
+  map<string, int32> counts = 10;
+}
+
+message Ord {
+  string str = 1;
+  Inner inner = 3;
+  repeated string strs = 4;
+  oneof o {
+    string o_str = 6;
+    int32 o_int = 7;
+  }
+  string plain = 8;
+  repeated Inner inners = 9;
+  map<string, int32> counts = 10;
+}

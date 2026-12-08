@@ -58,17 +58,3 @@ message Secret {
   string password = 2;
   bytes key = 3;
 }
-
-// a map for every type a key can have
-message Keys {
-  map<int32, int32> i32 = 1;
-  map<sint32, int32> s32 = 2;
-  map<sfixed32, int32> sf32 = 3;
-  map<uint32, int32> u32 = 4;
-  map<fixed32, int32> f32 = 5;
-  map<int64, int32> i64 = 6;
-  map<sint64, int32> s64 = 7;
-  map<sfixed64, int32> sf64 = 8;
-  map<uint64, int32> u64 = 9;
-  map<fixed64, int32> f64 = 10;
-}

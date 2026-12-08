@@ -36,7 +36,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "protobuf-c.h"
+#include <protobuf-c/protobuf-c.h>
 
 typedef enum {
 	WKT_NONE = 0,		/* an ordinary message */

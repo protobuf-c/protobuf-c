@@ -34,7 +34,7 @@
  */
 
 #include <inttypes.h>
-#include <locale.h>
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -43,12 +43,14 @@
 
 #include "protobuf-c-json.h"
 #include "protobuf-c-json-internal.h"
+#include "protobuf-c-json-write-internal.h"
+#include "protobuf-c-text-write-helpers.h"
 
 #define MAX_WRITE_DEPTH 500
 
 /* Zero memory so that the compiler cannot drop the stores. */
-static void
-wipe(void *p, size_t n)
+void
+json_write_wipe(void *p, size_t n)
 {
 	volatile unsigned char *v = p;
 
@@ -59,21 +61,7 @@ wipe(void *p, size_t n)
 #endif
 }
 
-static void *
-sys_alloc(void *data, size_t size)
-{
-	(void) data;
-	return malloc(size);
-}
-
-static void
-sys_free(void *data, void *p)
-{
-	(void) data;
-	free(p);
-}
-
-static ProtobufCAllocator sys_allocator = { sys_alloc, sys_free, NULL };
+#define wipe json_write_wipe
 
 /* An allocator that zeroes what it frees. */
 typedef struct {
@@ -108,93 +96,125 @@ wipe_free(void *data, void *p)
 
 static ProtobufCAllocator wiping_allocator = { wipe_alloc, wipe_free, NULL };
 
-typedef struct {
-	ProtobufCBuffer *buffer;
-	unsigned flags;
-	unsigned depth;
-	ProtobufCJsonResolveFn resolve;
-	void *resolve_data;
-	size_t n;
-	char buf[512];
-} Out;
+void
+json_out_init(Out *o, JsonWriter *w, ProtobufCBuffer *buffer)
+{
+	o->buffer = buffer;
+	o->w = w;
+	o->flags = w->options.flags;
+	o->depth = 0;
+	o->resolve = w->options.resolve;
+	o->resolve_data = w->options.resolve_data;
+	o->total = 0;
+	o->n = 0;
+}
 
-static void
-out_flush(Out *o)
+void
+json_out_flush(Out *o)
 {
 	if (o->n > 0) {
 		o->buffer->append(o->buffer, o->n, (const uint8_t *) o->buf);
+		o->total += o->n;
 		o->n = 0;
 	}
 }
 
-static void
-out_put(Out *o, char c)
-{
-	if (o->n == sizeof o->buf)
-		out_flush(o);
-	o->buf[o->n++] = c;
-}
-
-static void
-out_write(Out *o, const char *s, size_t n)
+void
+json_out_write_slow(Out *o, const char *s, size_t n)
 {
 	if (n >= sizeof o->buf) {
-		out_flush(o);
+		json_out_flush(o);
 		o->buffer->append(o->buffer, n, (const uint8_t *) s);
+		o->total += n;
 		return;
 	}
-	if (o->n + n > sizeof o->buf)
-		out_flush(o);
-	memcpy(o->buf + o->n, s, n);
-	o->n += n;
+	json_out_flush(o);
+	memcpy(o->buf, s, n);
+	o->n = n;
 }
+
+/* The layout is the writer's: through its hooks. */
+#define TOK_BEGIN(o, kind) do { if ((o)->w->tok_begin != NULL) (o)->w->tok_begin((o), (kind)); } while (0)
+#define TOK_END(o, kind) do { if ((o)->w->tok_end != NULL) (o)->w->tok_end((o), (kind)); } while (0)
 
 static void
-out_str(Out *o, const char *s)
+open_container(Out *o, char c)
 {
-	out_write(o, s, strlen(s));
+	o->w->open(o, c);
+	o->depth++;
 }
 
-static void
-newline_indent(Out *o)
-{
-	unsigned i;
-
-	if (!(o->flags & PROTOBUF_C_JSON_WRITE_PRETTY))
-		return;
-	out_put(o, '\n');
-	for (i = 0; i < o->depth; i++) {
-		out_put(o, ' ');
-		out_put(o, ' ');
-	}
-}
-
-/* Start of a member or element of a container: the comma, the line. */
+/* Start of a member or element of a container. */
 static void
 begin_item(Out *o, int *first)
 {
-	if (!*first)
-		out_put(o, ',');
+	o->w->item(o, *first);
 	*first = 0;
-	newline_indent(o);
 }
 
 static void
-end_container(Out *o, int first, char close)
+end_container(Out *o, int first, char c)
 {
 	o->depth--;
-	if (!first)
-		newline_indent(o);
-	out_put(o, close);
+	o->w->close(o, first, c);
+}
+
+/* A member name has been written (as a token): its colon follows. */
+static void
+name_end(Out *o)
+{
+	o->w->name_end(o);
+}
+
+/* An empty object or array. */
+static void
+write_empty(Out *o, char open)
+{
+	open_container(o, open);
+	end_container(o, 1, open == '{' ? '}' : ']');
 }
 
 /* ---- scalars ---- */
 
-/* A string, quoted and escaped. False if it is not valid UTF-8. */
-static int
-write_string(Out *o, const char *s, size_t len)
+/* \uXXXX */
+static void
+write_u_escape(Out *o, unsigned u)
 {
 	static const char hex[] = "0123456789abcdef";
+	char e[6] = { '\\', 'u', hex[(u >> 12) & 15], hex[(u >> 8) & 15],
+		      hex[(u >> 4) & 15], hex[u & 15] };
+
+	out_write(o, e, 6);
+}
+
+/* The character that begins at s[*i], which is 0x80 or more in a string that
+ * is valid UTF-8, as one escape, or two (a surrogate pair) beyond U+FFFF.
+ * Leaves *i at its last byte. */
+static void
+write_escaped_char(Out *o, const char *s, size_t *i)
+{
+	const unsigned char *p = (const unsigned char *) s + *i;
+	unsigned n = p[0] >= 0xf0 ? 4 : p[0] >= 0xe0 ? 3 : 2, k;
+	unsigned long c = p[0] & (0x7fu >> n);
+
+	for (k = 1; k < n; k++)
+		c = (c << 6) | (p[k] & 0x3f);
+	*i += n - 1;
+	if (c >= 0x10000) {
+		c -= 0x10000;
+		write_u_escape(o, 0xd800 + (unsigned) (c >> 10));
+		write_u_escape(o, 0xdc00 + (unsigned) (c & 0x3ff));
+	} else {
+		write_u_escape(o, (unsigned) c);
+	}
+}
+
+/* A string, quoted and escaped. False if it is not valid UTF-8. (No token
+ * hooks: this is also what writes the names.) */
+static int
+write_quoted(Out *o, const char *s, size_t len)
+{
+	int ascii = (o->flags & PROTOBUF_C_JSON_WRITE_ASCII) != 0;
 	size_t i;
 
 	if (!protobuf_c_validate_utf8_strict(len, s))
@@ -213,10 +233,9 @@ write_string(Out *o, const char *s, size_t len)
 		case '\f': out_write(o, "\\f", 2); break;
 		default:
 			if (c < 0x20) {
-				char e[6] = { '\\', 'u', '0', '0',
-					      hex[c >> 4], hex[c & 15] };
-
-				out_write(o, e, 6);
+				write_u_escape(o, c);
+			} else if (c >= 0x80 && ascii) {
+				write_escaped_char(o, s, &i);
 			} else {
 				out_put(o, (char) c);
 			}
@@ -226,42 +245,58 @@ write_string(Out *o, const char *s, size_t len)
 	return 1;
 }
 
+/* A string value, or the name of an enum value (`kind`). */
+static int
+write_string_token(Out *o, const char *s, size_t len, TokKind kind)
+{
+	int ok;
+
+	TOK_BEGIN(o, kind);
+	ok = write_quoted(o, s, len);
+	TOK_END(o, kind);
+	return ok;
+}
+
+static int
+write_string(Out *o, const char *s, size_t len)
+{
+	return write_string_token(o, s, len, TOK_STRING);
+}
+
 static void
 write_base64(Out *o, const uint8_t *p, size_t n)
 {
-	static const char a[] =
-		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	char t[PROTOBUF_C_TEXT_BASE64_SIZE(384)];
 
+	TOK_BEGIN(o, TOK_STRING);
 	out_put(o, '"');
-	while (n > 0) {
-		unsigned v = (unsigned) p[0] << 16;
-		size_t take = n < 3 ? n : 3;
+	while (n > 0) {		/* in pieces of a multiple of 3, so only the last pads */
+		size_t take = n < 384 ? n : 384;
 
-		if (n > 1)
-			v |= (unsigned) p[1] << 8;
-		if (n > 2)
-			v |= p[2];
-		out_put(o, a[v >> 18]);
-		out_put(o, a[(v >> 12) & 63]);
-		out_put(o, n > 1 ? a[(v >> 6) & 63] : '=');
-		out_put(o, n > 2 ? a[v & 63] : '=');
+		out_write(o, t, protobuf_c_text_write_base64(t, p, take));
 		p += take;
 		n -= take;
 	}
 	out_put(o, '"');
+	TOK_END(o, TOK_STRING);
+	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
+		wipe(t, sizeof t);
 }
 
+/* A number as text, optionally in quotes (a JSON string). */
 static void
 write_signed(Out *o, int64_t v, int quoted)
 {
-	char t[32];
-	int n = snprintf(t, sizeof t, "%" PRId64, v);
+	char t[PROTOBUF_C_TEXT_INT_SIZE];
+	size_t n = protobuf_c_text_write_int64(t, v);
 
+	TOK_BEGIN(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (quoted)
 		out_put(o, '"');
-	out_write(o, t, (size_t) n);
+	out_write(o, t, n);
 	if (quoted)
 		out_put(o, '"');
+	TOK_END(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
 		wipe(t, sizeof t);
 }
@@ -269,51 +304,51 @@ write_signed(Out *o, int64_t v, int quoted)
 static void
 write_unsigned(Out *o, uint64_t v, int quoted)
 {
-	char t[32];
-	int n = snprintf(t, sizeof t, "%" PRIu64, v);
+	char t[PROTOBUF_C_TEXT_INT_SIZE];
+	size_t n = protobuf_c_text_write_uint64(t, v);
 
+	TOK_BEGIN(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (quoted)
 		out_put(o, '"');
-	out_write(o, t, (size_t) n);
+	out_write(o, t, n);
 	if (quoted)
 		out_put(o, '"');
+	TOK_END(o, quoted ? TOK_STRING : TOK_NUMBER);
 	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
 		wipe(t, sizeof t);
 }
 
-/* The shortest text that reads back as the same number. */
+/* true, false, null */
+static void
+write_literal(Out *o, const char *text, TokKind kind)
+{
+	TOK_BEGIN(o, kind);
+	out_str(o, text);
+	TOK_END(o, kind);
+}
+
+/* A float or double. JSON has no NaN or infinity: they are strings. */
 static void
 write_floating(Out *o, double d, int is_float)
 {
-	char t[48];
-	int p, max = is_float ? 9 : 17;
-	const char *point = localeconv()->decimal_point;
-	size_t plen = strlen(point), n;
+	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
+	size_t n;
 
+	TOK_BEGIN(o, isnan(d) || isinf(d) ? TOK_STRING : TOK_NUMBER);
 	if (isnan(d)) {
 		out_str(o, "\"NaN\"");
+		TOK_END(o, TOK_STRING);
 		return;
 	}
 	if (isinf(d)) {
 		out_str(o, d < 0 ? "\"-Infinity\"" : "\"Infinity\"");
+		TOK_END(o, TOK_STRING);
 		return;
 	}
-	for (p = 1; p <= max; p++) {
-		snprintf(t, sizeof t, "%.*g", p, d);
-		if (is_float ? strtof(t, NULL) == (float) d : strtod(t, NULL) == d)
-			break;
-	}
-	n = strlen(t);
-	if (plen > 0 && !(plen == 1 && point[0] == '.')) {
-		char *q = strstr(t, point);
-
-		if (q != NULL) {		/* the locale's point: JSON has '.' */
-			*q = '.';
-			memmove(q + 1, q + plen, n - (size_t) (q - t) - plen + 1);
-			n = strlen(t);
-		}
-	}
+	n = is_float ? protobuf_c_text_write_float(t, (float) d)
+		     : protobuf_c_text_write_double(t, d);
 	out_write(o, t, n);
+	TOK_END(o, TOK_NUMBER);
 	if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
 		wipe(t, sizeof t);
 }
@@ -335,30 +370,36 @@ entry_field(const ProtobufCMessageDescriptor *entry, uint32_t id)
 	return NULL;
 }
 
-/* A string or a message that the struct holds as a ProtobufCBinaryData (see
- * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
-static inline int
-stored_as_binary(const ProtobufCFieldDescriptor *f)
+/* Is `f` a string or message that is stored as a ProtobufCBinaryData
+ * (the field option represented_as_binary_data)? Its `type` is still the
+ * type of the .proto field, which is what the JSON follows. */
+static int
+is_bd(const ProtobufCFieldDescriptor *f)
 {
 	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
-	       (f->type == PROTOBUF_C_TYPE_STRING ||
-		f->type == PROTOBUF_C_TYPE_MESSAGE);
+	       (f->type == PROTOBUF_C_TYPE_STRING || f->type == PROTOBUF_C_TYPE_MESSAGE);
 }
 
+static int write_message(Out *o, const ProtobufCMessage *m);
+
+/* One element of a field `f` that is_bd(): `p` is its ProtobufCBinaryData. */
 static int
-write_binary(Out *o, const ProtobufCFieldDescriptor *f, const ProtobufCBinaryData *bd)
+write_bd_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 {
-	ProtobufCAllocator *alloc =
-		(o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
+	const ProtobufCBinaryData *bd = p;
 	ProtobufCMessage *m;
+	ProtobufCAllocator *alloc;
 	int ok;
 
 	if (f->type == PROTOBUF_C_TYPE_STRING)
-		return write_string(o, bd->len > 0 ? (const char *) bd->data : "",
-				    bd->len);
-	/* a serialized message: it has to be read to be written */
+		return write_string(o, bd->data != NULL ? (const char *) bd->data : "",
+				    bd->data != NULL ? bd->len : 0);
+	/* a message: its serialized form is read back to be written */
+	if (f->descriptor == NULL)
+		return 0;
+	alloc = (o->flags & PROTOBUF_C_JSON_WRITE_SECURE) ? &wiping_allocator : NULL;
 	m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
-				      bd->len > 0 ? bd->data : (const uint8_t *) "");
+				      bd->data != NULL ? bd->data : (const uint8_t *) "");
 	if (m == NULL)
 		return 0;
 	ok = write_message(o, m);
@@ -370,8 +411,8 @@ write_binary(Out *o, const ProtobufCFieldDescriptor *f, const ProtobufCBinaryDat
 static int
 write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 {
-	if (stored_as_binary(f))
-		return write_binary(o, f, p);
+	if (is_bd(f))
+		return write_bd_element(o, f, p);
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_INT32:
 	case PROTOBUF_C_TYPE_SINT32:
@@ -422,7 +463,7 @@ write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 		return 1;
 	}
 	case PROTOBUF_C_TYPE_BOOL:
-		out_str(o, *(const protobuf_c_boolean *) p ? "true" : "false");
+		write_literal(o, *(const protobuf_c_boolean *) p ? "true" : "false", TOK_BOOL);
 		return 1;
 	case PROTOBUF_C_TYPE_ENUM: {
 		int32_t v;
@@ -433,14 +474,14 @@ write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 		    ((const ProtobufCEnumDescriptor *) f->descriptor)->name != NULL &&
 		    strcmp(((const ProtobufCEnumDescriptor *) f->descriptor)->name,
 			   "google.protobuf.NullValue") == 0) {
-			out_str(o, "null");
+			write_literal(o, "null", TOK_NULL);
 			return 1;
 		}
 		if (!(o->flags & PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS) &&
 		    f->descriptor != NULL)
 			ev = protobuf_c_enum_descriptor_get_value(f->descriptor, v);
 		if (ev != NULL)
-			return write_string(o, ev->name, strlen(ev->name));
+			return write_string_token(o, ev->name, strlen(ev->name), TOK_ENUM);
 		write_signed(o, v, 0);
 		return 1;
 	}
@@ -479,22 +520,57 @@ write_element(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 	return 0;
 }
 
-/* "name": */
+/* The length of a name that needs no escape and is no more than ASCII, as the
+ * names of fields are; or (size_t) -1 if it is anything else. */
+static size_t
+plain_name_length(const char *n)
+{
+	size_t len = 0;
+
+	for (; (unsigned char) n[len] >= 0x20 && (unsigned char) n[len] < 0x7f &&
+	       n[len] != '"' && n[len] != '\\'; len++)
+		;
+	return n[len] == '\0' ? len : (size_t) -1;
+}
+
+/* "name" and its colon */
 static void
 write_name(Out *o, const ProtobufCFieldDescriptor *f)
 {
-	const char *n = f->name;
 	int proto = (o->flags & PROTOBUF_C_JSON_WRITE_PROTO_NAMES) != 0;
-	int up = 0;
+	const char *json = proto ? NULL : f->json_name;
+	const char *plain = json != NULL ? json : (proto ? f->name : NULL);
+	size_t len = plain != NULL ? plain_name_length(plain) : (size_t) -1;
 
-	if (!proto && f->json_name != NULL) {
-		write_string(o, f->json_name, strlen(f->json_name));
+	TOK_BEGIN(o, TOK_NAME);
+	if (len != (size_t) -1) {
+		/* the usual case: the name, quoted */
+		if (len + 2 <= sizeof o->buf - o->n) {
+			char *w = o->buf + o->n;
+
+			*w++ = '"';
+			memcpy(w, plain, len);
+			w += len;
+			*w++ = '"';
+			o->n += len + 2;
+		} else {
+			out_put(o, '"');
+			out_write(o, plain, len);
+			out_put(o, '"');
+		}
+	} else if (json != NULL) {		/* a name that has to be escaped */
+		write_quoted(o, json, strlen(json));
 	} else {
+		/* the descriptor does not give the JSON name (older generated code):
+		 * lowerCamelCase, as protoc derives it */
+		const char *n = f->name;
+		int up = 0;
+
 		out_put(o, '"');
 		for (; *n != '\0'; n++) {
 			char c = *n;
 
-			if (!proto) {	/* lowerCamelCase, as protoc derives it */
+			if (!proto) {
 				if (c == '_') {
 					up = 1;
 					continue;
@@ -507,17 +583,16 @@ write_name(Out *o, const ProtobufCFieldDescriptor *f)
 		}
 		out_put(o, '"');
 	}
-	out_put(o, ':');
-	if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
-		out_put(o, ' ');
+	name_end(o);
 }
 
 static int
 zeroish(const ProtobufCFieldDescriptor *f, const void *p)
 {
-	if (stored_as_binary(f)) {
+	if (is_bd(f)) {
 		const ProtobufCBinaryData *bd = p;
 
+		/* a message that is there is not zero, even an empty one */
 		return f->type == PROTOBUF_C_TYPE_MESSAGE
 		       ? bd->data == NULL && bd->len == 0 : bd->len == 0;
 	}
@@ -558,9 +633,8 @@ field_is_written(const Out *o, const ProtobufCMessage *m,
 {
 	const char *member = (const char *) m + f->offset;
 	const char *q = (const char *) m + f->quantifier_offset;
-	int ptr_type = !stored_as_binary(f) &&
-		       (f->type == PROTOBUF_C_TYPE_MESSAGE ||
-			f->type == PROTOBUF_C_TYPE_STRING);
+	int ptr_type = !is_bd(f) && (f->type == PROTOBUF_C_TYPE_MESSAGE ||
+				     f->type == PROTOBUF_C_TYPE_STRING);
 
 	if (f->label == PROTOBUF_C_LABEL_REQUIRED)
 		return 1;
@@ -605,18 +679,18 @@ write_map(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 	if (ed == NULL || (kf = entry_field(ed, 1)) == NULL ||
 	    (vf = entry_field(ed, 2)) == NULL)
 		return 0;
-	out_put(o, '{');
-	o->depth++;
+	open_container(o, '{');
 	for (i = 0; i < n; i++) {
 		const char *kp = (const char *) entries[i] + kf->offset;
 		char t[32];
 
 		begin_item(o, &first);
+		TOK_BEGIN(o, TOK_NAME);
 		switch (kf->type) {
 		case PROTOBUF_C_TYPE_STRING: {
 			const char *s = *(const char *const *) kp;
 
-			if (!write_string(o, s != NULL ? s : "",
+			if (!write_quoted(o, s != NULL ? s : "",
 					  s != NULL ? strlen(s) : 0))
 				return 0;
 			break;
@@ -669,9 +743,7 @@ write_map(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f)
 		}
 		if (o->flags & PROTOBUF_C_JSON_WRITE_SECURE)
 			wipe(t, sizeof t);
-		out_put(o, ':');
-		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
-			out_put(o, ' ');
+		name_end(o);
 		if (!write_element(o, vf, (const char *) entries[i] + vf->offset))
 			return 0;
 	}
@@ -687,7 +759,11 @@ write_array(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	size_t elt;
 	int first = 1;
 
-	switch (stored_as_binary(f) ? PROTOBUF_C_TYPE_BYTES : f->type) {
+	if (is_bd(f)) {
+		elt = sizeof(ProtobufCBinaryData);
+		goto have_elt;
+	}
+	switch (f->type) {
 	case PROTOBUF_C_TYPE_INT32: case PROTOBUF_C_TYPE_SINT32:
 	case PROTOBUF_C_TYPE_SFIXED32: case PROTOBUF_C_TYPE_UINT32:
 	case PROTOBUF_C_TYPE_FIXED32: case PROTOBUF_C_TYPE_FLOAT:
@@ -708,8 +784,8 @@ write_array(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	default:
 		elt = sizeof(void *);
 	}
-	out_put(o, '[');
-	o->depth++;
+have_elt:
+	open_container(o, '[');
 	for (i = 0; i < n; i++) {
 		begin_item(o, &first);
 		if (!write_element(o, f, data + i * elt))
@@ -727,17 +803,14 @@ write_object(Out *o, const ProtobufCMessage *m, const char *type_url)
 	unsigned i;
 	int first = 1;
 
-	/* generated with optimize_for = CODE_SIZE, a message has no field
-	 * names, and so no JSON */
 	if (d == NULL || (d->n_fields > 0 && d->fields[0].name == NULL))
 		return 0;
-	out_put(o, '{');
-	o->depth++;
+	open_container(o, '{');
 	if (type_url != NULL) {
 		begin_item(o, &first);
-		out_str(o, "\"@type\":");
-		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
-			out_put(o, ' ');
+		TOK_BEGIN(o, TOK_NAME);
+		out_str(o, "\"@type\"");
+		name_end(o);
 		if (!write_string(o, type_url, strlen(type_url)))
 			return 0;
 	}
@@ -753,10 +826,9 @@ write_object(Out *o, const ProtobufCMessage *m, const char *type_url)
 			if (!((f->flags & PROTOBUF_C_FIELD_FLAG_MAP) ?
 			      write_map(o, m, f) : write_array(o, m, f)))
 				return 0;
-		} else if (f->type == PROTOBUF_C_TYPE_STRING &&
-			   !stored_as_binary(f) &&
+		} else if (f->type == PROTOBUF_C_TYPE_STRING && !is_bd(f) &&
 			   *(const char *const *) member == NULL) {
-			out_str(o, "\"\"");	/* an empty string that is wanted */
+			write_literal(o, "\"\"", TOK_STRING);	/* an empty string that is wanted */
 		} else if (!write_element(o, f, member)) {
 			return 0;
 		}
@@ -921,8 +993,8 @@ write_value(Out *o, const ProtobufCMessage *m)
 	case 3:
 		return write_element(o, strf, (const char *) m + strf->offset);
 	case 4:
-		out_str(o, *(const protobuf_c_boolean *) ((const char *) m + boolf->offset) ?
-			   "true" : "false");
+		write_literal(o, *(const protobuf_c_boolean *) ((const char *) m + boolf->offset) ?
+				 "true" : "false", TOK_BOOL);
 		return 1;
 	case 5:
 	case 6: {
@@ -931,13 +1003,13 @@ write_value(Out *o, const ProtobufCMessage *m)
 			*(const ProtobufCMessage *const *) ((const char *) m + f->offset);
 
 		if (sub == NULL) {
-			out_str(o, kase == 5 ? "{}" : "[]");
+			write_empty(o, kase == 5 ? '{' : '[');
 			return 1;
 		}
 		return write_message(o, sub);
 	}
 	default:				/* 1, or not set */
-		out_str(o, "null");
+		write_literal(o, "null", TOK_NULL);
 		return 1;
 	}
 }
@@ -962,7 +1034,7 @@ write_any(Out *o, const ProtobufCMessage *m)
 	url = *(const char *const *) ((const char *) m + uf->offset);
 	bd = (const ProtobufCBinaryData *) ((const char *) m + vf->offset);
 	if ((url == NULL || url[0] == '\0') && bd->len == 0) {
-		out_str(o, "{}");
+		write_empty(o, '{');
 		return 1;
 	}
 	slash = url != NULL ? strrchr(url, '/') : NULL;
@@ -981,18 +1053,17 @@ write_any(Out *o, const ProtobufCMessage *m)
 	} else {
 		int first = 1;
 
-		out_put(o, '{');
-		o->depth++;
+		open_container(o, '{');
 		begin_item(o, &first);
-		out_str(o, "\"@type\":");
-		if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
-			out_put(o, ' ');
+		TOK_BEGIN(o, TOK_NAME);
+		out_str(o, "\"@type\"");
+		name_end(o);
 		ok = write_string(o, url, strlen(url));
 		if (ok) {
 			begin_item(o, &first);
-			out_str(o, "\"value\":");
-			if (o->flags & PROTOBUF_C_JSON_WRITE_PRETTY)
-				out_put(o, ' ');
+			TOK_BEGIN(o, TOK_NAME);
+			out_str(o, "\"value\"");
+			name_end(o);
 			ok = write_message(o, inner);
 		}
 		if (ok)
@@ -1007,16 +1078,23 @@ write_message(Out *o, const ProtobufCMessage *m)
 {
 	const ProtobufCMessageDescriptor *d = m->descriptor;
 	const ProtobufCFieldDescriptor *f;
+	JsonWkt kind;
 
 	if (d == NULL || o->depth >= MAX_WRITE_DEPTH)
 		return 0;
-	switch (json_wkt_kind(d)) {
+	switch (kind = json_wkt_kind(d)) {
 	case WKT_TIMESTAMP:
-		return write_timestamp(o, m);
 	case WKT_DURATION:
-		return write_duration(o, m);
-	case WKT_FIELD_MASK:
-		return write_field_mask(o, m);
+	case WKT_FIELD_MASK: {
+		int ok;
+
+		TOK_BEGIN(o, TOK_STRING);
+		ok = kind == WKT_TIMESTAMP ? write_timestamp(o, m) :
+		     kind == WKT_DURATION ? write_duration(o, m) : write_field_mask(o, m);
+		if (ok)
+			TOK_END(o, TOK_STRING);
+		return ok;
+	}
 	case WKT_WRAPPER: {
 		unsigned i;
 
@@ -1044,12 +1122,21 @@ write_message(Out *o, const ProtobufCMessage *m)
 	}
 }
 
+/* The walk of the message: what the writers call from their write(). */
+int
+json_write_walk(Out *o, const ProtobufCMessage *message)
+{
+	return write_message(o, message);
+}
+
 protobuf_c_boolean
 protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 		      const ProtobufCJsonWriteOptions *options)
 {
 	ProtobufCJsonWriteOptions opt;
-	Out o;
+	ProtobufCJsonColors colors;
+	JsonStreamWriter stream;
+	JsonWriter *w = &stream.base;
 	int ok;
 
 	if (message == NULL || buffer == NULL)
@@ -1058,17 +1145,28 @@ protobuf_c_json_write(const ProtobufCMessage *message, ProtobufCBuffer *buffer,
 	if (options != NULL)
 		memcpy(&opt, options,
 		       options->struct_size < sizeof opt ? options->struct_size : sizeof opt);
-	o.buffer = buffer;
-	o.flags = opt.flags;
-	o.depth = 0;
-	o.resolve = opt.resolve;
-	o.resolve_data = opt.resolve_data;
-	o.n = 0;
-	ok = write_message(&o, message);
-	if (ok && (opt.flags & PROTOBUF_C_JSON_WRITE_NEWLINE))
-		out_put(&o, '\n');
-	out_flush(&o);
-	if (opt.flags & PROTOBUF_C_JSON_WRITE_SECURE)
-		wipe(o.buf, sizeof o.buf);
+	if (opt.colors != NULL) {	/* a copy that has every field */
+		memset(&colors, 0, sizeof colors);
+		memcpy(&colors, opt.colors, opt.colors->struct_size < sizeof colors ?
+		       opt.colors->struct_size : sizeof colors);
+		if (colors.reset == NULL)
+			colors.reset = "\033[0m";
+		opt.colors = &colors;
+	}
+	switch (opt.format) {
+	case PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT:
+	case PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY:
+		json_stream_writer_init(&stream, &opt);
+		break;
+	case PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED:
+		w = json_fractured_writer_new(&opt);
+		if (w == NULL)
+			return 0;
+		break;
+	default:
+		return 0;
+	}
+	ok = w->write(w, message, buffer);
+	w->destroy(w);
 	return ok;
 }

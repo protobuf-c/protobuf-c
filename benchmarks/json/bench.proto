@@ -1,0 +1,40 @@
+// The message the benchmarks read and write. Proto3, so that every JSON
+// implementation under test maps it the same way (int64 as strings, bytes as
+// base64, lowerCamelCase names, enums by name).
+syntax = "proto3";
+
+package bench;
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_A = 1;
+  KIND_B = 2;
+  KIND_C = 3;
+}
+
+message Address {
+  string street = 1;
+  string city = 2;
+  string country = 3;
+  int32 postal_code = 4;
+  double latitude = 5;
+  double longitude = 6;
+}
+
+message Record {
+  int64 id = 1;
+  string name = 2;
+  string email = 3;
+  bool active = 4;
+  double score = 5;
+  Kind kind = 6;
+  bytes blob = 7;
+  Address address = 8;
+  repeated string tags = 9;
+  repeated double samples = 10;
+  repeated int32 ints = 11;
+  repeated Address previous_addresses = 12;
+  map<string, int32> counts = 13;
+  uint64 created_micros = 14;
+  string notes = 15;
+}
