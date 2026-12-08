@@ -1,6 +1,7 @@
 # Unreleased
 
 ## What's Changed
+* protobuf-c.c: A selected oneof string is written even when it points at the field's default (or at protobuf_c_empty_string), where it was left out and the receiver saw the oneof unset by @davebenson
 * protobuf-c.c: Unpacking no longer fails when a message with a oneof that is not set occurs twice and is merged by @davebenson
 * protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819

@@ -422,6 +422,23 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/merge-oneof/merge-oneof.proto
 
+# A selected oneof member is written, even at its default
+check_PROGRAMS += \
+	t/oneof-default/oneof-default
+TESTS += \
+	t/oneof-default/oneof-default
+t_oneof_default_oneof_default_SOURCES = \
+	t/oneof-default/oneof-default.c \
+	t/oneof-default/oneof-default.pb-c.c
+t_oneof_default_oneof_default_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/oneof-default/oneof-default.pb-c.c t/oneof-default/oneof-default.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/oneof-default/oneof-default.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/oneof-default/oneof-default.proto
+BUILT_SOURCES += \
+	t/oneof-default/oneof-default.pb-c.c t/oneof-default/oneof-default.pb-c.h
+EXTRA_DIST += \
+	t/oneof-default/oneof-default.proto
+
 # Issue #204
 check_PROGRAMS += \
 	t/issue204/issue204
