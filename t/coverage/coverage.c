@@ -724,6 +724,72 @@ test_packed_length_grows(void)
 	check_packed_int64(200, -1);		/* two bytes either way */
 }
 
+/* A required string or message that is NULL is written as an empty one, by all
+ * three ways of packing, though protobuf_c_message_check() objects to it. */
+static void
+packs_as_empty(const ProtobufCMessage *m)
+{
+	static const uint8_t empty[] = { 0x0a, 0x00 };
+	uint8_t buf[8];
+	Collect c = { { collect }, { 0 }, 0 };
+
+	assert(!protobuf_c_message_check(m));
+	assert(protobuf_c_message_get_packed_size(m) == sizeof empty);
+	assert(protobuf_c_message_pack(m, buf) == sizeof empty);
+	assert(memcmp(buf, empty, sizeof empty) == 0);
+	assert(protobuf_c_message_pack_to_buffer(m, &c.base) == sizeof empty);
+	assert(c.len == sizeof empty && memcmp(c.data, empty, sizeof empty) == 0);
+}
+
+static void
+test_required_null(void)
+{
+	static const uint8_t empty[] = { 0x0a, 0x00 };
+	Foo__TestMessRequiredString s = FOO__TEST_MESS_REQUIRED_STRING__INIT;
+	Foo__TestMessRequiredString *back;
+	Foo__TestMessRequiredMessage msg = FOO__TEST_MESS_REQUIRED_MESSAGE__INIT;
+
+	s.test = NULL;
+	packs_as_empty(&s.base);
+	/* what comes back is the empty string, not NULL */
+	back = foo__test_mess_required_string__unpack(NULL, sizeof empty, empty);
+	assert(back != NULL && back->test != NULL && back->test[0] == 0);
+	foo__test_mess_required_string__free_unpacked(back, NULL);
+
+	msg.test = NULL;
+	packs_as_empty(&msg.base);
+}
+
+/* A submessage of 128 bytes or more: its length takes two bytes, where one was
+ * left for it, so the submessage is moved up. */
+static void
+test_long_submessage(void)
+{
+	Foo__TestMessRequiredMessage m = FOO__TEST_MESS_REQUIRED_MESSAGE__INIT;
+	Foo__TestMessRequiredMessage *back;
+	Foo__SubMess sub = FOO__SUB_MESS__INIT;
+	int32_t rep[100];
+	uint8_t buf[256];
+	size_t size, i;
+
+	for (i = 0; i < 100; i++)
+		rep[i] = (int32_t) i;
+	sub.test = 1;
+	sub.n_rep = 100;
+	sub.rep = rep;		/* two bytes each, with the tag */
+	m.test = &sub;
+	size = foo__test_mess_required_message__get_packed_size(&m);
+	assert(size == 1 + 2 + 202);
+	memset(buf, 0xee, sizeof buf);
+	assert(foo__test_mess_required_message__pack(&m, buf) == size);
+	assert(buf[0] == 0x0a && buf[1] == 0xca && buf[2] == 0x01 && buf[size] == 0xee);
+	back = foo__test_mess_required_message__unpack(NULL, size, buf);
+	assert(back != NULL && back->test->test == 1 && back->test->n_rep == 100);
+	for (i = 0; i < 100; i++)
+		assert(back->test->rep[i] == (int32_t) i);
+	foo__test_mess_required_message__free_unpacked(back, NULL);
+}
+
 int
 main(void)
 {
@@ -740,6 +806,8 @@ main(void)
 	test_empty_required_message();
 	test_required_without_memory();
 	test_packed_length_grows();
+	test_required_null();
+	test_long_submessage();
 	puts("coverage: ok");
 	return 0;
 }
