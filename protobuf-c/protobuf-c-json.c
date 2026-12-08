@@ -978,6 +978,58 @@ store_string(Parse *ps, const ProtobufCFieldDescriptor *f, char *s, size_t n,
 	return 1;
 }
 
+/* A string or a message that the struct holds as a ProtobufCBinaryData (see
+ * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
+static inline int
+stored_as_binary(const ProtobufCFieldDescriptor *f)
+{
+	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	       (f->type == PROTOBUF_C_TYPE_STRING ||
+		f->type == PROTOBUF_C_TYPE_MESSAGE);
+}
+
+static int parse_element(Parse *ps, const ProtobufCFieldDescriptor *f, void *dest);
+
+/* Read the value as for a field that is stored the usual way, then put its
+ * bytes in the ProtobufCBinaryData. */
+static int
+parse_binary(Parse *ps, const ProtobufCFieldDescriptor *f, ProtobufCBinaryData *bd)
+{
+	ProtobufCFieldDescriptor plain = *f;
+	union {
+		char *string;
+		ProtobufCMessage *message;
+	} value;
+	uint8_t *data;
+	size_t n;
+	int rc;
+
+	plain.flags &= ~(uint32_t) PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA;
+	memset(&value, 0, sizeof value);
+	rc = parse_element(ps, &plain, &value);
+	if (rc != 1)
+		return rc;
+	if (f->type == PROTOBUF_C_TYPE_STRING) {
+		bd->len = strlen(value.string);
+		bd->data = bd->len > 0 ? (uint8_t *) value.string : NULL;
+		return 1;
+	}
+	n = protobuf_c_message_get_packed_size(value.message);
+	if (n > 0) {
+		data = arena_alloc(ps->r, n);
+		if (data == NULL)
+			return nomem(ps);
+		protobuf_c_message_pack(value.message, data);
+	} else {
+		/* an empty message that is there */
+		data = f->label == PROTOBUF_C_LABEL_REPEATED
+		       ? NULL : (uint8_t *) protobuf_c_empty_string;
+	}
+	bd->len = n;
+	bd->data = data;
+	return 1;
+}
+
 /*
  * Parse one JSON value as an element of field `f` into `dest`. Returns 1, 0 on
  * error, or 2 if the value is an enum value that is being ignored.
@@ -988,6 +1040,8 @@ parse_element(Parse *ps, const ProtobufCFieldDescriptor *f, void *dest)
 	ProtobufCType type = f->type;
 
 	skip_ws(ps);
+	if (stored_as_binary(f))
+		return parse_binary(ps, f, dest);
 	if (ps->p >= ps->end)
 		return perr(ps, PROTOBUF_C_JSON_ERROR_SYNTAX, "value expected");
 	if (type == PROTOBUF_C_TYPE_MESSAGE) {
@@ -1316,7 +1370,8 @@ done:
 static int
 parse_array(Parse *ps, ProtobufCMessage *msg, const ProtobufCFieldDescriptor *f)
 {
-	Vec v = { NULL, 0, 0, element_size(f->type) };
+	Vec v = { NULL, 0, 0,
+		  element_size(stored_as_binary(f) ? PROTOBUF_C_TYPE_BYTES : f->type) };
 
 	if (*ps->p != '[')
 		return perr(ps, PROTOBUF_C_JSON_ERROR_TYPE,

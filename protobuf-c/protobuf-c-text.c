@@ -1113,6 +1113,52 @@ map_dedupe(Parse *P, Vec *v, MapIndex *mi, const ProtobufCFieldDescriptor *f)
 
 /* ---- fields ---- */
 
+/* A string or a message that the struct holds as a ProtobufCBinaryData (see
+ * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
+static inline int
+stored_as_binary(const ProtobufCFieldDescriptor *f)
+{
+	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	       (f->type == PROTOBUF_C_TYPE_STRING ||
+		f->type == PROTOBUF_C_TYPE_MESSAGE);
+}
+
+/* Read the value as for a field that is stored the usual way, then put its
+ * bytes in the ProtobufCBinaryData. */
+static int
+parse_binary(Parse *P, const ProtobufCFieldDescriptor *f, ProtobufCBinaryData *bd)
+{
+	ProtobufCFieldDescriptor plain = *f;
+	ProtobufCMessage *m;
+	char *s = NULL;
+	uint8_t *data;
+	size_t n;
+	int rc;
+
+	plain.flags &= ~(uint32_t) PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA;
+	if (f->type == PROTOBUF_C_TYPE_STRING) {
+		rc = parse_scalar(P, &plain, &s);
+		if (rc == 1) {
+			bd->len = strlen(s);
+			bd->data = bd->len > 0 ? (uint8_t *) s : NULL;
+		}
+		return rc;
+	}
+	m = parse_message_value(P, f->descriptor);
+	n = protobuf_c_message_get_packed_size(m);
+	if (n > 0) {
+		data = pnew(P, n);
+		protobuf_c_message_pack(m, data);
+	} else {
+		/* an empty message that is there */
+		data = f->label == PROTOBUF_C_LABEL_REPEATED
+		       ? NULL : (uint8_t *) protobuf_c_empty_string;
+	}
+	bd->len = n;
+	bd->data = data;
+	return 1;
+}
+
 /* One value of a repeated field, pushed on its vector. */
 static void
 parse_repeated_element(Parse *P, const ProtobufCFieldDescriptor *f, Vec *v, MapIndex *mi)
@@ -1120,6 +1166,10 @@ parse_repeated_element(Parse *P, const ProtobufCFieldDescriptor *f, Vec *v, MapI
 	void *slot = vec_push(P, v);
 	int rc;
 
+	if (stored_as_binary(f)) {
+		parse_binary(P, f, slot);
+		return;
+	}
 	if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
 		*(ProtobufCMessage **) slot = parse_message_value(P, f->descriptor);
 		if (f->flags & PROTOBUF_C_FIELD_FLAG_MAP)
@@ -1276,7 +1326,8 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 	MapIndex *maps = pnew(P, n * sizeof *maps);
 
 	for (i = 0; i < d->n_fields; i++)
-		vecs[i].elt = element_size(d->fields[i].type);
+		vecs[i].elt = element_size(stored_as_binary(&d->fields[i])
+					   ? PROTOBUF_C_TYPE_BYTES : d->fields[i].type);
 	for (;;) {
 		Tok *t = peek(P);
 		Tok name;
@@ -1362,7 +1413,9 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 						     f->name);
 				}
 				seen[idx] = 1;
-				if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
+				if (stored_as_binary(f)) {
+					rc = parse_binary(P, f, member);
+				} else if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
 					*(ProtobufCMessage **) member = parse_message_value(P, f->descriptor);
 					rc = 1;
 				} else {
