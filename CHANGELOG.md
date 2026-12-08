@@ -1,3 +1,8 @@
+# Unreleased
+
+## What's Changed
+* protobuf-c.c: Unpacking no longer fails when a message with a oneof that is not set occurs twice and is merged by @davebenson
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed

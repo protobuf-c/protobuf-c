@@ -1,0 +1,20 @@
+// A message with a oneof, held by another: when it occurs twice on the wire the
+// two are merged.
+syntax = "proto2";
+
+package merge_oneof;
+
+message Inner {
+  optional int32 plain = 1;
+  oneof choice {
+    int32 number = 2;
+    string text = 3;
+  }
+  oneof other {
+    int32 second = 4;
+  }
+}
+
+message Outer {
+  optional Inner inner = 1;
+}
