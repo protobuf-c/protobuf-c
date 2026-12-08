@@ -127,10 +127,10 @@ on_rsp(const Streaming__Rsp *r, const ProtobufCError *e, void *data)
 
 /* ---- the service ---- */
 
-static const ProtobufCError negative = {
-	PROTOBUF_C_ERROR_INVALID_ARGUMENT, "negative"
-};
-static const ProtobufCError cancelled = { PROTOBUF_C_ERROR_CANCELLED, NULL };
+static const ProtobufCError negative =
+	PROTOBUF_C_ERROR_MAKE(PROTOBUF_C_ERROR_INVALID_ARGUMENT, "negative");
+static const ProtobufCError cancelled =
+	PROTOBUF_C_ERROR_MAKE(PROTOBUF_C_ERROR_CANCELLED, NULL);
 
 static void
 my_unary(Streaming__Counter_AsyncSvc *s, const Streaming__Req *in,
@@ -720,7 +720,8 @@ test_more_streams(void)
 	ProtobufCPullStream *pl;
 	ProtobufCMessage *m;
 	ProtobufCError e;
-	ProtobufCError failure = { PROTOBUF_C_ERROR_UNAVAILABLE, "gone" };
+	ProtobufCError failure =
+		PROTOBUF_C_ERROR_MAKE(PROTOBUF_C_ERROR_UNAVAILABLE, "gone");
 	Streaming__Rsp rsp = STREAMING__RSP__INIT;
 
 	/* NULL allocator: malloc and free */
