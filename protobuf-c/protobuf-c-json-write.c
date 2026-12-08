@@ -581,7 +581,7 @@ field_is_written(const Out *o, const ProtobufCMessage *m,
 		if (ptr_type) {
 			const void *ptr = *(const void *const *) member;
 
-			return ptr != NULL && ptr != f->default_value;
+			return ptr != NULL;	/* selected: written */
 		}
 		return 1;
 	}

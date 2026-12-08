@@ -763,6 +763,25 @@ test_write_more(void)
 		"flags { value: \"f\" } flags { key: true value: \"t\" }");
 }
 
+/* a selected oneof string is written, though it is the field's default */
+static void
+test_write_oneof_at_default(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+
+	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
+	all.text = (char *) protobuf_c_empty_string;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "text: \"\"");
+	{
+		uint8_t pad[32];
+		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+		assert(protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+		assert(out.len == 11 && memcmp(out.data, "{\"text\":\"\"}", 11) == 0);
+		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
+	}
+}
+
 /* Whatever we write, we read back, whichever way it is written. */
 static void
 test_roundtrip(void)
@@ -1004,6 +1023,7 @@ main(void)
 	test_limits_and_abort();
 	test_write();
 	test_write_more();
+	test_write_oneof_at_default();
 	test_roundtrip();
 	test_secure();
 	test_fuzz();
