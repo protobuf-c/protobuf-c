@@ -405,6 +405,23 @@ EXTRA_DIST += \
 	t/registry/group.proto \
 	t/registry/descriptors.c
 
+# Merging a message that has oneofs
+check_PROGRAMS += \
+	t/merge-oneof/merge-oneof
+TESTS += \
+	t/merge-oneof/merge-oneof
+t_merge_oneof_merge_oneof_SOURCES = \
+	t/merge-oneof/merge-oneof.c \
+	t/merge-oneof/merge-oneof.pb-c.c
+t_merge_oneof_merge_oneof_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/merge-oneof/merge-oneof.pb-c.c t/merge-oneof/merge-oneof.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/merge-oneof/merge-oneof.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/merge-oneof/merge-oneof.proto
+BUILT_SOURCES += \
+	t/merge-oneof/merge-oneof.pb-c.c t/merge-oneof/merge-oneof.pb-c.h
+EXTRA_DIST += \
+	t/merge-oneof/merge-oneof.proto
+
 # Issue #204
 check_PROGRAMS += \
 	t/issue204/issue204

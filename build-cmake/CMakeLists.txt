@@ -544,6 +544,14 @@ if(BUILD_PROTOC)
                                ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-coverage protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/merge-oneof/merge-oneof.proto
+                          t/merge-oneof/merge-oneof.pb-c.c
+                          t/merge-oneof/merge-oneof.pb-c.h)
+    add_executable(test-merge-oneof ${TEST_DIR}/merge-oneof/merge-oneof.c
+                   t/merge-oneof/merge-oneof.pb-c.c t/merge-oneof/merge-oneof.pb-c.h)
+    target_include_directories(test-merge-oneof PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-merge-oneof protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -671,6 +679,7 @@ if(BUILD_TESTS)
     add_test(test-text-any test-text-any)
   endif()
   add_test(test-coverage test-coverage)
+  add_test(test-merge-oneof test-merge-oneof)
   add_test(test-version test-version)
   add_test(test-defaults test-defaults)
 
@@ -681,7 +690,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-binary-data test-coverage test-manifest
+      test-issue220 test-issue251 test-binary-data test-coverage test-merge-oneof test-manifest
       test-registry test-registry-parse test-describe test-streaming
       test-sync-service test-json test-text test-version
       PROPERTIES
