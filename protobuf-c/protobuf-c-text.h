@@ -35,7 +35,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "protobuf-c.h"
+#include <protobuf-c/protobuf-c.h>
 #include "protobuf-c-json.h"
 
 PROTOBUF_C__BEGIN_DECLS

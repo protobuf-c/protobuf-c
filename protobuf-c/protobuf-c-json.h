@@ -35,7 +35,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "protobuf-c.h"
+#include <protobuf-c/protobuf-c.h>
 #include <protobuf-c/protobuf-c-secure-buffer.h>
 
 PROTOBUF_C__BEGIN_DECLS
@@ -235,7 +235,14 @@ typedef enum {
 	/** Accept exactly one value: anything but whitespace after it is an
 	 *  error (::PROTOBUF_C_JSON_ERROR_TRAILING), and so is no value at all,
 	 *  when the input is finished. */
-	PROTOBUF_C_JSON_READER_SINGLE_VALUE = (1 << 3)
+	PROTOBUF_C_JSON_READER_SINGLE_VALUE = (1 << 3),
+	/** Skip comments, `/` `*` ... `*` `/` and `//` to the end of the line, wherever
+	 *  white space may be (not inside a string or a number, and a comment
+	 *  separates tokens like white space does). Not JSON, but what config
+	 *  files often hold. Without this flag a '/' is a syntax error. A
+	 *  comment that is not closed when the input is finished is
+	 *  ::PROTOBUF_C_JSON_ERROR_INCOMPLETE; a `//` comment may end the input. */
+	PROTOBUF_C_JSON_READER_SKIP_COMMENTS = (1 << 4)
 } ProtobufCJsonReaderFlag;
 
 /**
@@ -295,6 +302,30 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *reader,
 			    const void *data, size_t len);
 
 /**
+ * Read one message from a buffer that holds all of it (a document), the quick
+ * way: no state is kept between calls. The result is the message, valid until
+ * the next call of this function or of protobuf_c_json_reader_feed() on this
+ * reader, or until the reader is freed (do not free it); the reader's own
+ * buffers are reused, so that when they are big enough nothing is allocated.
+ *
+ * If `end` is not NULL, it is set to the byte after the closing '}', and
+ * what follows is left: call again from there for the next document (white
+ * space before a document is skipped). When only white space is left it
+ * returns NULL with no error and `*end` at the end of the buffer.
+ * If `end` is NULL, the buffer must hold the one document and nothing but
+ * white space after it (::PROTOBUF_C_JSON_ERROR_TRAILING).
+ *
+ * NULL with an error (see protobuf_c_json_reader_error(); the offset and line
+ * are in `data`) for bad input; after that the reader fails every call. It
+ * cannot be used while a protobuf_c_json_reader_feed() value is half read.
+ * The options need no `on_message` if only this function is used.
+ */
+PROTOBUF_C__API
+const ProtobufCMessage *
+protobuf_c_json_reader_feed_document(ProtobufCJsonReader *reader,
+				     const char *data, size_t len, const char **end);
+
+/**
  * Tell the reader the input has ended. Returns false if a value is
  * unfinished (::PROTOBUF_C_JSON_ERROR_INCOMPLETE) or, for a reader with
  * ::PROTOBUF_C_JSON_READER_SINGLE_VALUE, if there was none.
@@ -302,6 +333,18 @@ protobuf_c_json_reader_feed(ProtobufCJsonReader *reader,
 PROTOBUF_C__API
 protobuf_c_boolean
 protobuf_c_json_reader_finish(ProtobufCJsonReader *reader);
+
+/**
+ * Make the reader ready for a new input, as if it were just made: the error,
+ * a half read value, the position (offsets, lines) and the count of values
+ * are forgotten, so a reader that failed can be used again. The memory that
+ * it has grown for the messages is kept (wiped, for a SECURE reader), so the
+ * next messages need no allocation. The message that
+ * protobuf_c_json_reader_feed_document() returned is gone.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_json_reader_reset(ProtobufCJsonReader *reader);
 
 /** The error of the last call that returned false, or code NONE. Valid until
  *  the reader is freed. */
@@ -330,7 +373,7 @@ protobuf_c_json_reader_free(ProtobufCJsonReader *reader);
 uint8_t pad[256];
 ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 ProtobufCJsonWriteOptions o = PROTOBUF_C_JSON_WRITE_OPTIONS_INIT;
-o.flags = PROTOBUF_C_JSON_WRITE_PRETTY;
+o.format = PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY;
 if (protobuf_c_json_write(&msg.base, (ProtobufCBuffer *) &out, &o))
         fwrite(out.data, 1, out.len, stdout);
 PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
@@ -339,30 +382,187 @@ PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
  * @{
  */
 
+/** How the text is laid out. */
 typedef enum {
-	/** Indent with two spaces and put each member and element on a line.
-	 *  The default is compact: no white space at all. */
-	PROTOBUF_C_JSON_WRITE_PRETTY = (1 << 0),
+	/** No white space at all. The default. */
+	PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT = 0,
+	/** Indent with two spaces and put each member and element on a line. */
+	PROTOBUF_C_JSON_WRITE_FORMAT_PRETTY = 1,
+	/**
+	 * The layout of FracturedJson (https://github.com/j-brooke/FracturedJson):
+	 * short arrays and objects stay on one line, long arrays of numbers fill
+	 * lines like text, and arrays of similar objects or arrays become tables
+	 * with aligned columns; everything else is indented, one member to a
+	 * line. Set ::ProtobufCJsonWriteOptions::fractured to tune it. This
+	 * format needs the whole document before it can write any of it, so it
+	 * is slower than the others and uses memory in proportion to the output.
+	 */
+	PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED = 2
+} ProtobufCJsonWriteFormat;
+
+/** Where the commas of a table go (::ProtobufCJsonFracturedOptions::table_comma_placement). */
+typedef enum {
+	/** Right after the value, except in a column of numbers. */
+	PROTOBUF_C_JSON_COMMA_BEFORE_PADDING_EXCEPT_NUMBERS = 0,
+	/** Right after the value. */
+	PROTOBUF_C_JSON_COMMA_BEFORE_PADDING = 1,
+	/** After the padding, so the commas line up in a column. */
+	PROTOBUF_C_JSON_COMMA_AFTER_PADDING = 2
+} ProtobufCJsonCommaPlacement;
+
+/** How numbers in a table column or a compact multiline array line up (::ProtobufCJsonFracturedOptions::number_alignment). */
+typedef enum {
+	/** The decimal points (or the `e` of a number without one) line up. The numbers are written as they are. */
+	PROTOBUF_C_JSON_NUMBER_ALIGN_DECIMAL = 0,
+	/** Left-aligned. */
+	PROTOBUF_C_JSON_NUMBER_ALIGN_LEFT = 1,
+	/** Right-aligned. */
+	PROTOBUF_C_JSON_NUMBER_ALIGN_RIGHT = 2,
+	/** Rewritten with the same number of digits after the decimal point and lined up. Changes the text
+	 *  (3 becomes 3.0000, though it is the same number), and falls back to left alignment for a
+	 *  column with a number that has too many digits or needs an exponent. */
+	PROTOBUF_C_JSON_NUMBER_ALIGN_NORMALIZE = 3
+} ProtobufCJsonNumberAlignment;
+
+/** The line ends of the fractured format. */
+typedef enum {
+	PROTOBUF_C_JSON_EOL_LF = 0,
+	PROTOBUF_C_JSON_EOL_CRLF = 1
+} ProtobufCJsonEol;
+
+typedef enum {
+	/** A space inside the brackets of an array or object that holds only
+	 *  numbers, strings, and empty arrays and objects: `[ 1, 2 ]`. */
+	PROTOBUF_C_JSON_FRACTURED_SIMPLE_BRACKET_PADDING = (1 << 0),
+	/** A space inside the brackets of an array or object that holds non-empty arrays or objects. */
+	PROTOBUF_C_JSON_FRACTURED_NESTED_BRACKET_PADDING = (1 << 1),
+	/** A space after a colon. */
+	PROTOBUF_C_JSON_FRACTURED_COLON_PADDING = (1 << 2),
+	/** A space after a comma. */
+	PROTOBUF_C_JSON_FRACTURED_COMMA_PADDING = (1 << 3),
+	/** Put the colon right after a member name, and the alignment padding after it: `name:   value`. By default the colons line up. */
+	PROTOBUF_C_JSON_FRACTURED_COLON_BEFORE_PADDING = (1 << 4),
+	/** A run of rows of an array or object may be a table even if others around it cannot. */
+	PROTOBUF_C_JSON_FRACTURED_ALLOW_TABLE_SEGMENTS = (1 << 5),
+	/** The first child of an expanded array or object goes on the line of its opening bracket, when it then starts where it would on the next line. Not with tabs. */
+	PROTOBUF_C_JSON_FRACTURED_COLLAPSE_OPENING_BRACKETS = (1 << 6),
+	/** The closing bracket of an expanded array or object goes on the line of its last child, if the line is not too long. */
+	PROTOBUF_C_JSON_FRACTURED_COLLAPSE_CLOSING_BRACKETS = (1 << 7),
+	/** Indent with a tab per level instead of spaces (`indent_spaces` is still used to measure lines). */
+	PROTOBUF_C_JSON_FRACTURED_USE_TAB_TO_INDENT = (1 << 8)
+} ProtobufCJsonFracturedFlag;
+
+/**
+ * Settings of ::PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED, which are those of
+ * FracturedJson that apply to a message (it has no comments or blank lines
+ * to keep). Start from ::PROTOBUF_C_JSON_FRACTURED_OPTIONS_INIT, which has
+ * FracturedJson's defaults, and change what you want; the zero of a field is
+ * not its default. "Complexity" is how deeply a value nests: a number, string,
+ * or empty array or object is 0, and others are 1 more than their most
+ * complex child.
+ */
+typedef struct {
+	/** sizeof(ProtobufCJsonFracturedOptions). */
+	size_t struct_size;
+	/** Zero or more ::ProtobufCJsonFracturedFlag. */
+	unsigned flags;
+	/** The longest line, with indentation, when several values share a line. A single value may be longer. (120) */
+	int max_total_line_length;
+	/** The most complex array or object that may go on one line; 0 turns that off. (2) */
+	int max_inline_complexity;
+	/** The most complex array that may fill lines with several items each (the "compact multiline" form); 0 turns that off. (2) */
+	int max_compact_array_complexity;
+	/** The most complex row of a table; 0: rows are plain values; -1 turns tables off. (2) */
+	int max_table_row_complexity;
+	/** Member names of an expanded object are lined up if their lengths differ by no more than this. (16) */
+	int max_prop_name_padding;
+	/** At least this many items to a line of a compact multiline array (a guide, not a rule). (3) */
+	int min_compact_array_row_items;
+	/** Arrays and objects at this depth and above are always expanded: 0 is the message only, 1 the message and its children; -1 off. (-1) */
+	int always_expand_depth;
+	/** Spaces to a level of indentation (also what a tab counts as). (4) */
+	int indent_spaces;
+	/** ::ProtobufCJsonCommaPlacement. */
+	ProtobufCJsonCommaPlacement table_comma_placement;
+	/** ::ProtobufCJsonNumberAlignment. */
+	ProtobufCJsonNumberAlignment number_alignment;
+	/** ::ProtobufCJsonEol. */
+	ProtobufCJsonEol eol;
+	/** Written at the start of every line before the indentation; NULL for none. If it holds more than white space the output is not JSON. */
+	const char *prefix_string;
+} ProtobufCJsonFracturedOptions;
+
+/** FracturedJson's defaults: NESTED_BRACKET_PADDING, COLON_PADDING and COMMA_PADDING. */
+#define PROTOBUF_C_JSON_FRACTURED_OPTIONS_INIT \
+	{ sizeof(ProtobufCJsonFracturedOptions), \
+	  PROTOBUF_C_JSON_FRACTURED_NESTED_BRACKET_PADDING | PROTOBUF_C_JSON_FRACTURED_COLON_PADDING | \
+	  PROTOBUF_C_JSON_FRACTURED_COMMA_PADDING, \
+	  120, 2, 2, 2, 16, 3, -1, 4, \
+	  PROTOBUF_C_JSON_COMMA_BEFORE_PADDING_EXCEPT_NUMBERS, PROTOBUF_C_JSON_NUMBER_ALIGN_DECIMAL, \
+	  PROTOBUF_C_JSON_EOL_LF, NULL }
+
+typedef enum {
 	/** Also write the fields that are not set and have no presence: the
 	 *  zero of a proto3 scalar, an empty string, and empty repeated fields
 	 *  and maps. Unset messages and optional fields are still left out. */
-	PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS = (1 << 1),
+	PROTOBUF_C_JSON_WRITE_EMIT_DEFAULTS = (1 << 0),
 	/** Use the field names of the .proto file (`snake_case`) instead of the
 	 *  JSON names. The reader takes either. */
-	PROTOBUF_C_JSON_WRITE_PROTO_NAMES = (1 << 2),
+	PROTOBUF_C_JSON_WRITE_PROTO_NAMES = (1 << 1),
 	/** Write enums as numbers instead of names. */
-	PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS = (1 << 3),
+	PROTOBUF_C_JSON_WRITE_ENUMS_AS_NUMBERS = (1 << 2),
 	/** End with a newline, which makes a sequence of writes JSON lines
-	 *  (use it without ::PROTOBUF_C_JSON_WRITE_PRETTY). */
-	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 4),
+	 *  (use it with ::PROTOBUF_C_JSON_WRITE_FORMAT_COMPACT). */
+	PROTOBUF_C_JSON_WRITE_NEWLINE = (1 << 3),
 	/** Overwrite with zeros, before returning, the memory the writer used
 	 *  besides the output: its staging buffer, the scratch it formats
 	 *  numbers in, and the copies it makes of the messages inside an `Any`.
 	 *  The output goes to your buffer, which is yours to protect: see
 	 *  ::ProtobufCSecureBuffer. The C library's own internals (what
 	 *  snprintf() used) and the registers are out of reach. */
-	PROTOBUF_C_JSON_WRITE_SECURE = (1 << 5)
+	PROTOBUF_C_JSON_WRITE_SECURE = (1 << 4),
+	/** Write every character beyond ASCII in a name or string as `\uXXXX`,
+	 *  and as a surrogate pair of them beyond U+FFFF, so the message's text
+	 *  is all ASCII. (::ProtobufCJsonFracturedOptions::prefix_string is
+	 *  written as it is.) */
+	PROTOBUF_C_JSON_WRITE_ASCII = (1 << 5)
 } ProtobufCJsonWriteFlag;
+
+/**
+ * Colors for output that goes to a terminal (::ProtobufCJsonWriteOptions::colors).
+ * Each string is written before the tokens of its kind, and `reset` after
+ * each; they are usually ANSI sequences, but are written as they are. A NULL
+ * one leaves its kind alone. They count for nothing in the widths of the
+ * fractured format. Colored output is not JSON. Whether to color (is the output
+ * a terminal? is NO_COLOR set?) is for the caller to decide.
+ *
+ * Values are colored by how they are written: a 64-bit integer, which is a
+ * JSON string, and "NaN" and "Infinity" are `string`; an enum written as a
+ * number is `number`.
+ */
+typedef struct {
+	/** sizeof(ProtobufCJsonColors). */
+	size_t struct_size;
+	/** Member names and map keys. */
+	const char *name;
+	/** Strings, except the names of enum values. */
+	const char *string;
+	/** The names of enum values. */
+	const char *enum_name;
+	const char *number;
+	/** true and false. */
+	const char *boolean;
+	const char *null;
+	/** Brackets, colons and commas. */
+	const char *punctuation;
+	/** Ends a color; NULL means "\033[0m". */
+	const char *reset;
+} ProtobufCJsonColors;
+
+/** A set of ANSI colors. */
+#define PROTOBUF_C_JSON_COLORS_INIT \
+	{ sizeof(ProtobufCJsonColors), "\033[1;34m", "\033[32m", "\033[36m", \
+	  "\033[33m", "\033[35m", "\033[90m", "\033[1m", "\033[0m" }
 
 /** Settings for protobuf_c_json_write(). Set `struct_size` (the _INIT macro
  *  does) and leave the fields you do not use zero. */
@@ -371,10 +571,16 @@ typedef struct {
 	size_t struct_size;
 	/** Zero or more ::ProtobufCJsonWriteFlag, or'd together. */
 	unsigned flags;
+	/** The layout of the text (::ProtobufCJsonWriteFormat). */
+	ProtobufCJsonWriteFormat format;
+	/** Settings of ::PROTOBUF_C_JSON_WRITE_FORMAT_FRACTURED; NULL for the defaults. */
+	const ProtobufCJsonFracturedOptions *fractured;
 	/** Finds the types of `Any` messages (see ::ProtobufCJsonResolveFn);
 	 *  without it, an `Any` that holds something cannot be written. */
 	ProtobufCJsonResolveFn resolve;
 	void *resolve_data;
+	/** If not NULL, color the output. */
+	const ProtobufCJsonColors *colors;
 } ProtobufCJsonWriteOptions;
 
 #define PROTOBUF_C_JSON_WRITE_OPTIONS_INIT { sizeof(ProtobufCJsonWriteOptions) }

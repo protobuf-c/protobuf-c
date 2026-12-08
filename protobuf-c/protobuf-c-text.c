@@ -44,6 +44,7 @@
 #include <string.h>
 
 #include "protobuf-c-text.h"
+#include "protobuf-c-text-read-helpers.h"
 
 #define DEFAULT_MAX_DEPTH 100
 #define DEFAULT_MAX_SIZE ((size_t) 64 << 20)
@@ -295,18 +296,38 @@ peekc(const Parse *P, size_t k)
 static void
 skip_space(Parse *P)
 {
-	for (;;) {
-		int c = peekc(P, 0);
+	const char *p = P->p, *end = P->end;
 
-		if (c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r') {
-			P->p++;
+	while (p < end) {
+		char c = *p;
+
+		if (c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\v' || c == '\f') {
+			p++;
 		} else if (c == '#') {
-			while (peekc(P, 0) != -1 && peekc(P, 0) != '\n')
-				P->p++;
+			while (p < end && *p != '\n')
+				p++;
 		} else {
-			return;
+			break;
 		}
 	}
+	P->p = p;
+}
+
+/* Skip the decimal digits at P->p; the value of the first 19 (all of them,
+ * if there are no more) is added to *v, which is the number so far. */
+static void
+skip_digits(Parse *P, uint64_t *v)
+{
+	const char *p = P->p, *end = P->end;
+	uint64_t x = v != NULL ? *v : 0;
+
+	while (p < end && (unsigned) (unsigned char) *p - '0' <= 9) {
+		x = x * 10 + (unsigned) (*p - '0');
+		p++;
+	}
+	if (v != NULL)
+		*v = x;
+	P->p = p;
 }
 
 static size_t
@@ -466,9 +487,13 @@ static double
 text_to_double(const char *t, size_t n)
 {
 	char buf[128];
-	const char *point = localeconv()->decimal_point;
+	const char *point;
 	size_t i;
+	double d;
 
+	if (protobuf_c_text_read_double_fast(t, n, &d))
+		return d;
+	point = localeconv()->decimal_point;
 	if (n >= sizeof buf)
 		return HUGE_VAL;
 	for (i = 0; i < n; i++)
@@ -501,14 +526,13 @@ lex_number(Parse *P, Tok *t)
 		t->base = 16;
 	} else {
 		int leading_zero = peekc(P, 0) == '0' && is_digit(peekc(P, 1));
+		uint64_t dec = 0;	/* the digits as a number: right if there are at most 19 */
 
-		while (is_digit(peekc(P, 0)))
-			P->p++;
+		skip_digits(P, &dec);
 		if (peekc(P, 0) == '.') {
 			is_float = 1;
 			P->p++;
-			while (is_digit(peekc(P, 0)))
-				P->p++;
+			skip_digits(P, NULL);
 		}
 		if (peekc(P, 0) == 'e' || peekc(P, 0) == 'E') {
 			int k = 1;
@@ -518,8 +542,7 @@ lex_number(Parse *P, Tok *t)
 			if (is_digit(peekc(P, k))) {
 				is_float = 1;
 				P->p += k;
-				while (is_digit(peekc(P, 0)))
-					P->p++;
+				skip_digits(P, NULL);
 			}
 		}
 		if (is_float) {
@@ -539,6 +562,12 @@ lex_number(Parse *P, Tok *t)
 			const char *q;
 			int octal = start[0] == '0' && P->p - start > 1;
 
+			if (!octal && P->p - start <= 19) {	/* it cannot overflow */
+				t->kind = T_INT;
+				t->ival = dec;
+				t->base = 10;
+				goto done;
+			}
 			for (q = start; q < P->p; q++) {
 				unsigned d = (unsigned) (*q - '0');
 
@@ -553,6 +582,7 @@ lex_number(Parse *P, Tok *t)
 			t->base = octal ? 8 : 10;
 		}
 	}
+done:
 	if (is_alpha(peekc(P, 0)) || is_digit(peekc(P, 0)))
 		fail(P, PROTOBUF_C_TEXT_ERROR_SYNTAX, (size_t) (P->p - P->base),
 		     "a number is followed by letters");
@@ -573,8 +603,11 @@ lex(Parse *P, Tok *t)
 		return;
 	}
 	if (is_alpha(c)) {
-		while (is_alpha(peekc(P, 0)) || is_digit(peekc(P, 0)))
-			P->p++;
+		const char *p = P->p + 1, *end = P->end;
+
+		while (p < end && (is_alpha((unsigned char) *p) || is_digit((unsigned char) *p)))
+			p++;
+		P->p = p;
 		t->kind = T_IDENT;
 	} else if (is_digit(c) || (c == '.' && is_digit(peekc(P, 1)))) {
 		lex_number(P, t);
@@ -674,6 +707,16 @@ vec_push(Parse *P, Vec *v)
 		v->cap = cap;
 	}
 	return v->data + v->n++ * v->elt;
+}
+
+/* Is `f` a string or message that is stored as a ProtobufCBinaryData
+ * (the field option represented_as_binary_data)? Its `type` is still the
+ * type of the .proto field, which is what the text follows. */
+static int
+is_bd(const ProtobufCFieldDescriptor *f)
+{
+	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
+	       (f->type == PROTOBUF_C_TYPE_STRING || f->type == PROTOBUF_C_TYPE_MESSAGE);
 }
 
 static size_t
@@ -969,12 +1012,19 @@ parse_scalar(Parse *P, const ProtobufCFieldDescriptor *f, void *dest)
 		if (t.kind != T_STRING)
 			fail(P, PROTOBUF_C_TEXT_ERROR_TYPE, t.off, "field %s: a string is expected",
 			     f->name);
-		if (memchr(t.sval, '\0', t.slen) != NULL)
+		if (!is_bd(f) && memchr(t.sval, '\0', t.slen) != NULL)
 			fail(P, PROTOBUF_C_TEXT_ERROR_UTF8, t.off, "field %s: NUL in a string",
 			     f->name);
 		if (field_checks_utf8(f) && !protobuf_c_validate_utf8(t.slen, t.sval))
 			fail(P, PROTOBUF_C_TEXT_ERROR_UTF8, t.off, "field %s: invalid UTF-8",
 			     f->name);
+		if (is_bd(f)) {		/* a length and the text, which may hold NULs */
+			ProtobufCBinaryData *bd = dest;
+
+			bd->len = t.slen;
+			bd->data = t.slen > 0 ? (uint8_t *) t.sval : NULL;
+			return 1;
+		}
 		*(char **) dest = t.sval;
 		return 1;
 	}
@@ -1111,53 +1161,33 @@ map_dedupe(Parse *P, Vec *v, MapIndex *mi, const ProtobufCFieldDescriptor *f)
 	mi->slots[i] = v->n;		/* index + 1 of the fresh one */
 }
 
-/* ---- fields ---- */
-
-/* A string or a message that the struct holds as a ProtobufCBinaryData (see
- * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
-static inline int
-stored_as_binary(const ProtobufCFieldDescriptor *f)
+/* A message value of field `f`, stored in `dest`: as a pointer to the
+ * message, or, for a field that is_bd(), serialized. */
+static void
+parse_message_into(Parse *P, const ProtobufCFieldDescriptor *f, void *dest)
 {
-	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
-	       (f->type == PROTOBUF_C_TYPE_STRING ||
-		f->type == PROTOBUF_C_TYPE_MESSAGE);
-}
-
-/* Read the value as for a field that is stored the usual way, then put its
- * bytes in the ProtobufCBinaryData. */
-static int
-parse_binary(Parse *P, const ProtobufCFieldDescriptor *f, ProtobufCBinaryData *bd)
-{
-	ProtobufCFieldDescriptor plain = *f;
-	ProtobufCMessage *m;
-	char *s = NULL;
-	uint8_t *data;
+	ProtobufCMessage *m = parse_message_value(P, f->descriptor);
+	ProtobufCBinaryData *bd = dest;
 	size_t n;
-	int rc;
+	uint8_t *buf = NULL;
 
-	plain.flags &= ~(uint32_t) PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA;
-	if (f->type == PROTOBUF_C_TYPE_STRING) {
-		rc = parse_scalar(P, &plain, &s);
-		if (rc == 1) {
-			bd->len = strlen(s);
-			bd->data = bd->len > 0 ? (uint8_t *) s : NULL;
-		}
-		return rc;
+	if (!is_bd(f)) {
+		*(ProtobufCMessage **) dest = m;
+		return;
 	}
-	m = parse_message_value(P, f->descriptor);
 	n = protobuf_c_message_get_packed_size(m);
 	if (n > 0) {
-		data = pnew(P, n);
-		protobuf_c_message_pack(m, data);
-	} else {
+		buf = pnew(P, n);
+		protobuf_c_message_pack(m, buf);
+	} else if (f->label != PROTOBUF_C_LABEL_REPEATED) {
 		/* an empty message that is there */
-		data = f->label == PROTOBUF_C_LABEL_REPEATED
-		       ? NULL : (uint8_t *) protobuf_c_empty_string;
+		buf = (uint8_t *) protobuf_c_empty_string;
 	}
 	bd->len = n;
-	bd->data = data;
-	return 1;
+	bd->data = buf;
 }
+
+/* ---- fields ---- */
 
 /* One value of a repeated field, pushed on its vector. */
 static void
@@ -1166,12 +1196,8 @@ parse_repeated_element(Parse *P, const ProtobufCFieldDescriptor *f, Vec *v, MapI
 	void *slot = vec_push(P, v);
 	int rc;
 
-	if (stored_as_binary(f)) {
-		parse_binary(P, f, slot);
-		return;
-	}
 	if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
-		*(ProtobufCMessage **) slot = parse_message_value(P, f->descriptor);
+		parse_message_into(P, f, slot);
 		if (f->flags & PROTOBUF_C_FIELD_FLAG_MAP)
 			map_dedupe(P, v, mi, f);
 		return;
@@ -1326,8 +1352,8 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 	MapIndex *maps = pnew(P, n * sizeof *maps);
 
 	for (i = 0; i < d->n_fields; i++)
-		vecs[i].elt = element_size(stored_as_binary(&d->fields[i])
-					   ? PROTOBUF_C_TYPE_BYTES : d->fields[i].type);
+		vecs[i].elt = is_bd(&d->fields[i]) ? sizeof(ProtobufCBinaryData)
+							      : element_size(d->fields[i].type);
 	for (;;) {
 		Tok *t = peek(P);
 		Tok name;
@@ -1413,10 +1439,8 @@ parse_fields(Parse *P, const ProtobufCMessageDescriptor *d, ProtobufCMessage *ms
 						     f->name);
 				}
 				seen[idx] = 1;
-				if (stored_as_binary(f)) {
-					rc = parse_binary(P, f, member);
-				} else if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
-					*(ProtobufCMessage **) member = parse_message_value(P, f->descriptor);
+				if (f->type == PROTOBUF_C_TYPE_MESSAGE) {
+					parse_message_into(P, f, member);
 					rc = 1;
 				} else {
 					rc = parse_scalar(P, f, member);

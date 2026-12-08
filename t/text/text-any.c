@@ -3,12 +3,12 @@
  * (Timestamp, Struct...), and Any, which is also written expanded.
  */
 
-#include <assert.h>
+#include "t/test-assert.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c/protobuf-c-text.h"
+#include <protobuf-c/protobuf-c-text.h>
 #include "t/json/json-wkt.pb-c.h"
 #include "t/json/json.pb-c.h"
 
@@ -38,7 +38,7 @@ keep(const ProtobufCMessage *m, void *data)
 	if (g->w != NULL)
 		json_wkt__w__free_unpacked(g->w, NULL);
 	g->w = json_wkt__w__unpack(NULL, len, b);
-	assert(g->w != NULL);
+	test_assert(g->w != NULL);
 	free(b);
 	g->calls++;
 	return 1;
@@ -74,7 +74,7 @@ write_w(const ProtobufCMessage *m, unsigned flags, int resolver)
 		o.resolve = protobuf_c_json_resolve_in_list;
 		o.resolve_data = (void *) &list;
 	}
-	assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
+	test_assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
 	rv = malloc(out.len + 1);
 	memcpy(rv, out.data, out.len);
 	rv[out.len] = '\0';
@@ -89,17 +89,17 @@ test_ordinary_messages(void)
 	ProtobufCTextError err;
 
 	/* the well-known types have no form of their own in text */
-	assert(read_w("ts { seconds: 1700000000 nanos: 5 } dur { seconds: -1 nanos: -5 } "
+	test_assert(read_w("ts { seconds: 1700000000 nanos: 5 } dur { seconds: -1 nanos: -5 } "
 		      "i32 { value: 7 } str { value: \"s\" } mask { paths: \"a.b\" paths: \"c\" } "
 		      "st { fields { key: \"k\" value { list_value { values { number_value: 1.5 } "
 		      "values { null_value: NULL_VALUE } } } } } val { string_value: \"v\" }",
 		      0, 0, &g, &err));
-	assert(g.w->ts->seconds == 1700000000 && g.w->ts->nanos == 5);
-	assert(g.w->dur->seconds == -1 && g.w->dur->nanos == -5);
-	assert(g.w->i32->value == 7 && strcmp(g.w->str->value, "s") == 0);
-	assert(g.w->mask->n_paths == 2 && strcmp(g.w->mask->paths[1], "c") == 0);
-	assert(g.w->st->n_fields == 1 && g.w->st->fields[0]->value->list_value->n_values == 2);
-	assert(g.w->val->kind_case == GOOGLE__PROTOBUF__VALUE__KIND_STRING_VALUE);
+	test_assert(g.w->ts->seconds == 1700000000 && g.w->ts->nanos == 5);
+	test_assert(g.w->dur->seconds == -1 && g.w->dur->nanos == -5);
+	test_assert(g.w->i32->value == 7 && strcmp(g.w->str->value, "s") == 0);
+	test_assert(g.w->mask->n_paths == 2 && strcmp(g.w->mask->paths[1], "c") == 0);
+	test_assert(g.w->st->n_fields == 1 && g.w->st->fields[0]->value->list_value->n_values == 2);
+	test_assert(g.w->val->kind_case == GOOGLE__PROTOBUF__VALUE__KIND_STRING_VALUE);
 	json_wkt__w__free_unpacked(g.w, NULL);
 	{
 		Google__Protobuf__Timestamp ts = GOOGLE__PROTOBUF__TIMESTAMP__INIT;
@@ -107,8 +107,8 @@ test_ordinary_messages(void)
 		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
 
 		ts.seconds = 5;
-		assert(protobuf_c_text_write(&ts.base, (ProtobufCBuffer *) &out, NULL));
-		assert(out.len == 11 && memcmp(out.data, "seconds: 5\n", 11) == 0);
+		test_assert(protobuf_c_text_write(&ts.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(out.len == 11 && memcmp(out.data, "seconds: 5\n", 11) == 0);
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
 }
@@ -124,23 +124,23 @@ test_any(void)
 		"any { [type.googleapis.com/json_wkt.Payload] { name: \"nm\" n: 7 } }";
 
 	/* expanded */
-	assert(read_w(expanded, 0, 1, &g, &err));
-	assert(strcmp(g.w->any->type_url, "type.googleapis.com/json_wkt.Payload") == 0);
+	test_assert(read_w(expanded, 0, 1, &g, &err));
+	test_assert(strcmp(g.w->any->type_url, "type.googleapis.com/json_wkt.Payload") == 0);
 	p = json_wkt__payload__unpack(NULL, g.w->any->value.len, g.w->any->value.data);
-	assert(p != NULL && strcmp(p->name, "nm") == 0 && p->n == 7);
+	test_assert(p != NULL && strcmp(p->name, "nm") == 0 && p->n == 7);
 	json_wkt__payload__free_unpacked(p, NULL);
 	/* written expanded, and as it was read */
 	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 1);
-	assert(strcmp(text, "any { [type.googleapis.com/json_wkt.Payload] { name: \"nm\" n: 7 } }") == 0);
+	test_assert(strcmp(text, "any { [type.googleapis.com/json_wkt.Payload] { name: \"nm\" n: 7 } }") == 0);
 	free(text);
 	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY, 1);
-	assert(strcmp(text, "any {\n  [type.googleapis.com/json_wkt.Payload] {\n    name: \"nm\"\n    n: 7\n  }\n}\n") == 0);
+	test_assert(strcmp(text, "any {\n  [type.googleapis.com/json_wkt.Payload] {\n    name: \"nm\"\n    n: 7\n  }\n}\n") == 0);
 	again = NULL;
 	{
 		Got g2;
 
-		assert(read_w(text, 0, 1, &g2, &err));
-		assert(g2.w->any->value.len == g.w->any->value.len &&
+		test_assert(read_w(text, 0, 1, &g2, &err));
+		test_assert(g2.w->any->value.len == g.w->any->value.len &&
 		       memcmp(g2.w->any->value.data, g.w->any->value.data, g.w->any->value.len) == 0);
 		json_wkt__w__free_unpacked(g2.w, NULL);
 	}
@@ -148,45 +148,45 @@ test_any(void)
 	(void) again;
 	/* not expanded: the raw form, which any reader reads */
 	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 0);
-	assert(strcmp(text, "any { type_url: \"type.googleapis.com/json_wkt.Payload\" value: \"\\n\\002nm\\020\\007\" }") == 0);
+	test_assert(strcmp(text, "any { type_url: \"type.googleapis.com/json_wkt.Payload\" value: \"\\n\\002nm\\020\\007\" }") == 0);
 	{
 		Got g2;
 
-		assert(read_w(text, 0, 0, &g2, &err));
-		assert(g2.w->any->value.len == g.w->any->value.len);
+		test_assert(read_w(text, 0, 0, &g2, &err));
+		test_assert(g2.w->any->value.len == g.w->any->value.len);
 		json_wkt__w__free_unpacked(g2.w, NULL);
 	}
 	free(text);
 	/* with the flag but a type nobody knows, or no resolver: the raw form */
 	text = write_w(&g.w->base, PROTOBUF_C_TEXT_WRITE_EXPAND_ANY | PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, 0);
-	assert(strstr(text, "type_url:") != NULL);
+	test_assert(strstr(text, "type_url:") != NULL);
 	free(text);
 	json_wkt__w__free_unpacked(g.w, NULL);
 
 	/* an Any in an Any, and brackets in odd places */
-	assert(read_w("any { [x/google.protobuf.Any] { [type.googleapis.com/json_wkt.Payload] { n: 1 } } }",
+	test_assert(read_w("any { [x/google.protobuf.Any] { [type.googleapis.com/json_wkt.Payload] { n: 1 } } }",
 		      0, 1, &g, &err));
 	json_wkt__w__free_unpacked(g.w, NULL);
-	assert(read_w("any {\n [ type.googleapis.com / json_wkt.Payload ] # c\n { n: 2 } }", 0, 1, &g, &err));
+	test_assert(read_w("any {\n [ type.googleapis.com / json_wkt.Payload ] # c\n { n: 2 } }", 0, 1, &g, &err));
 	json_wkt__w__free_unpacked(g.w, NULL);
-	assert(read_w("any < [t/json_wkt.Payload] < n: 3 > >", 0, 1, &g, &err));
+	test_assert(read_w("any < [t/json_wkt.Payload] < n: 3 > >", 0, 1, &g, &err));
 	json_wkt__w__free_unpacked(g.w, NULL);
 
 	/* what cannot be read */
-	assert(!read_w(expanded, 0, 0, &g, &err) && err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
-	assert(!read_w("any { [t/nobody.Knows] { } }", 0, 1, &g, &err) &&
+	test_assert(!read_w(expanded, 0, 0, &g, &err) && err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
+	test_assert(!read_w("any { [t/nobody.Knows] { } }", 0, 1, &g, &err) &&
 	       err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
-	assert(!read_w("any { [t/json_wkt.Payload] { n: 1 } [t/json_wkt.Payload] { n: 2 } }", 0, 1, &g, &err) &&
+	test_assert(!read_w("any { [t/json_wkt.Payload] { n: 1 } [t/json_wkt.Payload] { n: 2 } }", 0, 1, &g, &err) &&
 	       err.code == PROTOBUF_C_TEXT_ERROR_DUPLICATE);
-	assert(!read_w("any { [t/json_wkt.Payload] { n: 1 } type_url: \"x\" }", 0, 1, &g, &err) &&
+	test_assert(!read_w("any { [t/json_wkt.Payload] { n: 1 } type_url: \"x\" }", 0, 1, &g, &err) &&
 	       err.code == PROTOBUF_C_TEXT_ERROR_DUPLICATE);
-	assert(!read_w("any { [t/json_wkt.Payload] { bogus: 1 } }", 0, 1, &g, &err) &&
+	test_assert(!read_w("any { [t/json_wkt.Payload] { bogus: 1 } }", 0, 1, &g, &err) &&
 	       err.code == PROTOBUF_C_TEXT_ERROR_UNKNOWN_FIELD);
-	assert(!read_w("any { [ext.name]: 1 }", 0, 1, &g, &err) && err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
+	test_assert(!read_w("any { [ext.name]: 1 }", 0, 1, &g, &err) && err.code == PROTOBUF_C_TEXT_ERROR_UNSUPPORTED);
 	/* unknown, but ignored */
-	assert(read_w("any { [t/nobody.Knows] { z: 1 } } i32 { value: 3 }", PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS,
+	test_assert(read_w("any { [t/nobody.Knows] { z: 1 } } i32 { value: 3 }", PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_FIELDS,
 		      1, &g, &err));
-	assert(g.w->i32->value == 3 && g.w->any != NULL && g.w->any->type_url[0] == '\0');
+	test_assert(g.w->i32->value == 3 && g.w->any != NULL && g.w->any->type_url[0] == '\0');
 	json_wkt__w__free_unpacked(g.w, NULL);
 }
 

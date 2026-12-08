@@ -2,14 +2,14 @@
  * Tests for the text format reader and writer (protobuf-c-text.h).
  */
 
-#include <assert.h>
+#include "t/test-assert.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c/protobuf-c-json.h"
-#include "protobuf-c/protobuf-c-text.h"
+#include <protobuf-c/protobuf-c-json.h>
+#include <protobuf-c/protobuf-c-text.h>
 #include "t/json/json.pb-c.h"
 #include "t/json/json-proto2.pb-c.h"
 
@@ -17,8 +17,8 @@
 
 static char ctx[200];
 
-#undef assert
-#define assert(x) do { if (!(x)) { fprintf(stderr, "FAIL [%s] %s (%s:%d)\n", ctx, #x, __FILE__, __LINE__); abort(); } } while (0)
+#undef test_assert	/* this file prints its context too */
+#define test_assert(x) do { if (!(x)) { fprintf(stderr, "FAIL [%s] %s (%s:%d)\n", ctx, #x, __FILE__, __LINE__); abort(); } } while (0)
 
 /* ---- reading, to the bytes of the message ---- */
 
@@ -58,7 +58,7 @@ read_with(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *te
 	o.flags = flags;
 	o.allocator = alloc;
 	r = protobuf_c_text_reader_new(&o);
-	assert(r != NULL);
+	test_assert(r != NULL);
 	if (chunk == 0)
 		chunk = len ? len : 1;
 	for (i = 0; ok && i < len; i += chunk)
@@ -67,7 +67,7 @@ read_with(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *te
 		ok = protobuf_c_text_reader_finish(r);
 	if (err != NULL)
 		*err = *protobuf_c_text_reader_error(r);
-	assert(ok == (protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_NONE));
+	test_assert(ok == (protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_NONE));
 	protobuf_c_text_reader_free(r);
 	return ok;
 }
@@ -91,11 +91,11 @@ text_ok(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *text
 				text);
 			abort();
 		}
-		assert(p.calls == 1);
+		test_assert(p.calls == 1);
 		if (k == 0) {
 			first = p;
 		} else {
-			assert(p.len == first.len && memcmp(p.bytes, first.bytes, p.len) == 0);
+			test_assert(p.len == first.len && memcmp(p.bytes, first.bytes, p.len) == 0);
 			free(p.bytes);
 		}
 	}
@@ -113,7 +113,7 @@ text_error(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *t
 	ProtobufCTextError err, err1;
 
 	snprintf(ctx, sizeof ctx, "%.150s", text);
-	assert(at != NULL);
+	test_assert(at != NULL);
 	off = (size_t) (at - text);
 	for (i = 0; i < off; i++) {
 		if (text[i] == '\n') {
@@ -123,16 +123,16 @@ text_error(const ProtobufCMessageDescriptor *desc, unsigned flags, const char *t
 			col++;
 		}
 	}
-	assert(!read_with(desc, flags, text, 0, &p, &err, NULL));
+	test_assert(!read_with(desc, flags, text, 0, &p, &err, NULL));
 	if (err.code != code || err.offset != off || err.line != line || err.column != col)
 		fprintf(stderr, "for: %s\n got error %d at %llu:%llu (offset %llu): %s\nwant error %d at %zu:%zu (offset %zu)\n",
 			text, (int) err.code, (unsigned long long) err.line, (unsigned long long) err.column,
 			(unsigned long long) err.offset, err.message, (int) code, line, col, off);
-	assert(err.code == code && err.offset == off && err.line == line && err.column == col);
-	assert(err.message[0] != '\0' && p.calls == 0);
+	test_assert(err.code == code && err.offset == off && err.line == line && err.column == col);
+	test_assert(err.message[0] != '\0' && p.calls == 0);
 	/* the same in one byte pieces */
-	assert(!read_with(desc, flags, text, 1, &p, &err1, NULL));
-	assert(err1.code == code && err1.offset == off);
+	test_assert(!read_with(desc, flags, text, 1, &p, &err1, NULL));
+	test_assert(err1.code == code && err1.offset == off);
 }
 
 static Packed
@@ -146,13 +146,13 @@ from_json(const ProtobufCMessageDescriptor *desc, const char *json)
 	o.on_message = (ProtobufCJsonMessageFn) keep_packed;
 	o.user_data = &p;
 	r = protobuf_c_json_reader_new(&o);
-	assert(protobuf_c_json_reader_feed(r, json, strlen(json)) && protobuf_c_json_reader_finish(r));
+	test_assert(protobuf_c_json_reader_feed(r, json, strlen(json)) && protobuf_c_json_reader_finish(r));
 	protobuf_c_json_reader_free(r);
 	return p;
 }
 
 #define SAME_BYTES(a, b) do { \
-		assert((a).len == (b).len && memcmp((a).bytes, (b).bytes, (a).len) == 0); \
+		test_assert((a).len == (b).len && memcmp((a).bytes, (b).bytes, (a).len) == 0); \
 	} while (0)
 
 /* ---- writing ---- */
@@ -166,7 +166,7 @@ text_of(const ProtobufCMessage *m, unsigned flags)
 	char *rv;
 
 	o.flags = flags;
-	assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
+	test_assert(protobuf_c_text_write(m, (ProtobufCBuffer *) &out, &o));
 	rv = malloc(out.len + 1);
 	memcpy(rv, out.data, out.len);
 	rv[out.len] = '\0';
@@ -178,7 +178,7 @@ text_of(const ProtobufCMessage *m, unsigned flags)
 		char *got_ = text_of((const ProtobufCMessage *) (msg), flags); \
 		if (strcmp(got_, want) != 0) \
 			fprintf(stderr, "text mismatch at line %d:\n got: %s\nwant: %s\n", __LINE__, got_, want); \
-		assert(strcmp(got_, want) == 0); \
+		test_assert(strcmp(got_, want) == 0); \
 		free(got_); \
 	} while (0)
 
@@ -225,7 +225,7 @@ test_same_as_json(void)
 	Packed t = text_ok(ALL, 0, big_text), j = from_json(ALL, big_json);
 
 	SAME_BYTES(t, j);
-	assert(t.len > 100);
+	test_assert(t.len > 100);
 	free(t.bytes);
 	free(j.bytes);
 }
@@ -245,10 +245,10 @@ test_syntax(void)
 	free(a.bytes);
 	free(b.bytes);
 	a = text_ok(ALL, 0, "");
-	assert(a.len == 0);
+	test_assert(a.len == 0);
 	free(a.bytes);
 	a = text_ok(ALL, 0, " \t\n\v\f\r# only a comment\n   # and another");
-	assert(a.len == 0);
+	test_assert(a.len == 0);
 	free(a.bytes);
 
 	/* a list of messages, in either brackets, mixed with lines */
@@ -256,7 +256,7 @@ test_syntax(void)
 	{
 		JsonTest__All *m = json_test__all__unpack(NULL, a.len, a.bytes);
 
-		assert(m != NULL && m->n_inners == 4 && m->inners[0]->value == 1 &&
+		test_assert(m != NULL && m->n_inners == 4 && m->inners[0]->value == 1 &&
 		       m->inners[1]->value == 2 && m->inners[2]->value == 0 && m->inners[3]->value == 4);
 		json_test__all__free_unpacked(m, NULL);
 	}
@@ -267,7 +267,7 @@ test_syntax(void)
 	{
 		JsonTest__All *m = json_test__all__unpack(NULL, a.len, a.bytes);
 
-		assert(strcmp(m->str, "abc\"'?\\\a\b\f\n\r\t\v") == 0);
+		test_assert(strcmp(m->str, "abc\"'?\\\a\b\f\n\r\t\v") == 0);
 		json_test__all__free_unpacked(m, NULL);
 	}
 	free(a.bytes);
@@ -276,7 +276,7 @@ test_syntax(void)
 		JsonTest__All *m = json_test__all__unpack(NULL, a.len, a.bytes);
 
 		/* hex takes two digits and octal three, so the 3 and the 2 are text */
-		assert(strcmp(m->str, "AJJ3 AA2 \xc3\xa9\xf0\x9f\x98\x80 \xe2\x82\xac") == 0);
+		test_assert(strcmp(m->str, "AJJ3 AA2 \xc3\xa9\xf0\x9f\x98\x80 \xe2\x82\xac") == 0);
 		json_test__all__free_unpacked(m, NULL);
 	}
 	free(a.bytes);
@@ -284,7 +284,7 @@ test_syntax(void)
 	{
 		JsonTest__All *m = json_test__all__unpack(NULL, a.len, a.bytes);
 
-		assert(m->data.len == 4 && m->data.data[0] == 0 && m->data.data[1] == 0xff &&
+		test_assert(m->data.len == 4 && m->data.data[0] == 0 && m->data.data[1] == 0xff &&
 		       m->data.data[2] == 0 && m->data.data[3] == 0xff);
 		json_test__all__free_unpacked(m, NULL);
 	}
@@ -306,7 +306,7 @@ test_numbers(void)
 		"i32: 0x1F i64: -0x10 u32: 017 u64: 0X10 s32: -017 s64: 0 f32: 0xFFFFFFFF f64: 0xFFFFFFFFFFFFFFFF "
 		"sf32: -2147483648 sf64: -9223372036854775808");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->i32 == 31 && m->i64 == -16 && m->u32 == 15 && m->u64 == 16 && m->s32 == -15 &&
+	test_assert(m->i32 == 31 && m->i64 == -16 && m->u32 == 15 && m->u64 == 16 && m->s32 == -15 &&
 	       m->s64 == 0 && m->f32 == 0xFFFFFFFFu && m->f64 == UINT64_MAX &&
 	       m->sf32 == INT32_MIN && m->sf64 == INT64_MIN);
 	json_test__all__free_unpacked(m, NULL);
@@ -327,14 +327,14 @@ test_numbers(void)
 			snprintf(text, sizeof text, "dbl: %s", cases[i].text);
 			a = text_ok(ALL, 0, text);
 			m = json_test__all__unpack(NULL, a.len, a.bytes);
-			assert(m->dbl == cases[i].want);
+			test_assert(m->dbl == cases[i].want);
 			json_test__all__free_unpacked(m, NULL);
 			free(a.bytes);
 		}
 	}
 	a = text_ok(ALL, 0, "dbls: [inf, -inf, Infinity, -INFINITY, nan, -NaN, infinity] flt: -Inf");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->n_dbls == 7 && isinf(m->dbls[0]) && m->dbls[0] > 0 && isinf(m->dbls[1]) &&
+	test_assert(m->n_dbls == 7 && isinf(m->dbls[0]) && m->dbls[0] > 0 && isinf(m->dbls[1]) &&
 	       m->dbls[1] < 0 && isinf(m->dbls[2]) && isinf(m->dbls[3]) && m->dbls[3] < 0 &&
 	       isnan(m->dbls[4]) && isnan(m->dbls[5]) && isinf(m->dbls[6]) && isinf(m->flt) && m->flt < 0);
 	json_test__all__free_unpacked(m, NULL);
@@ -342,7 +342,7 @@ test_numbers(void)
 	/* too big for a float is infinity */
 	a = text_ok(ALL, 0, "flt: 1e39 dbl: 1e999");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(isinf(m->flt) && isinf(m->dbl));
+	test_assert(isinf(m->flt) && isinf(m->dbl));
 	json_test__all__free_unpacked(m, NULL);
 	free(a.bytes);
 
@@ -386,7 +386,7 @@ test_bools_and_enums(void)
 		snprintf(text, sizeof text, "flag: %s", bools[i].text);
 		a = text_ok(ALL, 0, text);
 		m = json_test__all__unpack(NULL, a.len, a.bytes);
-		assert(!m->flag == !bools[i].want);
+		test_assert(!m->flag == !bools[i].want);
 		json_test__all__free_unpacked(m, NULL);
 		free(a.bytes);
 	}
@@ -398,7 +398,7 @@ test_bools_and_enums(void)
 	/* enums: a name, a number (also an unknown one, in an open enum), a negative one */
 	a = text_ok(ALL, 0, "color: GREEN colors: [RED, 2, -3, 77]");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->color == JSON_TEST__COLOR__GREEN && m->n_colors == 4 && m->colors[1] == 2 &&
+	test_assert(m->color == JSON_TEST__COLOR__GREEN && m->n_colors == 4 && m->colors[1] == 2 &&
 	       (int) m->colors[2] == -3 && (int) m->colors[3] == 77);
 	json_test__all__free_unpacked(m, NULL);
 	free(a.bytes);
@@ -409,7 +409,7 @@ test_bools_and_enums(void)
 	a = text_ok(ALL, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES,
 		    "color: BLUE colors: [RED, BLUE]");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->color == 0 && m->n_colors == 1);
+	test_assert(m->color == 0 && m->n_colors == 1);
 	json_test__all__free_unpacked(m, NULL);
 	free(a.bytes);
 }
@@ -425,30 +425,30 @@ test_maps_oneofs_duplicates(void)
 		"counts { key: \"x\" value: 1 } counts { value: 5 } counts { key: \"x\" value: 2 } "
 		"counts { key: \"\" } counts { key: \"y\" value: 3 } counts [ { key: \"y\" value: 4 } ]");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->n_counts == 3);
+	test_assert(m->n_counts == 3);
 	{
 		int seen_x = 0, seen_empty = 0, seen_y = 0;
 		size_t i;
 
 		for (i = 0; i < m->n_counts; i++) {
 			if (strcmp(m->counts[i]->key, "x") == 0) {
-				assert(m->counts[i]->value == 2);
+				test_assert(m->counts[i]->value == 2);
 				seen_x++;
 			} else if (strcmp(m->counts[i]->key, "") == 0) {
-				assert(m->counts[i]->value == 0);	/* the last, which has no value */
+				test_assert(m->counts[i]->value == 0);	/* the last, which has no value */
 				seen_empty++;
 			} else {
-				assert(strcmp(m->counts[i]->key, "y") == 0 && m->counts[i]->value == 4);
+				test_assert(strcmp(m->counts[i]->key, "y") == 0 && m->counts[i]->value == 4);
 				seen_y++;
 			}
 		}
-		assert(seen_x == 1 && seen_empty == 1 && seen_y == 1);
+		test_assert(seen_x == 1 && seen_empty == 1 && seen_y == 1);
 	}
 	json_test__all__free_unpacked(m, NULL);
 	free(a.bytes);
 	a = text_ok(ALL, 0, "by_id { value { name: \"zero\" } } by_id { key: 0 value { name: \"later\" } }");
 	m = json_test__all__unpack(NULL, a.len, a.bytes);
-	assert(m->n_by_id == 1 && m->by_id[0]->key == 0 && strcmp(m->by_id[0]->value->name, "later") == 0);
+	test_assert(m->n_by_id == 1 && m->by_id[0]->key == 0 && strcmp(m->by_id[0]->value->name, "later") == 0);
 	json_test__all__free_unpacked(m, NULL);
 	free(a.bytes);
 
@@ -461,7 +461,7 @@ test_maps_oneofs_duplicates(void)
 			q += snprintf(q, 40, "by_id { key: %d value {} } ", k % 1000);
 		a = text_ok(ALL, 0, big);
 		m = json_test__all__unpack(NULL, a.len, a.bytes);
-		assert(m->n_by_id == 1000);
+		test_assert(m->n_by_id == 1000);
 		json_test__all__free_unpacked(m, NULL);
 		free(a.bytes);
 		free(big);
@@ -520,7 +520,7 @@ test_errors_and_unknown(void)
 	{
 		JsonTest__All *m = json_test__all__unpack(NULL, a.len, a.bytes);
 
-		assert(m->i32 == 3 && strcmp(m->str, "kept") == 0);
+		test_assert(m->i32 == 3 && strcmp(m->str, "kept") == 0);
 		json_test__all__free_unpacked(m, NULL);
 	}
 	free(a.bytes);
@@ -537,7 +537,7 @@ test_proto2(void)
 
 	a = text_ok(d, 0, "a: 1 mode: ON text: \"t\" modes: [ON, 0]");
 	m = json_test2__req__unpack(NULL, a.len, a.bytes);
-	assert(m->a == 1 && m->has_mode && m->mode == JSON_TEST2__MODE__ON && strcmp(m->text, "t") == 0 &&
+	test_assert(m->a == 1 && m->has_mode && m->mode == JSON_TEST2__MODE__ON && strcmp(m->text, "t") == 0 &&
 	       m->n_modes == 2);
 	json_test2__req__free_unpacked(m, NULL);
 	free(a.bytes);
@@ -549,7 +549,7 @@ test_proto2(void)
 	text_error(d, 0, "a: 1 mode: 5", PROTOBUF_C_TEXT_ERROR_UNKNOWN_ENUM, "5");
 	a = text_ok(d, PROTOBUF_C_TEXT_READER_IGNORE_UNKNOWN_ENUM_VALUES, "a: 1 mode: 5");
 	m = json_test2__req__unpack(NULL, a.len, a.bytes);
-	assert(!m->has_mode);
+	test_assert(!m->has_mode);
 	json_test2__req__free_unpacked(m, NULL);
 	free(a.bytes);
 }
@@ -567,10 +567,10 @@ test_limits_and_abort(void)
 	o.user_data = &p;
 	o.max_size = 20;
 	r = protobuf_c_text_reader_new(&o);
-	assert(protobuf_c_text_reader_feed(r, "i32: 1 ", 7));
-	assert(!protobuf_c_text_reader_feed(r, "str: \"0123456789abcdef\"", 23));
-	assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_LARGE);
-	assert(!protobuf_c_text_reader_finish(r));
+	test_assert(protobuf_c_text_reader_feed(r, "i32: 1 ", 7));
+	test_assert(!protobuf_c_text_reader_feed(r, "str: \"0123456789abcdef\"", 23));
+	test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_LARGE);
+	test_assert(!protobuf_c_text_reader_finish(r));
 	protobuf_c_text_reader_free(r);
 
 	/* depth */
@@ -586,9 +586,9 @@ test_limits_and_abort(void)
 		r = protobuf_c_text_reader_new(&o);
 		for (i = 0; i < 5; i++)
 			n += (size_t) snprintf(text + n, sizeof text - n, "zz { ");
-		assert(protobuf_c_text_reader_feed(r, text, n));
-		assert(!protobuf_c_text_reader_finish(r));
-		assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_DEEP);
+		test_assert(protobuf_c_text_reader_feed(r, text, n));
+		test_assert(!protobuf_c_text_reader_finish(r));
+		test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_TOO_DEEP);
 		protobuf_c_text_reader_free(r);
 	}
 	/* the callback stops; the reader is done after finish */
@@ -597,14 +597,14 @@ test_limits_and_abort(void)
 	o.max_depth = 0;
 	o.flags = 0;
 	r = protobuf_c_text_reader_new(&o);
-	assert(protobuf_c_text_reader_feed(r, "i32: 1", 6));
-	assert(!protobuf_c_text_reader_finish(r));
-	assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_ABORTED && p.calls == 1);
-	assert(!protobuf_c_text_reader_feed(r, "x", 1));
+	test_assert(protobuf_c_text_reader_feed(r, "i32: 1", 6));
+	test_assert(!protobuf_c_text_reader_finish(r));
+	test_assert(protobuf_c_text_reader_error(r)->code == PROTOBUF_C_TEXT_ERROR_ABORTED && p.calls == 1);
+	test_assert(!protobuf_c_text_reader_feed(r, "x", 1));
 	protobuf_c_text_reader_free(r);
 	o.on_message = NULL;
-	assert(protobuf_c_text_reader_new(&o) == NULL);
-	assert(protobuf_c_text_reader_new(NULL) == NULL);
+	test_assert(protobuf_c_text_reader_new(&o) == NULL);
+	test_assert(protobuf_c_text_reader_new(NULL) == NULL);
 	protobuf_c_text_reader_free(NULL);
 
 	/* the one-call form */
@@ -616,9 +616,9 @@ test_limits_and_abort(void)
 		o2.descriptor = ALL;
 		o2.on_message = keep_packed;
 		o2.user_data = &p;
-		assert(protobuf_c_text_read(&o2, "i32: 5", 6, &err) && p.calls == 1 && err.code == 0);
-		assert(!protobuf_c_text_read(&o2, "i32: x", 6, &err) && err.code == PROTOBUF_C_TEXT_ERROR_TYPE);
-		assert(!protobuf_c_text_read(NULL, "", 0, &err));
+		test_assert(protobuf_c_text_read(&o2, "i32: 5", 6, &err) && p.calls == 1 && err.code == 0);
+		test_assert(!protobuf_c_text_read(&o2, "i32: x", 6, &err) && err.code == PROTOBUF_C_TEXT_ERROR_TYPE);
+		test_assert(!protobuf_c_text_read(NULL, "", 0, &err));
 		free(p.bytes);
 	}
 }
@@ -713,71 +713,7 @@ test_write(void)
 		memset(&all, 0, sizeof all);
 		all.base.descriptor = ALL;
 		all.str = "bad \xff";
-		assert(!protobuf_c_text_write(&all.base, (ProtobufCBuffer *) &out, NULL));
-		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
-	}
-}
-
-/* non-finite numbers, the secure flag, and maps sorted by every sort of key */
-static void
-test_write_more(void)
-{
-	JsonTest__All all = JSON_TEST__ALL__INIT;
-	JsonTest__Inner in1 = JSON_TEST__INNER__INIT;
-	JsonTest__All__ByIdEntry b1 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
-		b2 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
-		b3 = JSON_TEST__ALL__BY_ID_ENTRY__INIT;
-	JsonTest__All__ByIdEntry *by_id[3] = { &b1, &b2, &b3 };
-	JsonTest__All__FlagsEntry f1 = JSON_TEST__ALL__FLAGS_ENTRY__INIT,
-		f2 = JSON_TEST__ALL__FLAGS_ENTRY__INIT;
-	JsonTest__All__FlagsEntry *flags[2] = { &f1, &f2 };
-	double dbls[3] = { 0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0 };
-
-	all.flt = (float) (1.0 / 0.0);
-	all.dbl = -1.0 / 0.0;
-	all.n_dbls = 3;
-	all.dbls = dbls;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
-		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
-	/* the secure flag changes nothing in the text */
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SECURE,
-		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
-
-	memset(&all, 0, sizeof all);
-	all.base.descriptor = ALL;
-	b1.key = 5; b1.value = &in1;
-	b2.key = -2; b2.value = &in1;
-	b3.key = 9; b3.value = NULL;
-	all.n_by_id = 3;
-	all.by_id = by_id;
-	f1.key = 1; f1.value = "t";
-	f2.key = 0; f2.value = "f";
-	all.n_flags = 2;
-	all.flags = flags;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
-		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
-		"flags { value: \"f\" } flags { key: true value: \"t\" }");
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS |
-			  PROTOBUF_C_TEXT_WRITE_SECURE,
-		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
-		"flags { value: \"f\" } flags { key: true value: \"t\" }");
-}
-
-/* a selected oneof string is written, though it is the field's default */
-static void
-test_write_oneof_at_default(void)
-{
-	JsonTest__All all = JSON_TEST__ALL__INIT;
-
-	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
-	all.text = (char *) protobuf_c_empty_string;
-	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "text: \"\"");
-	{
-		uint8_t pad[32];
-		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
-
-		assert(protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
-		assert(out.len == 11 && memcmp(out.data, "{\"text\":\"\"}", 11) == 0);
+		test_assert(!protobuf_c_text_write(&all.base, (ProtobufCBuffer *) &out, NULL));
 		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
 }
@@ -806,11 +742,11 @@ test_roundtrip(void)
 			SAME_BYTES(back, j);
 		} else {
 			/* the maps are in another order: the same message */
-			assert(back.len == j.len);
+			test_assert(back.len == j.len);
 		}
 		m2 = json_test__all__unpack(NULL, back.len, back.bytes);
 		again = text_of(&m2->base, modes[k]);
-		assert(strcmp(again, text) == 0);	/* and writing that gives the same text */
+		test_assert(strcmp(again, text) == 0);	/* and writing that gives the same text */
 		free(again);
 		json_test__all__free_unpacked(m2, NULL);
 		free(back.bytes);
@@ -872,8 +808,8 @@ spy_cb(const ProtobufCMessage *m, void *data)
 	Spy *s = data;
 	const JsonTest__Secret *sec = (const JsonTest__Secret *) m;
 
-	assert(strcmp(sec->user, "alice") == 0 && strcmp(sec->password, "hunter2hunter2") == 0);
-	assert(sec->key.len == 13 && memcmp(sec->key.data, "secretkey1234", 13) == 0);
+	test_assert(strcmp(sec->user, "alice") == 0 && strcmp(sec->password, "hunter2hunter2") == 0);
+	test_assert(sec->key.len == 13 && memcmp(sec->key.data, "secretkey1234", 13) == 0);
 	s->msg = sec;
 	s->password = sec->password;
 	s->key = sec->key.data;
@@ -900,14 +836,14 @@ run_secure(unsigned flags, size_t chunk, Checker *k)
 	o.flags = flags;
 	o.allocator = &a;
 	r = protobuf_c_text_reader_new(&o);
-	assert(r != NULL);
+	test_assert(r != NULL);
 	for (i = 0; i < len; i += chunk)
-		assert(protobuf_c_text_reader_feed(r, text + i, len - i < chunk ? len - i : chunk));
-	assert(protobuf_c_text_reader_finish(r) && spy.seen == 1);
+		test_assert(protobuf_c_text_reader_feed(r, text + i, len - i < chunk ? len - i : chunk));
+	test_assert(protobuf_c_text_reader_finish(r) && spy.seen == 1);
 	wiped = memcmp(spy.password, zero, 14) == 0 && memcmp(spy.key, zero, 13) == 0 &&
 		memcmp(spy.msg, zero, sizeof *spy.msg) == 0;
 	protobuf_c_text_reader_free(r);
-	assert(k->live == 0);
+	test_assert(k->live == 0);
 	return wiped;
 }
 
@@ -917,14 +853,14 @@ test_secure(void)
 	Checker k;
 
 	memset(&k, 0, sizeof k);
-	assert(!run_secure(0, 1000, &k));
-	assert(k.freed_nonzero > 0);
+	test_assert(!run_secure(0, 1000, &k));
+	test_assert(k.freed_nonzero > 0);
 	memset(&k, 0, sizeof k);
-	assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 1000, &k));
-	assert(k.freed_blocks > 0 && k.freed_nonzero == 0);
+	test_assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 1000, &k));
+	test_assert(k.freed_blocks > 0 && k.freed_nonzero == 0);
 	memset(&k, 0, sizeof k);
-	assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 5, &k));
-	assert(k.freed_nonzero == 0);
+	test_assert(run_secure(PROTOBUF_C_TEXT_READER_SECURE, 5, &k));
+	test_assert(k.freed_nonzero == 0);
 	/* also when the text is bad and there is a lot of it */
 	{
 		ProtobufCAllocator a = { chk_alloc, chk_free, &k };
@@ -945,10 +881,10 @@ test_secure(void)
 		for (i = 0; i < 3000; i++)
 			q += snprintf(q, 40, "strs: \"password-%d\" ", i);
 		q += snprintf(q, 20, "i32: oops");
-		assert(protobuf_c_text_reader_feed(r, big, (size_t) (q - big)));
-		assert(!protobuf_c_text_reader_finish(r));
+		test_assert(protobuf_c_text_reader_feed(r, big, (size_t) (q - big)));
+		test_assert(!protobuf_c_text_reader_finish(r));
 		protobuf_c_text_reader_free(r);
-		assert(k.live == 0 && k.freed_nonzero == 0);
+		test_assert(k.live == 0 && k.freed_nonzero == 0);
 		free(big);
 	}
 }
@@ -994,19 +930,83 @@ test_fuzz(void)
 			char *w;
 			Packed q;
 
-			assert(m != NULL);
+			test_assert(m != NULL);
 			w = text_of(&m->base, (unsigned) (it % 3) | PROTOBUF_C_TEXT_WRITE_UTF8);
-			assert(read_with(ALL, 0, w, 0, &q, NULL, NULL));
-			assert(q.len == p.len && memcmp(q.bytes, p.bytes, p.len) == 0);
+			test_assert(read_with(ALL, 0, w, 0, &q, NULL, NULL));
+			test_assert(q.len == p.len && memcmp(q.bytes, p.bytes, p.len) == 0);
 			free(q.bytes);
 			free(w);
 			json_test__all__free_unpacked(m, NULL);
 			free(p.bytes);
 		} else {
-			assert(err.code != PROTOBUF_C_TEXT_ERROR_NONE && err.line >= 1 && err.column >= 1 &&
+			test_assert(err.code != PROTOBUF_C_TEXT_ERROR_NONE && err.line >= 1 && err.column >= 1 &&
 			       err.offset <= n && err.message[0] != '\0' && p.calls == 0);
 		}
 		free(t);
+	}
+}
+
+/* non-finite numbers, the secure flag, and maps sorted by every sort of key */
+static void
+test_write_more(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+	JsonTest__Inner in1 = JSON_TEST__INNER__INIT;
+	JsonTest__All__ByIdEntry b1 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
+		b2 = JSON_TEST__ALL__BY_ID_ENTRY__INIT,
+		b3 = JSON_TEST__ALL__BY_ID_ENTRY__INIT;
+	JsonTest__All__ByIdEntry *by_id[3] = { &b1, &b2, &b3 };
+	JsonTest__All__FlagsEntry f1 = JSON_TEST__ALL__FLAGS_ENTRY__INIT,
+		f2 = JSON_TEST__ALL__FLAGS_ENTRY__INIT;
+	JsonTest__All__FlagsEntry *flags[2] = { &f1, &f2 };
+	double dbls[3] = { 0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0 };
+
+	all.flt = (float) (1.0 / 0.0);
+	all.dbl = -1.0 / 0.0;
+	all.n_dbls = 3;
+	all.dbls = dbls;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE,
+		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
+	/* the secure flag changes nothing in the text */
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SECURE,
+		"flt: inf dbl: -inf dbls: nan dbls: inf dbls: -inf");
+
+	memset(&all, 0, sizeof all);
+	all.base.descriptor = ALL;
+	b1.key = 5; b1.value = &in1;
+	b2.key = -2; b2.value = &in1;
+	b3.key = 9; b3.value = NULL;
+	all.n_by_id = 3;
+	all.by_id = by_id;
+	f1.key = 1; f1.value = "t";
+	f2.key = 0; f2.value = "f";
+	all.n_flags = 2;
+	all.flags = flags;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS,
+		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
+		"flags { value: \"f\" } flags { key: true value: \"t\" }");
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE | PROTOBUF_C_TEXT_WRITE_SORT_MAPS |
+			  PROTOBUF_C_TEXT_WRITE_SECURE,
+		"by_id { key: -2 value {} } by_id { key: 5 value {} } by_id { key: 9 } "
+		"flags { value: \"f\" } flags { key: true value: \"t\" }");
+}
+
+/* a selected oneof string is written, though it is the field's default */
+static void
+test_write_oneof_at_default(void)
+{
+	JsonTest__All all = JSON_TEST__ALL__INIT;
+
+	all.choice_case = JSON_TEST__ALL__CHOICE_TEXT;
+	all.text = (char *) protobuf_c_empty_string;
+	EXPECT_TEXT(&all, PROTOBUF_C_TEXT_WRITE_SINGLE_LINE, "text: \"\"");
+	{
+		uint8_t pad[32];
+		ProtobufCBufferSimple out = PROTOBUF_C_BUFFER_SIMPLE_INIT(pad);
+
+		test_assert(protobuf_c_json_write(&all.base, (ProtobufCBuffer *) &out, NULL));
+		test_assert(out.len == 11 && memcmp(out.data, "{\"text\":\"\"}", 11) == 0);
+		PROTOBUF_C_BUFFER_SIMPLE_CLEAR(&out);
 	}
 }
 

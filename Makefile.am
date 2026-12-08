@@ -17,6 +17,7 @@ EXTRA_DIST += CHANGELOG.md
 EXTRA_DIST += ChangeLog.old
 
 AM_CPPFLAGS = \
+	-DPROTOBUF_C_TEXT_OPTIMIZED_FLOAT_WRITING=1 \
 	-include $(top_builddir)/config.h \
 	-I${top_srcdir}/protobuf-c \
 	-I${top_builddir} \
@@ -52,6 +53,8 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c-json.h \
 	protobuf-c/protobuf-c-text.h \
+	protobuf-c/protobuf-c-text-write-helpers.h \
+	protobuf-c/protobuf-c-yaml.h \
 	protobuf-c/protobuf-c.proto
 
 # google/protobuf/descriptor.proto, compiled into the library, so that the
@@ -80,15 +83,30 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/google/protobuf/descriptor.pb-c.h \
 	protobuf-c/protobuf-c-svc.c \
 	protobuf-c/protobuf-c-svc.h \
-	protobuf-c/protobuf-c-json.c \
+	protobuf-c/protobuf-c-json-reader.c \
+	protobuf-c/protobuf-c-json-builder.c \
+	protobuf-c/protobuf-c-json-builder.h \
 	protobuf-c/protobuf-c-json-write.c \
-	protobuf-c/protobuf-c-text.c \
-	protobuf-c/protobuf-c-text.h \
-	protobuf-c/protobuf-c-text-write.c \
+	protobuf-c/protobuf-c-json-write-stream.c \
+	protobuf-c/protobuf-c-json-write-fractured.c \
+	protobuf-c/protobuf-c-json-write-internal.h \
 	protobuf-c/protobuf-c-json-internal.h \
 	protobuf-c/protobuf-c-json.h \
+	protobuf-c/protobuf-c-yaml-write.c \
+	protobuf-c/protobuf-c-yaml.h \
+	protobuf-c/protobuf-c-text.c \
+	protobuf-c/protobuf-c-text-write.c \
+	protobuf-c/protobuf-c-text-write-helpers.c \
+	protobuf-c/protobuf-c-text-write-helpers.h \
+	protobuf-c/protobuf-c-text-read-helpers.c \
+	protobuf-c/protobuf-c-text-read-helpers.h \
+	protobuf-c/protobuf-c-text-pow5-table.h \
+	protobuf-c/protobuf-c-text-pow10-table.h \
+	protobuf-c/protobuf-c-text.h \
 	protobuf-c/protobuf-c-secure-buffer.c \
 	protobuf-c/protobuf-c-secure-buffer.h
+
+protobuf_c_libprotobuf_c_la_LIBADD = -lm
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \
 	-version-info $(LIBPROTOBUF_C_CURRENT):$(LIBPROTOBUF_C_REVISION):$(LIBPROTOBUF_C_AGE) \
@@ -469,6 +487,57 @@ t_secure_buffer_secure_buffer_SOURCES = \
 t_secure_buffer_secure_buffer_LDADD = \
 	protobuf-c/libprotobuf-c.la
 
+# JSON, text and YAML: helpers, the JSON builder, YAML, binary-data fields
+check_PROGRAMS += \
+	t/helpers/helpers \
+	t/helpers/read-helpers \
+	t/json/builder \
+	t/yaml/yaml \
+	t/bd/bd
+TESTS += \
+	t/helpers/helpers \
+	t/helpers/read-helpers \
+	t/json/builder \
+	t/yaml/yaml \
+	t/bd/bd
+t_helpers_helpers_SOURCES = t/helpers/helpers.c
+t_helpers_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
+# these test the insides, which the shared library does not export
+t_helpers_read_helpers_SOURCES = \
+	t/helpers/read-helpers.c \
+	protobuf-c/protobuf-c-text-read-helpers.c
+t_helpers_read_helpers_CPPFLAGS = $(AM_CPPFLAGS)
+t_helpers_read_helpers_LDADD = protobuf-c/libprotobuf-c.la -lm
+t_json_builder_SOURCES = \
+	t/json/builder.c \
+	protobuf-c/protobuf-c-json-builder.c \
+	protobuf-c/protobuf-c-text-read-helpers.c \
+	t/json/json.pb-c.c \
+	t/json/json-proto2.pb-c.c
+t_json_builder_CPPFLAGS = $(AM_CPPFLAGS)
+t_json_builder_LDADD = protobuf-c/libprotobuf-c.la -lm
+t_yaml_yaml_SOURCES = \
+	t/yaml/yaml.c \
+	t/json/json.pb-c.c \
+	t/json/json-proto2.pb-c.c
+t_yaml_yaml_LDADD = protobuf-c/libprotobuf-c.la -lm
+t_bd_bd_SOURCES = \
+	t/bd/bd.c \
+	t/bd/bd.pb-c.c \
+	t/bd/bd-proto2.pb-c.c
+t_bd_bd_LDADD = protobuf-c/libprotobuf-c.la
+t/bd/bd.pb-c.c t/bd/bd.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/bd/bd.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/bd/bd.proto
+t/bd/bd-proto2.pb-c.c t/bd/bd-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/bd/bd-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/bd/bd-proto2.proto
+BUILT_SOURCES += \
+	t/bd/bd.pb-c.c t/bd/bd.pb-c.h \
+	t/bd/bd-proto2.pb-c.c t/bd/bd-proto2.pb-c.h
+EXTRA_DIST += \
+	t/bd/bd.proto \
+	t/bd/bd-proto2.proto \
+	t/json/builder-wkt.c
+
 # Issue #204
 check_PROGRAMS += \
 	t/issue204/issue204
@@ -770,10 +839,27 @@ EXTRA_DIST += \
 if TEST_JSON_WKT
 check_PROGRAMS += \
 	t/json/json-wkt \
+	t/json/builder-wkt \
 	t/text/text-any
 TESTS += \
 	t/json/json-wkt \
+	t/json/builder-wkt \
 	t/text/text-any
+t_json_builder_wkt_SOURCES = \
+	t/json/builder-wkt.c \
+	protobuf-c/protobuf-c-json-builder.c \
+	protobuf-c/protobuf-c-text-read-helpers.c \
+	t/json/json-wkt.pb-c.c \
+	t/json/json.pb-c.c \
+	google/protobuf/any.pb-c.c \
+	google/protobuf/duration.pb-c.c \
+	google/protobuf/empty.pb-c.c \
+	google/protobuf/field_mask.pb-c.c \
+	google/protobuf/struct.pb-c.c \
+	google/protobuf/timestamp.pb-c.c \
+	google/protobuf/wrappers.pb-c.c
+t_json_builder_wkt_CPPFLAGS = $(AM_CPPFLAGS)
+t_json_builder_wkt_LDADD = protobuf-c/libprotobuf-c.la -lm
 t_json_json_wkt_SOURCES = \
 	t/json/json-wkt.c \
 	t/json/json-wkt.pb-c.c \

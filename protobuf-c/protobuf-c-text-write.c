@@ -30,7 +30,7 @@
  */
 
 #include <inttypes.h>
-#include <locale.h>
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -38,6 +38,7 @@
 #include <string.h>
 
 #include "protobuf-c-text.h"
+#include "protobuf-c-text-write-helpers.h"
 
 #define MAX_WRITE_DEPTH 500
 
@@ -219,10 +220,10 @@ write_quoted(Out *o, const char *s, size_t len, int is_string)
 static void
 write_int(Out *o, int64_t v)
 {
-	char t[32];
-	int n = snprintf(t, sizeof t, "%" PRId64, v);
+	char t[PROTOBUF_C_TEXT_INT_SIZE];
+	size_t n = protobuf_c_text_write_int64(t, v);
 
-	out_write(o, t, (size_t) n);
+	out_write(o, t, n);
 	if (secure(o))
 		wipe(t, sizeof t);
 }
@@ -230,46 +231,22 @@ write_int(Out *o, int64_t v)
 static void
 write_uint(Out *o, uint64_t v)
 {
-	char t[32];
-	int n = snprintf(t, sizeof t, "%" PRIu64, v);
+	char t[PROTOBUF_C_TEXT_INT_SIZE];
+	size_t n = protobuf_c_text_write_uint64(t, v);
 
-	out_write(o, t, (size_t) n);
+	out_write(o, t, n);
 	if (secure(o))
 		wipe(t, sizeof t);
 }
 
-/* The shortest text that reads back as the same number. */
+/* A float or double (nan, inf and -inf are written as they are). */
 static void
 write_floating(Out *o, double d, int is_float)
 {
-	char t[48];
-	int p, max = is_float ? 9 : 17;
-	const char *point = localeconv()->decimal_point;
-	size_t plen = strlen(point), n;
+	char t[PROTOBUF_C_TEXT_FLOAT_SIZE];
+	size_t n = is_float ? protobuf_c_text_write_float(t, (float) d)
+			    : protobuf_c_text_write_double(t, d);
 
-	if (isnan(d)) {
-		out_str(o, "nan");
-		return;
-	}
-	if (isinf(d)) {
-		out_str(o, d < 0 ? "-inf" : "inf");
-		return;
-	}
-	for (p = 1; p <= max; p++) {
-		snprintf(t, sizeof t, "%.*g", p, d);
-		if (is_float ? strtof(t, NULL) == (float) d : strtod(t, NULL) == d)
-			break;
-	}
-	n = strlen(t);
-	if (plen > 0 && !(plen == 1 && point[0] == '.')) {
-		char *q = strstr(t, point);
-
-		if (q != NULL) {
-			*q = '.';
-			memmove(q + 1, q + plen, n - (size_t) (q - t) - plen + 1);
-			n = strlen(t);
-		}
-	}
 	out_write(o, t, n);
 	if (secure(o))
 		wipe(t, sizeof t);
@@ -278,14 +255,66 @@ write_floating(Out *o, double d, int is_float)
 static int
 write_message(Out *o, const ProtobufCMessage *m);
 
-/* A string or a message that the struct holds as a ProtobufCBinaryData (see
- * PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA). */
-static inline int
-stored_as_binary(const ProtobufCFieldDescriptor *f)
+/* The message `m` (NULL: empty), with its braces. */
+static int
+write_braced(Out *o, const ProtobufCMessage *m)
+{
+	/* the message, with its braces */
+	size_t before = o->n_fields;
+
+	out_str(o, single_line(o) ? "{" : "{\n");
+	o->depth++;
+	if (m != NULL) {
+		if (!write_message(o, m))
+			return 0;
+	}
+	o->depth--;
+	if (single_line(o)) {
+		if (o->n_fields != before)	/* { a: 1 b: 2 } */
+			out_put(o, ' ');
+	} else {
+		unsigned i;
+
+		for (i = 0; i < o->depth; i++)
+			out_write(o, "  ", 2);
+	}
+	out_put(o, '}');
+	return 1;
+}
+
+/* Is `f` a string or message that is stored as a ProtobufCBinaryData
+ * (the field option represented_as_binary_data)? Its `type` is still the
+ * type of the .proto field, which is what the text follows. */
+static int
+is_bd(const ProtobufCFieldDescriptor *f)
 {
 	return (f->flags & PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA) != 0 &&
-	       (f->type == PROTOBUF_C_TYPE_STRING ||
-		f->type == PROTOBUF_C_TYPE_MESSAGE);
+	       (f->type == PROTOBUF_C_TYPE_STRING || f->type == PROTOBUF_C_TYPE_MESSAGE);
+}
+
+/* One value of a field `f` that is_bd(): `p` is its ProtobufCBinaryData. */
+static int
+write_bd_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
+{
+	const ProtobufCBinaryData *bd = p;
+	ProtobufCMessage *m;
+	ProtobufCAllocator *alloc;
+	int ok;
+
+	if (f->type == PROTOBUF_C_TYPE_STRING)
+		return write_quoted(o, bd->data != NULL ? (const char *) bd->data : "",
+				    bd->data != NULL ? bd->len : 0, 1);
+	/* a message: its serialized form is read back to be written */
+	if (f->descriptor == NULL)
+		return 0;
+	alloc = secure(o) ? &wiping_allocator : NULL;
+	m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
+				      bd->data != NULL ? bd->data : (const uint8_t *) "");
+	if (m == NULL)
+		return 0;
+	ok = write_braced(o, m);
+	protobuf_c_message_free_unpacked(m, alloc);
+	return ok;
 }
 
 /* One value of field `f` at `p`, after "name: " (or, for a message, after the
@@ -293,27 +322,8 @@ stored_as_binary(const ProtobufCFieldDescriptor *f)
 static int
 write_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 {
-	if (stored_as_binary(f)) {
-		const ProtobufCBinaryData *bd = p;
-		ProtobufCFieldDescriptor plain = *f;
-		ProtobufCAllocator *alloc = secure(o) ? &wiping_allocator : NULL;
-		ProtobufCMessage *m;
-		int ok;
-
-		if (f->type == PROTOBUF_C_TYPE_STRING)
-			return write_quoted(o, bd->len > 0 ? (const char *) bd->data : "",
-					    bd->len, 1);
-		/* a serialized message: it has to be read to be written */
-		m = protobuf_c_message_unpack(f->descriptor, alloc, bd->len,
-					      bd->len > 0 ? bd->data : (const uint8_t *) "");
-		if (m == NULL)
-			return 0;
-		plain.flags &= ~(uint32_t) PROTOBUF_C_FIELD_FLAG_REPRESENTED_AS_BINARY_DATA;
-		ok = write_value(o, &plain, &m);
-		protobuf_c_message_free_unpacked(m, alloc);
-		return ok;
-	}
-
+	if (is_bd(f))
+		return write_bd_value(o, f, p);
 	switch (f->type) {
 	case PROTOBUF_C_TYPE_INT32: case PROTOBUF_C_TYPE_SINT32: case PROTOBUF_C_TYPE_SFIXED32: {
 		int32_t v;
@@ -386,27 +396,7 @@ write_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 	case PROTOBUF_C_TYPE_MESSAGE: {
 		const ProtobufCMessage *m = *(const ProtobufCMessage *const *) p;
 
-		/* the message, with its braces */
-		size_t before = o->n_fields;
-
-		out_str(o, single_line(o) ? "{" : "{\n");
-		o->depth++;
-		if (m != NULL) {
-			if (!write_message(o, m))
-				return 0;
-		}
-		o->depth--;
-		if (single_line(o)) {
-			if (o->n_fields != before)	/* { a: 1 b: 2 } */
-				out_put(o, ' ');
-		} else {
-			unsigned i;
-
-			for (i = 0; i < o->depth; i++)
-				out_write(o, "  ", 2);
-		}
-		out_put(o, '}');
-		return 1;
+		return write_braced(o, m);
 	}
 	}
 	return 0;
@@ -417,9 +407,10 @@ write_value(Out *o, const ProtobufCFieldDescriptor *f, const void *p)
 static int
 zeroish(const ProtobufCFieldDescriptor *f, const void *p)
 {
-	if (stored_as_binary(f)) {
+	if (is_bd(f)) {
 		const ProtobufCBinaryData *bd = p;
 
+		/* a message that is there is not zero, even an empty one */
 		return f->type == PROTOBUF_C_TYPE_MESSAGE
 		       ? bd->data == NULL && bd->len == 0 : bd->len == 0;
 	}
@@ -453,7 +444,7 @@ field_is_written(const Out *o, const ProtobufCMessage *m, const ProtobufCFieldDe
 {
 	const char *member = (const char *) m + f->offset;
 	const char *q = (const char *) m + f->quantifier_offset;
-	int ptr_type = !stored_as_binary(f) &&
+	int ptr_type = !is_bd(f) &&
 		       (f->type == PROTOBUF_C_TYPE_MESSAGE || f->type == PROTOBUF_C_TYPE_STRING);
 
 	if (f->label == PROTOBUF_C_LABEL_REQUIRED)
@@ -588,7 +579,7 @@ write_field(Out *o, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *f
 	{
 		size_t n = *(const size_t *) ((const char *) m + f->quantifier_offset), i;
 		const char *data = *(const char *const *) member;
-		size_t es = element_size(stored_as_binary(f) ? PROTOBUF_C_TYPE_BYTES : f->type);
+		size_t es = is_bd(f) ? sizeof(ProtobufCBinaryData) : element_size(f->type);
 		const ProtobufCMessage **order = NULL, **tmp = NULL;
 
 		if ((f->flags & PROTOBUF_C_FIELD_FLAG_MAP) && (o->flags & PROTOBUF_C_TEXT_WRITE_SORT_MAPS) &&
