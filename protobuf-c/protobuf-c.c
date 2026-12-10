@@ -2584,7 +2584,8 @@ wire_type_fits(const ProtobufCFieldDescriptor *field, uint8_t wire_type)
 /* What one call to unpack carries down through the submessages. */
 typedef struct {
 	ProtobufCAllocator *allocator;
-	int flags;			/* PROTOBUF_C_UNPACK_... */
+	protobuf_c_boolean mismatched_as_unknown;
+	protobuf_c_boolean discard_unknown_fields;
 	unsigned depth_left;		/* levels of submessage still allowed */
 	ProtobufCError *error;		/* NULL if the caller does not ask */
 	/* with an error to fill in: an allocator that notes a failure */
@@ -3262,7 +3263,7 @@ unpack_message(const ProtobufCMessageDescriptor *desc, Unpacker *u,
 		}
 
 		if (field != NULL &&
-		    (u->flags & PROTOBUF_C_UNPACK_MISMATCHED_AS_UNKNOWN) &&
+		    u->mismatched_as_unknown &&
 		    !wire_type_fits(field, wire_type))
 			field = NULL;
 
@@ -3337,7 +3338,7 @@ unpack_message(const ProtobufCMessageDescriptor *desc, Unpacker *u,
 		}
 
 		if (field == NULL) {
-			if (u->flags & PROTOBUF_C_UNPACK_DISCARD_UNKNOWN) {
+			if (u->discard_unknown_fields) {
 				at += tmp.len;
 				rem -= tmp.len;
 				continue;
@@ -3508,7 +3509,8 @@ protobuf_c_message_unpack_with_options(const ProtobufCMessageDescriptor *desc,
 		options = &defaults;
 	u.allocator = options->allocator != NULL
 		? options->allocator : &protobuf_c__allocator;
-	u.flags = options->flags;
+	u.mismatched_as_unknown = options->mismatched_as_unknown;
+	u.discard_unknown_fields = options->discard_unknown_fields;
 	u.depth_left = options->max_depth != 0
 		? options->max_depth : PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH;
 	u.error = error;

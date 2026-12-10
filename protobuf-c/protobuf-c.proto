@@ -58,7 +58,7 @@ message ProtobufCFileOptions {
 
     // The generated unpack() functions discard unknown fields, as
     // protobuf_c_message_unpack_with_options() does with
-    // PROTOBUF_C_UNPACK_DISCARD_UNKNOWN. The setting of the message that
+    // ProtobufCUnpackOptions.discard_unknown_fields. The setting of the message that
     // unpack() is called for applies to everything inside it; the settings of
     // the messages inside are not looked at (unpack() of one of those is).
     optional bool discard_unknown_fields = 7 [default = false];

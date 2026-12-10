@@ -56,7 +56,7 @@ int main(void)
 		assert(error.code == PROTOBUF_C_ERROR_OK);
 		discard_unknown__dropping__free_unpacked(d, NULL);
 
-		options.flags = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;
+		options.discard_unknown_fields = 1;
 		d = discard_unknown__dropping__unpack_with_options(&options,
 			sizeof inner_unknown, inner_unknown, NULL);
 		assert(d != NULL && d->base.n_unknown_fields == 0);
@@ -65,7 +65,7 @@ int main(void)
 
 		/* Keeping says no and so has no such function (nor does Inner,
 		 * inside it), but Discarding, inside it, says yes */
-		options.flags = 0;
+		options.discard_unknown_fields = 0;
 		kd = discard_unknown__keeping__discarding__unpack_with_options(
 			&options, sizeof with_unknown, with_unknown, &error);
 		assert(kd != NULL && kd->base.n_unknown_fields == 1);

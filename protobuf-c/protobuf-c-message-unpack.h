@@ -49,27 +49,27 @@ PROTOBUF_C__BEGIN_DECLS
 #define PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH	100
 #endif
 
-// --- Message Unpack Flags ---
-//
-// These flags are used recursively, so submessages will be
-// be unpacked with the same flags.
-//
-
-/** A field that comes with the wire type of some other type is kept as an
- * unknown field, as the C++ library does, instead of being an error. */
-#define PROTOBUF_C_UNPACK_MISMATCHED_AS_UNKNOWN	(1 << 0)
-/** Do not keep unknown fields. */
-#define PROTOBUF_C_UNPACK_DISCARD_UNKNOWN	(1 << 1)
-
+/**
+ * The options of unpacking. A zeroed one, or PROTOBUF_C_UNPACK_OPTIONS_INIT,
+ * is the defaults. The one-bit options, and the unused bits, are in one word
+ * and apply to the submessages as well; new options will use the unused bits,
+ * which must be zero.
+ */
 typedef struct {
 	ProtobufCAllocator *allocator;	/**< NULL: the default */
 	unsigned max_depth;		/**< 0: the default */
-	int flags;			/**< PROTOBUF_C_UNPACK_... */
+	/** A field that comes with the wire type of some other type is kept as
+	 * an unknown field, as the C++ library does, instead of being an
+	 * error. */
+	unsigned mismatched_as_unknown : 1;
+	/** Do not keep unknown fields. */
+	unsigned discard_unknown_fields : 1;
+	unsigned reserved_bits : 30;	/**< 0 */
 	void *reserved;			/**< NULL */
 } ProtobufCUnpackOptions;
 
 /** The options of protobuf_c_message_unpack(). */
-#define PROTOBUF_C_UNPACK_OPTIONS_INIT	{ NULL, 0, 0, NULL }
+#define PROTOBUF_C_UNPACK_OPTIONS_INIT	{ NULL, 0, 0, 0, 0, NULL }
 
 /**
  * As protobuf_c_message_unpack(), with options.

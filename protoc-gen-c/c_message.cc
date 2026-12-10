@@ -475,7 +475,7 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
       "  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;\n"
       "\n"
       "  options.allocator = allocator;\n"
-      "  options.flags = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;\n"
+      "  options.discard_unknown_fields = 1;\n"
       "  return ($classname$ *)\n"
       "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
       "                                             &options, len, data, NULL);\n";
