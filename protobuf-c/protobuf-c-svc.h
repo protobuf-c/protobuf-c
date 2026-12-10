@@ -179,7 +179,7 @@ typedef struct {
  *
  * A method that fails fills in the error it is given. What it adds to it with
  * protobuf_c_error_add_detail() reaches the caller, as does a message it
- * marks PROTOBUF_C_ERROR_MESSAGE_OWNED; any other message is copied, and need
+ * marks PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED; any other message is copied, and need
  * not outlive the call. The caller of a helper releases the error it gets with
  * protobuf_c_error_clear().
  *
