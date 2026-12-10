@@ -2179,7 +2179,7 @@ test_error (void)
   /* an owned message and the details are released */
   error.code = PROTOBUF_C_ERROR_INTERNAL;
   error.message = malloc (1);
-  error.flags = PROTOBUF_C_ERROR_MESSAGE_OWNED;
+  error.flags = PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED;
   protobuf_c_error_add_detail (&error, &first_key, malloc (1));
   protobuf_c_error_add_detail (&error, &second_key, text);
   protobuf_c_error_add_detail (&error, &first_key, newer);

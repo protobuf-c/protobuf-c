@@ -73,7 +73,7 @@ struct ProtobufCErrorDetailKey {
 	 * this key, so that one function can serve several. May be NULL. */
 	void (*to_string)(const ProtobufCErrorDetailKey *key, const void *data,
 			  struct ProtobufCBuffer *out);
-	int flags;			/**< none defined: 0 */
+	unsigned flags;			/**< none defined: 0 */
 	void *reserved;			/**< NULL */
 };
 
@@ -83,12 +83,15 @@ struct ProtobufCErrorDetail {
 	const ProtobufCErrorDetailKey *key;
 	void *data;
 	ProtobufCErrorDetail *next;
-	int flags;			/**< none defined: 0 */
+	unsigned flags;			/**< none defined: 0 */
 	void *reserved;			/**< NULL */
 };
 
-/** `message` was allocated with malloc(), and belongs to the error. */
-#define PROTOBUF_C_ERROR_MESSAGE_OWNED	(1 << 0)
+/** Bits of the `flags` of a ProtobufCError. */
+typedef enum {
+	/** `message` was allocated with malloc(), and belongs to the error. */
+	PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED = (1 << 0)
+} ProtobufCErrorFlag;
 
 /**
  * Why something failed.
@@ -102,7 +105,7 @@ typedef struct {
 	ProtobufCErrorCode code;
 	const char *message;		/**< may be NULL */
 	ProtobufCErrorDetail *details;	/**< newest first */
-	int flags;			/**< PROTOBUF_C_ERROR_MESSAGE_OWNED */
+	unsigned flags;			/**< ::ProtobufCErrorFlag */
 	void *reserved;			/**< NULL */
 } ProtobufCError;
 
