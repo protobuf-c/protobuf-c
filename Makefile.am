@@ -404,6 +404,33 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/discard-unknown/discard-unknown.proto
 
+# represented_as_binary_data
+check_PROGRAMS += \
+	t/binary-data/binary-data
+TESTS += \
+	t/binary-data/binary-data
+t_binary_data_binary_data_SOURCES = \
+	t/binary-data/binary-data.c \
+	t/binary-data/binary-data.pb-c.c \
+	t/binary-data/binary-data-proto2.pb-c.c \
+	t/binary-data/no-default-instance.pb-c.c
+t_binary_data_binary_data_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/binary-data/binary-data.pb-c.c t/binary-data/binary-data.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/binary-data.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/binary-data.proto
+t/binary-data/no-default-instance.pb-c.c t/binary-data/no-default-instance.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/no-default-instance.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/no-default-instance.proto
+t/binary-data/binary-data-proto2.pb-c.c t/binary-data/binary-data-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/binary-data/binary-data-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/binary-data/binary-data-proto2.proto
+BUILT_SOURCES += \
+	t/binary-data/binary-data.pb-c.c t/binary-data/binary-data.pb-c.h \
+	t/binary-data/binary-data-proto2.pb-c.c t/binary-data/binary-data-proto2.pb-c.h \
+	t/binary-data/no-default-instance.pb-c.c t/binary-data/no-default-instance.pb-c.h
+EXTRA_DIST += \
+	t/binary-data/binary-data.proto \
+	t/binary-data/binary-data-proto2.proto \
+	t/binary-data/no-default-instance.proto
+
 endif # CROSS_COMPILING
 
 endif # BUILD_COMPILER
@@ -418,6 +445,71 @@ EXTRA_DIST += \
 #
 #
 #
+
+check_PROGRAMS += \
+	t/defaults/defaults
+TESTS += \
+	t/defaults/defaults
+t_defaults_defaults_SOURCES = \
+	t/defaults/defaults.c \
+	t/defaults/nonfinite.pb-c.c \
+	t/defaults/optional3.pb-c.c
+t_defaults_defaults_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/defaults/nonfinite.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/defaults/nonfinite.proto
+t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/defaults/optional3.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/defaults/optional3.proto
+BUILT_SOURCES += \
+	t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h \
+	t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h
+EXTRA_DIST += \
+	t/defaults/nonfinite.proto \
+	t/defaults/optional3.proto
+
+if TEST_EDITIONS
+# Editions (requires a protoc that understands "edition = 2023")
+check_PROGRAMS += \
+	t/editions/editions
+TESTS += \
+	t/editions/editions
+t_editions_editions_SOURCES = \
+	t/editions/editions.c \
+	t/editions/editions.pb-c.c \
+	t/editions/editions-implicit.pb-c.c \
+	t/editions/utf8-proto3.pb-c.c \
+	t/editions/utf8-proto2.pb-c.c \
+	t/editions/enums.pb-c.c \
+	t/editions/enums-proto2.pb-c.c
+t_editions_editions_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/editions/editions.pb-c.c t/editions/editions.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/editions.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/editions.proto
+t/editions/editions-implicit.pb-c.c t/editions/editions-implicit.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/editions-implicit.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/editions-implicit.proto
+t/editions/utf8-proto3.pb-c.c t/editions/utf8-proto3.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/utf8-proto3.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/utf8-proto3.proto
+t/editions/utf8-proto2.pb-c.c t/editions/utf8-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/utf8-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/utf8-proto2.proto
+t/editions/enums.pb-c.c t/editions/enums.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/enums.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/enums.proto
+t/editions/enums-proto2.pb-c.c t/editions/enums-proto2.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/enums-proto2.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/enums-proto2.proto
+BUILT_SOURCES += \
+	t/editions/editions.pb-c.c t/editions/editions.pb-c.h \
+	t/editions/editions-implicit.pb-c.c t/editions/editions-implicit.pb-c.h \
+	t/editions/utf8-proto3.pb-c.c t/editions/utf8-proto3.pb-c.h \
+	t/editions/utf8-proto2.pb-c.c t/editions/utf8-proto2.pb-c.h \
+	t/editions/enums.pb-c.c t/editions/enums.pb-c.h \
+	t/editions/enums-proto2.pb-c.c t/editions/enums-proto2.pb-c.h
+endif
+EXTRA_DIST += \
+	t/editions/editions.proto \
+	t/editions/editions-implicit.proto \
+	t/editions/utf8-proto3.proto \
+	t/editions/utf8-proto2.proto \
+	t/editions/enums.proto \
+	t/editions/enums-proto2.proto
 
 CLEANFILES += $(BUILT_SOURCES)
 

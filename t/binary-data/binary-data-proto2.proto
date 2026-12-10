@@ -1,0 +1,20 @@
+syntax = "proto2";
+
+import "protobuf-c/protobuf-c.proto";
+
+package bd2;
+
+message Msg {
+  optional string d = 1 [default = "hi", (pb_c_field).represented_as_binary_data = true];
+  required string r = 2 [(pb_c_field).represented_as_binary_data = true];
+  // still a bytes field the old way: the descriptor says bytes.
+  optional string old = 3 [(pb_c_field).string_as_bytes = true];
+}
+
+message Sub {
+  optional int32 x = 1;
+}
+
+message Req {
+  required Sub sub = 1 [(pb_c_field).represented_as_binary_data = true];
+}

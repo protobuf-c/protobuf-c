@@ -271,6 +271,79 @@ if(BUILD_PROTOC)
                            t/discard-unknown/discard-unknown.pb-c.h)
     target_link_libraries(test-discard-unknown protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/binary-data/binary-data.proto
+                          t/binary-data/binary-data.pb-c.c
+                          t/binary-data/binary-data.pb-c.h)
+    generate_test_sources(${TEST_DIR}/binary-data/binary-data-proto2.proto
+                          t/binary-data/binary-data-proto2.pb-c.c
+                          t/binary-data/binary-data-proto2.pb-c.h)
+    generate_test_sources(${TEST_DIR}/binary-data/no-default-instance.proto
+                          t/binary-data/no-default-instance.pb-c.c
+                          t/binary-data/no-default-instance.pb-c.h)
+    add_executable(
+      test-binary-data ${TEST_DIR}/binary-data/binary-data.c
+                       t/binary-data/binary-data.pb-c.c
+                       t/binary-data/binary-data.pb-c.h
+                       t/binary-data/binary-data-proto2.pb-c.c
+                       t/binary-data/binary-data-proto2.pb-c.h
+                       t/binary-data/no-default-instance.pb-c.c
+                       t/binary-data/no-default-instance.pb-c.h)
+    target_include_directories(test-binary-data PRIVATE ${MAIN_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-binary-data protobuf-c)
+
+    # Edition 2023 .proto files need protoc >= 27.
+    if(NOT Protobuf_VERSION VERSION_LESS 27)
+      set(TEST_EDITIONS TRUE)
+      generate_test_sources(${TEST_DIR}/editions/editions.proto
+                            t/editions/editions.pb-c.c
+                            t/editions/editions.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/editions-implicit.proto
+                            t/editions/editions-implicit.pb-c.c
+                            t/editions/editions-implicit.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/utf8-proto3.proto
+                            t/editions/utf8-proto3.pb-c.c
+                            t/editions/utf8-proto3.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/utf8-proto2.proto
+                            t/editions/utf8-proto2.pb-c.c
+                            t/editions/utf8-proto2.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/enums.proto
+                            t/editions/enums.pb-c.c
+                            t/editions/enums.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/enums-proto2.proto
+                            t/editions/enums-proto2.pb-c.c
+                            t/editions/enums-proto2.pb-c.h)
+      add_executable(
+        test-editions ${TEST_DIR}/editions/editions.c
+                      t/editions/editions.pb-c.c t/editions/editions.pb-c.h
+                      t/editions/editions-implicit.pb-c.c
+                      t/editions/editions-implicit.pb-c.h
+                      t/editions/utf8-proto3.pb-c.c
+                      t/editions/utf8-proto3.pb-c.h
+                      t/editions/utf8-proto2.pb-c.c
+                      t/editions/utf8-proto2.pb-c.h
+                      t/editions/enums.pb-c.c
+                      t/editions/enums.pb-c.h
+                      t/editions/enums-proto2.pb-c.c
+                      t/editions/enums-proto2.pb-c.h)
+      target_include_directories(test-editions PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_link_libraries(test-editions protobuf-c)
+    endif()
+
+    generate_test_sources(${TEST_DIR}/defaults/nonfinite.proto
+                          t/defaults/nonfinite.pb-c.c
+                          t/defaults/nonfinite.pb-c.h)
+    generate_test_sources(${TEST_DIR}/defaults/optional3.proto
+                          t/defaults/optional3.pb-c.c
+                          t/defaults/optional3.pb-c.h)
+    add_executable(
+      test-defaults ${TEST_DIR}/defaults/defaults.c
+                    t/defaults/nonfinite.pb-c.c t/defaults/nonfinite.pb-c.h
+                    t/defaults/optional3.pb-c.c t/defaults/optional3.pb-c.h)
+    target_include_directories(test-defaults PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-defaults protobuf-c)
+
     add_executable(test-secure-buffer ${TEST_DIR}/secure-buffer/secure-buffer.c)
     target_include_directories(test-secure-buffer PRIVATE ${MAIN_DIR})
     target_link_libraries(test-secure-buffer protobuf-c)
@@ -362,14 +435,23 @@ if(BUILD_TESTS)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
   add_test(test-discard-unknown test-discard-unknown)
+  add_test(test-binary-data test-binary-data)
+  if(TEST_EDITIONS)
+    add_test(test-editions test-editions)
+  endif()
   add_test(test-secure-buffer test-secure-buffer)
   add_test(test-version test-version)
+  add_test(test-defaults test-defaults)
 
+  if(TEST_EDITIONS)
+    set(TEST_EDITIONS_NAME test-editions)
+  endif()
   if(WIN32)
     set_tests_properties(
+      ${TEST_EDITIONS_NAME}
       test-generated-code test-generated-code2 test-generated-code3
       test-issue220 test-issue251 test-discard-unknown test-secure-buffer
-      test-version
+      test-binary-data test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

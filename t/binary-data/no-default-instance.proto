@@ -1,0 +1,20 @@
+// gen_default_instance = false: no default_instance in the descriptors
+// (file option, overridden by a message option; nested messages inherit).
+syntax = "proto2";
+
+import "protobuf-c/protobuf-c.proto";
+
+package nodi;
+
+option (pb_c_file).gen_default_instance = false;
+
+message A {
+  optional int32 x = 1 [default = 7];
+  optional string s = 2 [default = "hi"];
+  message Nested { optional int32 y = 1 [default = 9]; }
+}
+
+message B {
+  option (pb_c_msg).gen_default_instance = true;
+  optional int32 x = 1 [default = 5];
+}
