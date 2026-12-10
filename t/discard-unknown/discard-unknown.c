@@ -45,6 +45,38 @@ int main(void)
 	assert(kd != NULL && kd->n == 7 && kd->base.n_unknown_fields == 0);
 	discard_unknown__keeping__discarding__free_unpacked(kd, NULL);
 
+	/* unpack_with_options() takes the options as they are given */
+	{
+		ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+		ProtobufCError error;
+
+		d = discard_unknown__dropping__unpack_with_options(&options,
+			sizeof with_unknown, with_unknown, &error);
+		assert(d != NULL && d->base.n_unknown_fields == 1);
+		assert(error.code == PROTOBUF_C_ERROR_OK);
+		discard_unknown__dropping__free_unpacked(d, NULL);
+
+		options.flags = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;
+		d = discard_unknown__dropping__unpack_with_options(&options,
+			sizeof inner_unknown, inner_unknown, NULL);
+		assert(d != NULL && d->base.n_unknown_fields == 0);
+		assert(d->inner->base.n_unknown_fields == 0);
+		discard_unknown__dropping__free_unpacked(d, NULL);
+
+		/* Keeping says no and so has no such function (nor does Inner,
+		 * inside it), but Discarding, inside it, says yes */
+		options.flags = 0;
+		kd = discard_unknown__keeping__discarding__unpack_with_options(
+			&options, sizeof with_unknown, with_unknown, &error);
+		assert(kd != NULL && kd->base.n_unknown_fields == 1);
+		discard_unknown__keeping__discarding__free_unpacked(kd, NULL);
+
+		assert(discard_unknown__dropping__unpack_with_options(&options,
+			1, (const uint8_t *) "\x78", &error) == NULL);
+		assert(error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+		protobuf_c_error_clear(&error);
+	}
+
 	/* what is not valid is still not valid */
 	{
 		static const uint8_t cut[] = { 0x78 };

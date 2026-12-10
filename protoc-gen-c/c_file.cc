@@ -126,12 +126,21 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "#ifndef PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "#define PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "\n"
-    "#include <protobuf-c/protobuf-c.h>\n"
-    "\n"
-    "PROTOBUF_C__BEGIN_DECLS\n"
-    "\n",
+    "#include <protobuf-c/protobuf-c.h>\n",
     "filename", file_->name(),
     "filename_identifier", filename_identifier);
+
+  // for the types of the unpack_with_options() functions
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (message_generators_[i]->NeedsUnpackOptionsInHeader()) {
+      printer->Print("#include <protobuf-c/protobuf-c-message-unpack.h>\n");
+      break;
+    }
+  }
+  printer->Print(
+    "\n"
+    "PROTOBUF_C__BEGIN_DECLS\n"
+    "\n");
 
   // Verify the protobuf-c library header version is compatible with the
   // protoc-gen-c version before going any further.

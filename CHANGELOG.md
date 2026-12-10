@@ -3,6 +3,7 @@
 ## What's Changed
 * New `protobuf_c_message_unpack_with_options()` (`protobuf-c/protobuf-c-message-unpack.h`): a nesting limit, keeping fields with a mismatched wire type as unknown fields, discarding unknown fields, and a `ProtobufCError` saying why it failed.
 * protoc-gen-c: New options `(pb_c_file).discard_unknown_fields` and, per message, `(pb_c_msg).discard_unknown_fields`: the generated `unpack()` discards unknown fields. The setting of the message that `unpack()` is called for applies to everything inside it.
+* protoc-gen-c: New options `(pb_c_file).gen_unpack_with_options` and, per message, `(pb_c_msg).gen_unpack_with_options`: also generate `<message>__unpack_with_options()`, taking a `ProtobufCUnpackOptions` and a `ProtobufCError`.
 * **Behavior change:** `protobuf_c_message_unpack()` fails for a message with submessages nested more than 100 deep, which could overflow the stack.
 * New `ProtobufCError` (`protobuf-c/protobuf-c-error.h`, included by `protobuf-c.h`): a code, a message, and details keyed by a `ProtobufCErrorDetailKey`; `protobuf_c_error_init()`, `_clear()`, `_add_detail()` and `_get_detail()`.
 * New `ProtobufCSecureBuffer` (`protobuf-c/protobuf-c-secure-buffer.h`): a `ProtobufCBuffer` that zeroes every block it gives up, for output that must not be left behind

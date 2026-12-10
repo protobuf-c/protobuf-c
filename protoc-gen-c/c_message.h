@@ -124,6 +124,9 @@ class MessageGenerator {
   // <protobuf-c/protobuf-c-message-unpack.h>?
   bool NeedsUnpackOptions() const;
 
+  // Does the header need that header? (For the types of the declarations.)
+  bool NeedsUnpackOptionsInHeader() const;
+
  private:
 
   int GetOneofUnionOrder(const google::protobuf::FieldDescriptor *fd);
@@ -131,6 +134,10 @@ class MessageGenerator {
   // Does the generated unpack() discard unknown fields? The innermost
   // setting wins: this message's, a containing message's, the file's.
   bool DiscardsUnknownFields() const;
+
+  // Does this message get an unpack_with_options()? Decided like
+  // DiscardsUnknownFields().
+  bool GeneratesUnpackWithOptions() const;
 
   const google::protobuf::Descriptor* descriptor_;
   std::string dllexport_decl_;

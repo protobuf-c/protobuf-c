@@ -6,6 +6,7 @@ package discard_unknown;
 // nested messages get unpack() only if this is set explicitly
 option (pb_c_file).gen_pack_helpers = true;
 option (pb_c_file).discard_unknown_fields = true;
+option (pb_c_file).gen_unpack_with_options = true;
 
 // the file's setting: discard
 message Dropping {
@@ -19,12 +20,14 @@ message Dropping {
 // the message's setting wins, and the messages inside it follow it
 message Keeping {
   option (pb_c_msg).discard_unknown_fields = false;
+  option (pb_c_msg).gen_unpack_with_options = false;
   optional int32 n = 1;
   message Inner {
     optional int32 n = 1;
   }
   message Discarding {
     option (pb_c_msg).discard_unknown_fields = true;
+    option (pb_c_msg).gen_unpack_with_options = true;
     optional int32 n = 1;
   }
   optional Inner inner = 2;

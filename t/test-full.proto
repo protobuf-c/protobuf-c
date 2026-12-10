@@ -425,6 +425,7 @@ message TestMessSubMess {
 }
 
 message TestMessRecursive {
+  option (pb_c_msg).gen_unpack_with_options = true;
   optional TestMessRecursive child = 1;
   repeated TestMessRecursive kids = 2;
   optional int32 n = 3;

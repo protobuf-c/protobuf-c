@@ -339,6 +339,15 @@ GenerateHelperFunctionDeclarations(google::protobuf::io::Printer* printer,
 		 "                     ($classname$ *message,\n"
 		 "                      ProtobufCAllocator *allocator);\n"
 		);
+    if (GeneratesUnpackWithOptions())
+      printer->Print(vars,
+		 "$classname$ *\n"
+		 "       $lcclassname$__unpack_with_options\n"
+		 "                     (const ProtobufCUnpackOptions *options,\n"
+		 "                      size_t               len,\n"
+		 "                      const uint8_t       *data,\n"
+		 "                      ProtobufCError      *error);\n"
+		);
   }
 }
 
@@ -402,6 +411,27 @@ bool MessageGenerator::DiscardsUnknownFields() const {
   }
   return descriptor_->file()->options().GetExtension(pb_c_file)
 	  .discard_unknown_fields();
+}
+
+bool MessageGenerator::GeneratesUnpackWithOptions() const {
+  for (const google::protobuf::Descriptor* d = descriptor_; d != NULL;
+       d = d->containing_type()) {
+    const ProtobufCMessageOptions opt = d->options().GetExtension(pb_c_msg);
+
+    if (opt.has_gen_unpack_with_options())
+      return opt.gen_unpack_with_options();
+  }
+  return descriptor_->file()->options().GetExtension(pb_c_file)
+	  .gen_unpack_with_options();
+}
+
+bool MessageGenerator::NeedsUnpackOptionsInHeader() const {
+  if (GeneratesUnpackWithOptions())
+    return true;
+  for (int i = 0; i < descriptor_->nested_type_count(); i++)
+    if (nested_generators_[i]->NeedsUnpackOptionsInHeader())
+      return true;
+  return false;
 }
 
 bool MessageGenerator::NeedsUnpackOptions() const {
@@ -503,6 +533,20 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 		 "    return;\n"
 		 "  assert(message->$base$.descriptor == &$lcclassname$__descriptor);\n"
 		 "  protobuf_c_message_free_unpacked ((ProtobufCMessage*)message, allocator);\n"
+		 "}\n"
+		);
+    if (GeneratesUnpackWithOptions())
+      printer->Print(vars,
+		 "$classname$ *\n"
+		 "       $lcclassname$__unpack_with_options\n"
+		 "                     (const ProtobufCUnpackOptions *options,\n"
+		 "                      size_t               len,\n"
+		 "                      const uint8_t       *data,\n"
+		 "                      ProtobufCError      *error)\n"
+		 "{\n"
+		 "  return ($classname$ *)\n"
+		 "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
+		 "                                             options, len, data, error);\n"
 		 "}\n"
 		);
   }

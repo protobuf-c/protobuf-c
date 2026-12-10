@@ -2200,6 +2200,27 @@ unpack_recursive (int flags, size_t len, const void *data, ProtobufCError *error
 }
 
 static void
+test_unpack_generated_with_options (void)
+{
+  static const uint8_t data[] = { 0x18, 4, 0x78, 5 };
+  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+  ProtobufCError error;
+  Foo__TestMessRecursive *m;
+
+  m = foo__test_mess_recursive__unpack_with_options (&options, sizeof (data), data, &error);
+  assert (m != NULL && m->n == 4 && m->base.n_unknown_fields == 1);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  options.flags = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;
+  m = foo__test_mess_recursive__unpack_with_options (&options, sizeof (data), data, &error);
+  assert (m != NULL && m->base.n_unknown_fields == 0);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+
+  assert (foo__test_mess_recursive__unpack_with_options (NULL, 1, data, &error) == NULL);
+  assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+}
+
+static void
 test_unpack_options (void)
 {
   const int mismatched = PROTOBUF_C_UNPACK_MISMATCHED_AS_UNKNOWN;
@@ -2618,6 +2639,7 @@ static Test tests[] =
   { "test errors", test_error },
   { "test unpack depth", test_unpack_depth },
   { "test unpack options", test_unpack_options },
+  { "test generated unpack_with_options", test_unpack_generated_with_options },
   { "test unpack without memory", test_unpack_no_memory },
 };
 #define n_tests (sizeof(tests)/sizeof(Test))
