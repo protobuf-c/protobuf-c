@@ -2142,7 +2142,19 @@ destroy_detail (void *data)
   free (data);
 }
 
-static const ProtobufCErrorDetailKey first_key = { "first", destroy_detail, NULL, 0, NULL };
+static int n_described;
+
+static void
+describe_detail (const ProtobufCErrorDetailKey *key, const void *data,
+                 struct ProtobufCBuffer *out)
+{
+  (void) data;
+  (void) out;
+  assert (key->name != NULL);
+  n_described++;
+}
+
+static const ProtobufCErrorDetailKey first_key = { "first", destroy_detail, describe_detail, 0, NULL };
 static const ProtobufCErrorDetailKey second_key = { "second", NULL, NULL, 0, NULL };
 
 static void
@@ -2173,6 +2185,8 @@ test_error (void)
   assert (protobuf_c_error_get_detail (&error, &first_key) == newer);
   assert (protobuf_c_error_get_detail (&error, &second_key) == text);
   assert (error.details->flags == 0 && error.details->reserved == NULL);
+  first_key.to_string (&first_key, newer, NULL);
+  assert (n_described == 1);
   protobuf_c_error_clear (&error);
   assert (n_details_destroyed == 2);
   assert (error.details == NULL && error.flags == 0 && error.message == NULL);
