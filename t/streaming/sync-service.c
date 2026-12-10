@@ -157,8 +157,9 @@ responses_stream(int n, int times, ProtobufCPullStream *requests)
 static int details_destroyed;
 
 static void
-detail_destroy(void *data)
+detail_destroy(const ProtobufCErrorDetailKey *key, void *data)
 {
+	(void) key;
 	(void) data;
 	details_destroyed++;
 }
