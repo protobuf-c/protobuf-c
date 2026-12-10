@@ -2136,8 +2136,9 @@ test_free_unpacked_input_check_for_null_repeated_field (void)
 static int n_details_destroyed;
 
 static void
-destroy_detail (void *data)
+destroy_detail (const ProtobufCErrorDetailKey *key, void *data)
 {
+  assert (key->name != NULL);
   n_details_destroyed++;
   free (data);
 }
