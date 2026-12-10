@@ -14,6 +14,7 @@
 #include "t/editions/utf8-proto3.pb-c.h"
 #include "t/editions/enums.pb-c.h"
 #include "t/editions/enums-proto2.pb-c.h"
+#include <protobuf-c/protobuf-c-message-unpack.h>
 
 static void
 check_bytes(const char *what, const uint8_t *got, size_t got_len,
@@ -552,6 +553,56 @@ test_closed_enums_proto2(void)
 	}
 }
 
+/* A value that a closed enum does not define is an unknown field: the policy
+ * for those applies to it, packed or not. */
+static void
+test_closed_enums_policy(void)
+{
+	static const uint8_t single[] = { 0x08, 0x07 };
+	static const uint8_t known[] = { 0x08, 0x01 };
+	static const uint8_t rep[] = { 0x10, 0x01, 0x10, 0x07, 0x12, 0x02, 0x00, 0x09 };
+	ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+	ProtobufCError error;
+	Editions__Proto2Enums *m;
+
+	options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_DISCARD;
+	m = (Editions__Proto2Enums *) protobuf_c_message_unpack_with_options(
+		&editions__proto2_enums__descriptor, &options, sizeof(single), single, NULL);
+	assert(m != NULL && !m->has_e && m->base.n_unknown_fields == 0);
+	editions__proto2_enums__free_unpacked(m, NULL);
+	m = (Editions__Proto2Enums *) protobuf_c_message_unpack_with_options(
+		&editions__proto2_enums__descriptor, &options, sizeof(rep), rep, NULL);
+	assert(m != NULL && m->n_r == 2 && m->r[0] == EDITIONS__PROTO2_E__P2_B
+	       && m->r[1] == EDITIONS__PROTO2_E__P2_A);
+	assert(m->base.n_unknown_fields == 0);
+	editions__proto2_enums__free_unpacked(m, NULL);
+
+	options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_FAIL;
+	assert(protobuf_c_message_unpack_with_options(
+		&editions__proto2_enums__descriptor, &options, sizeof(single), single, &error) == NULL);
+	assert(error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+	assert(protobuf_c_message_unpack_with_options(
+		&editions__proto2_enums__descriptor, &options, sizeof(rep), rep, &error) == NULL);
+	assert(error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+	m = (Editions__Proto2Enums *) protobuf_c_message_unpack_with_options(
+		&editions__proto2_enums__descriptor, &options, sizeof(known), known, &error);
+	assert(m != NULL && m->has_e && m->e == EDITIONS__PROTO2_E__P2_B);
+	editions__proto2_enums__free_unpacked(m, NULL);
+
+	/* kept, as without options (and a mismatched wire type is another way to
+	 * be unknown) */
+	options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_KEEP;
+	options.mismatched_as_unknown = 1;
+	{
+		static const uint8_t wrong[] = { 0x0d, 1, 0, 0, 0 };	/* e as fixed32 */
+
+		m = (Editions__Proto2Enums *) protobuf_c_message_unpack_with_options(
+			&editions__proto2_enums__descriptor, &options, sizeof(wrong), wrong, NULL);
+		assert(m != NULL && !m->has_e && m->base.n_unknown_fields == 1);
+		editions__proto2_enums__free_unpacked(m, NULL);
+	}
+}
+
 /* The descriptors record the json_name of every field, and mark the fields that are maps. */
 static void
 test_json_name_and_map(void)
@@ -626,6 +677,7 @@ main(void)
 	test_validate_message();
 	test_closed_enums();
 	test_closed_enums_proto2();
+	test_closed_enums_policy();
 	test_json_name_and_map();
 	test_default_instance();
 	puts("editions: ok");
