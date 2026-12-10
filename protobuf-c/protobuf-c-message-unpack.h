@@ -49,6 +49,12 @@ PROTOBUF_C__BEGIN_DECLS
 #define PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH	100
 #endif
 
+// --- Message Unpack Flags ---
+//
+// These flags are used recursively, so submessages will be
+// be unpacked with the same flags.
+//
+
 /** A field that comes with the wire type of some other type is kept as an
  * unknown field, as the C++ library does, instead of being an error. */
 #define PROTOBUF_C_UNPACK_MISMATCHED_AS_UNKNOWN	(1 << 0)
