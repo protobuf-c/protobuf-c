@@ -2205,13 +2205,13 @@ test_unpack_depth (void)
 }
 
 static Foo__TestMessRecursive *
-unpack_recursive (int mismatched, int discard, size_t len, const void *data,
+unpack_recursive (int mismatched, ProtobufCUnknownFieldsPolicy policy, size_t len, const void *data,
                   ProtobufCError *error)
 {
   ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
 
   options.mismatched_as_unknown = mismatched;
-  options.discard_unknown_fields = discard;
+  options.unknown_fields_policy = policy;
   return (Foo__TestMessRecursive *) protobuf_c_message_unpack_with_options
     (&foo__test_mess_recursive__descriptor, &options, len, data, error);
 }
@@ -2228,7 +2228,7 @@ test_unpack_generated_with_options (void)
   assert (m != NULL && m->n == 4 && m->base.n_unknown_fields == 1);
   foo__test_mess_recursive__free_unpacked (m, NULL);
 
-  options.discard_unknown_fields = 1;
+  options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_DISCARD;
   m = foo__test_mess_recursive__unpack_with_options (&options, sizeof (data), data, &error);
   assert (m != NULL && m->base.n_unknown_fields == 0);
   foo__test_mess_recursive__free_unpacked (m, NULL);
@@ -2253,36 +2253,46 @@ test_unpack_options (void)
   ProtobufCError error;
   uint8_t out[16];
 
-  assert (unpack_recursive (0, 0, sizeof (wrong), wrong, &error) == NULL);
+  assert (unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, sizeof (wrong), wrong, &error) == NULL);
   assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT && error.message != NULL);
   protobuf_c_error_clear (&error);
 
-  m = unpack_recursive (1, 0, sizeof (wrong), wrong, &error);
+  m = unpack_recursive (1, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, sizeof (wrong), wrong, &error);
   assert (m != NULL && error.code == PROTOBUF_C_ERROR_OK);
   assert (!m->has_n && m->n_kids == 0 && m->base.n_unknown_fields == 2);
   assert (protobuf_c_message_pack (&m->base, out) == sizeof (wrong));
   assert (memcmp (out, wrong, sizeof (wrong)) == 0);
   foo__test_mess_recursive__free_unpacked (m, NULL);
 
-  m = unpack_recursive (1, 1, sizeof (wrong), wrong, NULL);
+  m = unpack_recursive (1, PROTOBUF_C_UNKNOWN_FIELDS_DISCARD, sizeof (wrong), wrong, NULL);
   assert (m != NULL && !m->has_n && m->base.n_unknown_fields == 0);
   foo__test_mess_recursive__free_unpacked (m, NULL);
 
-  m = unpack_recursive (1, 0, sizeof (fixed), fixed, NULL);
+  m = unpack_recursive (1, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, sizeof (fixed), fixed, NULL);
   assert (m != NULL && m->n_f == 2 && m->f[0] == 1 && m->f[1] == 2);
   assert (m->base.n_unknown_fields == 0);
   foo__test_mess_recursive__free_unpacked (m, NULL);
 
-  m = unpack_recursive (0, 0, sizeof (unknown), unknown, NULL);
+  m = unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, sizeof (unknown), unknown, NULL);
   assert (m != NULL && m->base.n_unknown_fields == 1 && m->n == 9);
   foo__test_mess_recursive__free_unpacked (m, NULL);
-  m = unpack_recursive (0, 1, sizeof (unknown), unknown, NULL);
+  m = unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_DISCARD, sizeof (unknown), unknown, NULL);
   assert (m != NULL && m->base.n_unknown_fields == 0 && m->n == 9);
   foo__test_mess_recursive__free_unpacked (m, NULL);
 
-  assert (unpack_recursive (0, 0, sizeof (cut), cut, &error) == NULL);
+  assert (unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_FAIL, sizeof (unknown), unknown, &error) == NULL);
+  assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
+  assert (strcmp (error.message, "unknown field") == 0);
+  /* a mismatched field is unknown, and so is an error too */
+  assert (unpack_recursive (1, PROTOBUF_C_UNKNOWN_FIELDS_FAIL, sizeof (wrong), wrong, &error) == NULL);
+  assert (strcmp (error.message, "unknown field") == 0);
+  /* what is known is no problem */
+  m = unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_FAIL, sizeof (fixed), fixed, NULL);
+  assert (m != NULL && m->n_f == 2 && m->base.n_unknown_fields == 0);
+  foo__test_mess_recursive__free_unpacked (m, NULL);
+  assert (unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, sizeof (cut), cut, &error) == NULL);
   assert (strcmp (error.message, "unterminated varint") == 0);
-  assert (unpack_recursive (0, 1, sizeof (cut_unknown), cut_unknown, &error) == NULL);
+  assert (unpack_recursive (0, PROTOBUF_C_UNKNOWN_FIELDS_DISCARD, sizeof (cut_unknown), cut_unknown, &error) == NULL);
   assert (error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 
   /* a required field that is unknown is a missing one */

@@ -2585,7 +2585,7 @@ wire_type_fits(const ProtobufCFieldDescriptor *field, uint8_t wire_type)
 typedef struct {
 	ProtobufCAllocator *allocator;
 	protobuf_c_boolean mismatched_as_unknown;
-	protobuf_c_boolean discard_unknown_fields;
+	ProtobufCUnknownFieldsPolicy unknown_fields_policy;
 	unsigned depth_left;		/* levels of submessage still allowed */
 	ProtobufCError *error;		/* NULL if the caller does not ask */
 	/* with an error to fill in: an allocator that notes a failure */
@@ -3338,10 +3338,17 @@ unpack_message(const ProtobufCMessageDescriptor *desc, Unpacker *u,
 		}
 
 		if (field == NULL) {
-			if (u->discard_unknown_fields) {
+			if (u->unknown_fields_policy ==
+			    PROTOBUF_C_UNKNOWN_FIELDS_DISCARD) {
 				at += tmp.len;
 				rem -= tmp.len;
 				continue;
+			}
+			if (u->unknown_fields_policy ==
+			    PROTOBUF_C_UNKNOWN_FIELDS_FAIL) {
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "unknown field");
+				goto error_cleanup_during_scan;
 			}
 			n_unknown++;
 		}
@@ -3510,7 +3517,7 @@ protobuf_c_message_unpack_with_options(const ProtobufCMessageDescriptor *desc,
 	u.allocator = options->allocator != NULL
 		? options->allocator : &protobuf_c__allocator;
 	u.mismatched_as_unknown = options->mismatched_as_unknown;
-	u.discard_unknown_fields = options->discard_unknown_fields;
+	u.unknown_fields_policy = options->unknown_fields_policy;
 	u.depth_left = options->max_depth != 0
 		? options->max_depth : PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH;
 	u.error = error;

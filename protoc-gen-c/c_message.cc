@@ -401,16 +401,16 @@ static std::string ExpandVars(std::string text,
   return text;
 }
 
-bool MessageGenerator::DiscardsUnknownFields() const {
+ProtobufCUnknownFieldsPolicy MessageGenerator::UnknownFieldsPolicy() const {
   for (const google::protobuf::Descriptor* d = descriptor_; d != NULL;
        d = d->containing_type()) {
     const ProtobufCMessageOptions opt = d->options().GetExtension(pb_c_msg);
 
-    if (opt.has_discard_unknown_fields())
-      return opt.discard_unknown_fields();
+    if (opt.has_unknown_fields_policy())
+      return opt.unknown_fields_policy();
   }
   return descriptor_->file()->options().GetExtension(pb_c_file)
-	  .discard_unknown_fields();
+	  .unknown_fields_policy();
 }
 
 bool MessageGenerator::GeneratesUnpackWithOptions() const {
@@ -435,7 +435,7 @@ bool MessageGenerator::NeedsUnpackOptionsInHeader() const {
 }
 
 bool MessageGenerator::NeedsUnpackOptions() const {
-  if (DiscardsUnknownFields())
+  if (UnknownFieldsPolicy() != UNKNOWN_FIELDS_KEEP)
     return true;
   for (int i = 0; i < descriptor_->nested_type_count(); i++)
     if (nested_generators_[i]->NeedsUnpackOptions())
@@ -470,12 +470,15 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
   vars["base"] = opt.base_field_name();
-  if (DiscardsUnknownFields())
+  if (UnknownFieldsPolicy() != UNKNOWN_FIELDS_KEEP)
     vars["unpack_body"] =
       "  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;\n"
       "\n"
       "  options.allocator = allocator;\n"
-      "  options.discard_unknown_fields = 1;\n"
+      "  options.unknown_fields_policy = " +
+      std::string(UnknownFieldsPolicy() == UNKNOWN_FIELDS_FAIL
+		  ? "PROTOBUF_C_UNKNOWN_FIELDS_FAIL" :
+		  "PROTOBUF_C_UNKNOWN_FIELDS_DISCARD") + ";\n"
       "  return ($classname$ *)\n"
       "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
       "                                             &options, len, data, NULL);\n";

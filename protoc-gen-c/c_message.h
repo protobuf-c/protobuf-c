@@ -131,12 +131,12 @@ class MessageGenerator {
 
   int GetOneofUnionOrder(const google::protobuf::FieldDescriptor *fd);
 
-  // Does the generated unpack() discard unknown fields? The innermost
+  // What does the generated unpack() do with unknown fields? The innermost
   // setting wins: this message's, a containing message's, the file's.
-  bool DiscardsUnknownFields() const;
+  ProtobufCUnknownFieldsPolicy UnknownFieldsPolicy() const;
 
   // Does this message get an unpack_with_options()? Decided like
-  // DiscardsUnknownFields().
+  // UnknownFieldsPolicy().
   bool GeneratesUnpackWithOptions() const;
 
   const google::protobuf::Descriptor* descriptor_;

@@ -34,6 +34,14 @@ import "google/protobuf/descriptor.proto";
 // only by protoc-gen-c, never by the protobuf-c runtime itself
 option (pb_c_file).no_generate = true;
 
+// What to do with a field that the message does not know:
+// PROTOBUF_C_UNKNOWN_FIELDS_... in protobuf-c-message-unpack.h
+enum ProtobufCUnknownFieldsPolicy {
+    UNKNOWN_FIELDS_KEEP = 0;
+    UNKNOWN_FIELDS_DISCARD = 1;
+    UNKNOWN_FIELDS_FAIL = 2;
+}
+
 message ProtobufCFileOptions {
     // Suppresses pb-c.{c,h} file output completely.
     optional bool no_generate = 1 [default = false];
@@ -56,16 +64,17 @@ message ProtobufCFileOptions {
     // Overrides the package name, if present
     optional string c_package = 6;
 
-    // The generated unpack() functions discard unknown fields, as
-    // protobuf_c_message_unpack_with_options() does with
-    // ProtobufCUnpackOptions.discard_unknown_fields. The setting of the message that
-    // unpack() is called for applies to everything inside it; the settings of
-    // the messages inside are not looked at (unpack() of one of those is).
-    optional bool discard_unknown_fields = 7 [default = false];
+    // What the generated unpack() functions do with unknown fields, as
+    // ProtobufCUnpackOptions.unknown_fields_policy. The setting of the message
+    // that unpack() is called for applies to everything inside it; the
+    // settings of the messages inside are not looked at (unpack() of one of
+    // those is).
+    optional ProtobufCUnknownFieldsPolicy unknown_fields_policy = 7
+        [default = UNKNOWN_FIELDS_KEEP];
 
     // Also generate <message>__unpack_with_options(): unpack() with a
     // ProtobufCUnpackOptions and a ProtobufCError, which uses the options as
-    // given (the discard_unknown_fields setting is for unpack()). Generated
+    // given (the unknown_fields_policy setting is for unpack()). Generated
     // wherever unpack() is.
     optional bool gen_unpack_with_options = 8 [default = false];
 }
@@ -86,7 +95,7 @@ message ProtobufCMessageOptions {
 
     // Overrides the parent setting (the containing message's, or the file's)
     // only if present
-    optional bool discard_unknown_fields = 4;
+    optional ProtobufCUnknownFieldsPolicy unknown_fields_policy = 4;
 
     // Overrides the parent setting only if present
     optional bool gen_unpack_with_options = 5;

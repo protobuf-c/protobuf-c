@@ -49,27 +49,39 @@ PROTOBUF_C__BEGIN_DECLS
 #define PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH	100
 #endif
 
+/** What to do with a field that the message descriptor does not know. */
+typedef enum {
+	/** Keep it in the message's `unknown_fields`, to be packed again. */
+	PROTOBUF_C_UNKNOWN_FIELDS_KEEP = 0,
+	/** Throw it away. */
+	PROTOBUF_C_UNKNOWN_FIELDS_DISCARD = 1,
+	/** Fail: PROTOBUF_C_ERROR_INVALID_ARGUMENT. */
+	PROTOBUF_C_UNKNOWN_FIELDS_FAIL = 2
+} ProtobufCUnknownFieldsPolicy;
+
 /**
- * The options of unpacking. A zeroed one, or PROTOBUF_C_UNPACK_OPTIONS_INIT,
- * is the defaults. The one-bit options, and the unused bits, are in one word
- * and apply to the submessages as well; new options will use the unused bits,
- * which must be zero.
+ * The options of unpacking, all of which apply to the submessages as well. A
+ * zeroed one, or PROTOBUF_C_UNPACK_OPTIONS_INIT, is the defaults. The one-bit
+ * options and the unused bits are one word; new options will use the unused
+ * bits, which must be zero.
  */
 typedef struct {
 	ProtobufCAllocator *allocator;	/**< NULL: the default */
 	unsigned max_depth;		/**< 0: the default */
-	/** A field that comes with the wire type of some other type is kept as
-	 * an unknown field, as the C++ library does, instead of being an
-	 * error. */
+	ProtobufCUnknownFieldsPolicy unknown_fields_policy;
+	/**
+	 * A field that comes with the wire type of some other type is unknown,
+	 * as in the C++ library (and so is subject to the unknown fields
+	 * policy), instead of being an error.
+	 */
 	unsigned mismatched_as_unknown : 1;
-	/** Do not keep unknown fields. */
-	unsigned discard_unknown_fields : 1;
-	unsigned reserved_bits : 30;	/**< 0 */
+	unsigned reserved_bits : 31;	/**< 0 */
 	void *reserved;			/**< NULL */
 } ProtobufCUnpackOptions;
 
 /** The options of protobuf_c_message_unpack(). */
-#define PROTOBUF_C_UNPACK_OPTIONS_INIT	{ NULL, 0, 0, 0, 0, NULL }
+#define PROTOBUF_C_UNPACK_OPTIONS_INIT \
+	{ NULL, 0, PROTOBUF_C_UNKNOWN_FIELDS_KEEP, 0, 0, NULL }
 
 /**
  * As protobuf_c_message_unpack(), with options.

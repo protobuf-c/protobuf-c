@@ -1,8 +1,8 @@
 # Unreleased
 
 ## What's Changed
-* New `protobuf_c_message_unpack_with_options()` (`protobuf-c/protobuf-c-message-unpack.h`): a nesting limit (`max_depth`), keeping fields with a mismatched wire type as unknown fields (`mismatched_as_unknown`), discarding unknown fields (`discard_unknown_fields`), and a `ProtobufCError` saying why it failed.
-* protoc-gen-c: New options `(pb_c_file).discard_unknown_fields` and, per message, `(pb_c_msg).discard_unknown_fields`: the generated `unpack()` discards unknown fields. The setting of the message that `unpack()` is called for applies to everything inside it.
+* New `protobuf_c_message_unpack_with_options()` (`protobuf-c/protobuf-c-message-unpack.h`): a nesting limit (`max_depth`), what to do with unknown fields (`unknown_fields_policy`: keep, discard or fail), keeping fields with a mismatched wire type as unknown fields (`mismatched_as_unknown`), and a `ProtobufCError` saying why it failed.
+* protoc-gen-c: New options `(pb_c_file).unknown_fields_policy` and, per message, `(pb_c_msg).unknown_fields_policy` (`UNKNOWN_FIELDS_KEEP`, `_DISCARD` or `_FAIL`): what the generated `unpack()` does with unknown fields. The setting of the message that `unpack()` is called for applies to everything inside it.
 * protoc-gen-c: New options `(pb_c_file).gen_unpack_with_options` and, per message, `(pb_c_msg).gen_unpack_with_options`: also generate `<message>__unpack_with_options()`, taking a `ProtobufCUnpackOptions` and a `ProtobufCError`.
 * **Behavior change:** `protobuf_c_message_unpack()` fails for a message with submessages nested more than 100 deep, which could overflow the stack.
 * New `ProtobufCError` (`protobuf-c/protobuf-c-error.h`, included by `protobuf-c.h`): a code, a message, and details keyed by a `ProtobufCErrorDetailKey`; `protobuf_c_error_init()`, `_clear()`, `_add_detail()` and `_get_detail()`.

@@ -56,7 +56,7 @@ int main(void)
 		assert(error.code == PROTOBUF_C_ERROR_OK);
 		discard_unknown__dropping__free_unpacked(d, NULL);
 
-		options.discard_unknown_fields = 1;
+		options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_DISCARD;
 		d = discard_unknown__dropping__unpack_with_options(&options,
 			sizeof inner_unknown, inner_unknown, NULL);
 		assert(d != NULL && d->base.n_unknown_fields == 0);
@@ -65,7 +65,7 @@ int main(void)
 
 		/* Keeping says no and so has no such function (nor does Inner,
 		 * inside it), but Discarding, inside it, says yes */
-		options.discard_unknown_fields = 0;
+		options.unknown_fields_policy = PROTOBUF_C_UNKNOWN_FIELDS_KEEP;
 		kd = discard_unknown__keeping__discarding__unpack_with_options(
 			&options, sizeof with_unknown, with_unknown, &error);
 		assert(kd != NULL && kd->base.n_unknown_fields == 1);
@@ -75,6 +75,20 @@ int main(void)
 			1, (const uint8_t *) "\x78", &error) == NULL);
 		assert(error.code == PROTOBUF_C_ERROR_INVALID_ARGUMENT);
 		protobuf_c_error_clear(&error);
+	}
+
+	/* the policy that fails, also for what is inside */
+	{
+		static const uint8_t known[] = { 0x08, 7, 0x12, 2, 0x08, 3 };
+		DiscardUnknown__Failing *f;
+
+		f = discard_unknown__failing__unpack(NULL, sizeof known, known);
+		assert(f != NULL && f->n == 7 && f->inner->n == 3);
+		discard_unknown__failing__free_unpacked(f, NULL);
+		assert(discard_unknown__failing__unpack(NULL, sizeof with_unknown,
+							with_unknown) == NULL);
+		assert(discard_unknown__failing__unpack(NULL, sizeof inner_unknown,
+							inner_unknown) == NULL);
 	}
 
 	/* what is not valid is still not valid */
