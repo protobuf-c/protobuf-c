@@ -66,8 +66,9 @@ struct ProtobufCBuffer;
 typedef struct ProtobufCErrorDetailKey ProtobufCErrorDetailKey;
 struct ProtobufCErrorDetailKey {
 	const char *name;		/**< for debugging */
-	/** Release the data of a detail. May be NULL. */
-	void (*destroy)(void *data);
+	/** Release the data of a detail. `key` is this key, so that one function
+	 * can serve several. May be NULL. */
+	void (*destroy)(const ProtobufCErrorDetailKey *key, void *data);
 	/** Append a description of the data to `out`, for debugging. `key` is
 	 * this key, so that one function can serve several. May be NULL. */
 	void (*to_string)(const ProtobufCErrorDetailKey *key, const void *data,

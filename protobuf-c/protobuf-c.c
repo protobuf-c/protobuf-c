@@ -164,7 +164,7 @@ protobuf_c_error_clear(ProtobufCError *error)
 		ProtobufCErrorDetail *next = detail->next;
 
 		if (detail->key->destroy != NULL)
-			detail->key->destroy(detail->data);
+			detail->key->destroy(detail->key, detail->data);
 		free(detail);
 		detail = next;
 	}
@@ -181,7 +181,7 @@ protobuf_c_error_add_detail(ProtobufCError *error,
 
 	if (detail == NULL) {
 		if (key->destroy != NULL)
-			key->destroy(data);
+			key->destroy(key, data);
 		return;
 	}
 	detail->key = key;
