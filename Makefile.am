@@ -55,6 +55,7 @@ nobase_include_HEADERS += \
 	protobuf-c/protobuf-c-text.h \
 	protobuf-c/protobuf-c-text-print-helpers.h \
 	protobuf-c/protobuf-c-yaml.h \
+	protobuf-c/protobuf-c-message-unpack.h \
 	protobuf-c/protobuf-c.proto
 
 # google/protobuf/descriptor.proto, compiled into the library, so that the
@@ -102,6 +103,7 @@ protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c-text-pow5-table.h \
 	protobuf-c/protobuf-c-text-pow10-table.h \
 	protobuf-c/protobuf-c-text.h \
+	protobuf-c/protobuf-c-message-unpack.h \
 	protobuf-c/protobuf-c-secure-buffer.c \
 	protobuf-c/protobuf-c-secure-buffer.h
 
@@ -713,6 +715,23 @@ t_binary_data_formats_SOURCES = \
 	t/binary-data/binary-data.pb-c.c
 t_binary_data_formats_LDADD = \
 	protobuf-c/libprotobuf-c.la
+
+# Generated unpack() functions that discard unknown fields
+check_PROGRAMS += \
+	t/discard-unknown/discard-unknown
+TESTS += \
+	t/discard-unknown/discard-unknown
+t_discard_unknown_discard_unknown_SOURCES = \
+	t/discard-unknown/discard-unknown.c \
+	t/discard-unknown/discard-unknown.pb-c.c
+t_discard_unknown_discard_unknown_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/discard-unknown/discard-unknown.pb-c.c t/discard-unknown/discard-unknown.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/discard-unknown/discard-unknown.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/discard-unknown/discard-unknown.proto
+BUILT_SOURCES += \
+	t/discard-unknown/discard-unknown.pb-c.c t/discard-unknown/discard-unknown.pb-c.h
+EXTRA_DIST += \
+	t/discard-unknown/discard-unknown.proto
 
 # represented_as_binary_data
 check_PROGRAMS += \

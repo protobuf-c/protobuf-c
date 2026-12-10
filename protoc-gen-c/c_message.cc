@@ -339,6 +339,15 @@ GenerateHelperFunctionDeclarations(google::protobuf::io::Printer* printer,
 		 "                     ($classname$ *message,\n"
 		 "                      ProtobufCAllocator *allocator);\n"
 		);
+    if (GeneratesUnpackWithOptions())
+      printer->Print(vars,
+		 "$classname$ *\n"
+		 "       $lcclassname$__unpack_with_options\n"
+		 "                     (const ProtobufCUnpackOptions *options,\n"
+		 "                      size_t               len,\n"
+		 "                      const uint8_t       *data,\n"
+		 "                      ProtobufCError      *error);\n"
+		);
   }
 }
 
@@ -382,6 +391,62 @@ compare_pfields_by_number (const void *a, const void *b)
   return 0;
 }
 
+// `text` with $name$ replaced by vars[name].
+static std::string ExpandVars(std::string text,
+			      const std::map<std::string, std::string>& vars) {
+  for (std::map<std::string, std::string>::const_iterator it = vars.begin();
+       it != vars.end(); ++it) {
+    const std::string key = "$" + it->first + "$";
+    size_t at;
+
+    while ((at = text.find(key)) != std::string::npos)
+      text.replace(at, key.size(), it->second);
+  }
+  return text;
+}
+
+ProtobufCUnknownFieldsPolicy MessageGenerator::UnknownFieldsPolicy() const {
+  for (const google::protobuf::Descriptor* d = descriptor_; d != NULL;
+       d = d->containing_type()) {
+    const ProtobufCMessageOptions opt = d->options().GetExtension(pb_c_msg);
+
+    if (opt.has_unknown_fields_policy())
+      return opt.unknown_fields_policy();
+  }
+  return descriptor_->file()->options().GetExtension(pb_c_file)
+	  .unknown_fields_policy();
+}
+
+bool MessageGenerator::GeneratesUnpackWithOptions() const {
+  for (const google::protobuf::Descriptor* d = descriptor_; d != NULL;
+       d = d->containing_type()) {
+    const ProtobufCMessageOptions opt = d->options().GetExtension(pb_c_msg);
+
+    if (opt.has_gen_unpack_with_options())
+      return opt.gen_unpack_with_options();
+  }
+  return descriptor_->file()->options().GetExtension(pb_c_file)
+	  .gen_unpack_with_options();
+}
+
+bool MessageGenerator::NeedsUnpackOptionsInHeader() const {
+  if (GeneratesUnpackWithOptions())
+    return true;
+  for (int i = 0; i < descriptor_->nested_type_count(); i++)
+    if (nested_generators_[i]->NeedsUnpackOptionsInHeader())
+      return true;
+  return false;
+}
+
+bool MessageGenerator::NeedsUnpackOptions() const {
+  if (UnknownFieldsPolicy() != UNKNOWN_FIELDS_KEEP)
+    return true;
+  for (int i = 0; i < descriptor_->nested_type_count(); i++)
+    if (nested_generators_[i]->NeedsUnpackOptions())
+      return true;
+  return false;
+}
+
 void MessageGenerator::
 GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 				  bool is_pack_deep,
@@ -409,6 +474,25 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
   vars["base"] = opt.base_field_name();
+  if (UnknownFieldsPolicy() != UNKNOWN_FIELDS_KEEP)
+    vars["unpack_body"] =
+      "  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;\n"
+      "\n"
+      "  options.allocator = allocator;\n"
+      "  options.unknown_fields_policy = " +
+      std::string(UnknownFieldsPolicy() == UNKNOWN_FIELDS_FAIL
+		  ? "PROTOBUF_C_UNKNOWN_FIELDS_FAIL" :
+		  "PROTOBUF_C_UNKNOWN_FIELDS_DISCARD") + ";\n"
+      "  return ($classname$ *)\n"
+      "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
+      "                                             &options, len, data, NULL);\n";
+  else
+    vars["unpack_body"] =
+      "  return ($classname$ *)\n"
+      "     protobuf_c_message_unpack (&$lcclassname$__descriptor,\n"
+      "                                allocator, len, data);\n";
+  // the body has variables of its own
+  vars["unpack_body"] = ExpandVars(vars["unpack_body"], vars);
   if (gen_init) {
     printer->Print(vars,
 		 "void   $lcclassname$__init\n"
@@ -446,9 +530,7 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 		 "                      size_t               len,\n"
                  "                      const uint8_t       *data)\n"
 		 "{\n"
-		 "  return ($classname$ *)\n"
-		 "     protobuf_c_message_unpack (&$lcclassname$__descriptor,\n"
-		 "                                allocator, len, data);\n"
+		 "$unpack_body$"
 		 "}\n"
 		 "void   $lcclassname$__free_unpacked\n"
 		 "                     ($classname$ *message,\n"
@@ -458,6 +540,20 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 		 "    return;\n"
 		 "  assert(message->$base$.descriptor == &$lcclassname$__descriptor);\n"
 		 "  protobuf_c_message_free_unpacked ((ProtobufCMessage*)message, allocator);\n"
+		 "}\n"
+		);
+    if (GeneratesUnpackWithOptions())
+      printer->Print(vars,
+		 "$classname$ *\n"
+		 "       $lcclassname$__unpack_with_options\n"
+		 "                     (const ProtobufCUnpackOptions *options,\n"
+		 "                      size_t               len,\n"
+		 "                      const uint8_t       *data,\n"
+		 "                      ProtobufCError      *error)\n"
+		 "{\n"
+		 "  return ($classname$ *)\n"
+		 "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
+		 "                                             options, len, data, error);\n"
 		 "}\n"
 		);
   }

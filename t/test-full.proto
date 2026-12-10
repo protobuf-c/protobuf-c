@@ -426,3 +426,11 @@ message TestMessSubMess {
   required SubMess req_mess = 4;
   required DefaultOptionalValues def_mess = 5;
 }
+
+message TestMessRecursive {
+  option (pb_c_msg).gen_unpack_with_options = true;
+  optional TestMessRecursive child = 1;
+  repeated TestMessRecursive kids = 2;
+  optional int32 n = 3;
+  repeated fixed32 f = 4;
+}

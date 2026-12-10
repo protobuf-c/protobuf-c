@@ -163,6 +163,18 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "PROTOBUF_C__BEGIN_DECLS\n"
     "\n");
 
+  // for the types of the unpack_with_options() functions
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (message_generators_[i]->NeedsUnpackOptionsInHeader()) {
+      printer->Print("#include <protobuf-c/protobuf-c-message-unpack.h>\n");
+      break;
+    }
+  }
+  printer->Print(
+    "\n"
+    "PROTOBUF_C__BEGIN_DECLS\n"
+    "\n");
+
   // for INFINITY and NAN
   for (int i = 0; i < file_->message_type_count(); i++) {
     if (HasNonFiniteDefault(file_->message_type(i))) {
@@ -284,6 +296,14 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
     "#include \"$basename$.pb-c.h\"\n",
     "filename", file_->name(),
     "basename", StripProto(file_->name()));
+
+  // for the unpack() functions that discard unknown fields
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (message_generators_[i]->NeedsUnpackOptions()) {
+      printer->Print("#include <protobuf-c/protobuf-c-message-unpack.h>\n");
+      break;
+    }
+  }
 
   const ProtobufCFileOptions opt = file_->options().GetExtension(pb_c_file);
 

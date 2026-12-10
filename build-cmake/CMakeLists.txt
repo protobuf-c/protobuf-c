@@ -288,6 +288,15 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/discard-unknown/discard-unknown.proto
+                          t/discard-unknown/discard-unknown.pb-c.c
+                          t/discard-unknown/discard-unknown.pb-c.h)
+    add_executable(
+      test-discard-unknown ${TEST_DIR}/discard-unknown/discard-unknown.c
+                           t/discard-unknown/discard-unknown.pb-c.c
+                           t/discard-unknown/discard-unknown.pb-c.h)
+    target_link_libraries(test-discard-unknown protobuf-c)
+
     generate_test_sources(${TEST_DIR}/binary-data/binary-data.proto
                           t/binary-data/binary-data.pb-c.c
                           t/binary-data/binary-data.pb-c.h)
@@ -674,6 +683,7 @@ install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-text.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-text-print-helpers.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-yaml.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-message-unpack.h
               ${MAIN_DIR}/protobuf-c/protobuf-c-secure-buffer.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
@@ -728,6 +738,7 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-discard-unknown test-discard-unknown)
   add_test(test-binary-data test-binary-data)
   add_test(test-binary-data-formats test-binary-data-formats)
   if(TEST_EDITIONS)
@@ -785,7 +796,7 @@ if(BUILD_TESTS)
       test-generated-code test-generated-code2 test-generated-code3
       test-issue220 test-issue251 test-secure-buffer test-binary-data test-coverage test-bool-wire-type test-oneof-default test-merge-oneof test-manifest
       test-registry test-registry-parse test-describe test-streaming
-      test-sync-service test-json test-text test-version
+      test-sync-service test-discard-unknown test-json test-text test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

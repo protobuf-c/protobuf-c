@@ -49,6 +49,7 @@
 #include <string.h>	/* for strcmp, strlen, memcpy, memmove, memset */
 
 #include "protobuf-c.h"
+#include "protobuf-c-message-unpack.h"
 
 #define TRUE				1
 #define FALSE				0
@@ -2709,9 +2710,83 @@ parse_boolean(unsigned len, const uint8_t *data)
 }
 
 static protobuf_c_boolean
+is_packable_type(ProtobufCType type);
+
+/* Is `wire_type` one that a value of `field` can come in? */
+static protobuf_c_boolean
+wire_type_fits(const ProtobufCFieldDescriptor *field, uint8_t wire_type)
+{
+	if (field->label == PROTOBUF_C_LABEL_REPEATED &&
+	    wire_type == PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED &&
+	    is_packable_type(field->type))
+		return TRUE;
+	switch (field->type) {
+	case PROTOBUF_C_TYPE_SFIXED32:
+	case PROTOBUF_C_TYPE_FIXED32:
+	case PROTOBUF_C_TYPE_FLOAT:
+		return wire_type == PROTOBUF_C_WIRE_TYPE_32BIT;
+	case PROTOBUF_C_TYPE_SFIXED64:
+	case PROTOBUF_C_TYPE_FIXED64:
+	case PROTOBUF_C_TYPE_DOUBLE:
+		return wire_type == PROTOBUF_C_WIRE_TYPE_64BIT;
+	case PROTOBUF_C_TYPE_STRING:
+	case PROTOBUF_C_TYPE_BYTES:
+	case PROTOBUF_C_TYPE_MESSAGE:
+		return wire_type == PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED;
+	default:
+		return wire_type == PROTOBUF_C_WIRE_TYPE_VARINT;
+	}
+}
+
+/* What one call to unpack carries down through the submessages. */
+typedef struct {
+	ProtobufCAllocator *allocator;
+	protobuf_c_boolean mismatched_as_unknown;
+	ProtobufCUnknownFieldsPolicy unknown_fields_policy;
+	unsigned depth_left;		/* levels of submessage still allowed */
+	ProtobufCError *error;		/* NULL if the caller does not ask */
+	/* with an error to fill in: an allocator that notes a failure */
+	ProtobufCAllocator watching;
+	ProtobufCAllocator *real;
+} Unpacker;
+
+/* Say why, unless a reason has been given already (by something further in).
+ * `message` is a literal. */
+static void
+unpack_failed(Unpacker *u, ProtobufCErrorCode code, const char *message)
+{
+	if (u->error != NULL && u->error->code == PROTOBUF_C_ERROR_OK) {
+		u->error->code = code;
+		u->error->message = message;
+	}
+}
+
+static void *
+watching_alloc(void *allocator_data, size_t size)
+{
+	Unpacker *u = allocator_data;
+	void *rv = do_alloc(u->real, size);
+
+	if (rv == NULL)
+		unpack_failed(u, PROTOBUF_C_ERROR_RESOURCE_EXHAUSTED,
+			      "out of memory");
+	return rv;
+}
+
+static void
+watching_free(void *allocator_data, void *data)
+{
+	do_free(((Unpacker *) allocator_data)->real, data);
+}
+
+static ProtobufCMessage *
+unpack_message(const ProtobufCMessageDescriptor *desc, Unpacker *u,
+	       size_t len, const uint8_t *data);
+
+static protobuf_c_boolean
 parse_required_member(ScannedMember *scanned_member,
 		      void *member,
-		      ProtobufCAllocator *allocator,
+		      Unpacker *u,
 		      protobuf_c_boolean maybe_clear)
 {
 	unsigned len = scanned_member->len;
@@ -2784,9 +2859,9 @@ parse_required_member(ScannedMember *scanned_member,
 		if (maybe_clear && *pstr != NULL) {
 			const char *def = scanned_member->field->default_value;
 			if (*pstr != def)
-				do_free(allocator, *pstr);
+				do_free(u->allocator, *pstr);
 		}
-		*pstr = do_alloc(allocator, len - pref_len + 1);
+		*pstr = do_alloc(u->allocator, len - pref_len + 1);
 		if (*pstr == NULL)
 			return FALSE;
 		memcpy(*pstr, data + pref_len, len - pref_len);
@@ -2817,11 +2892,11 @@ parse_required_member(ScannedMember *scanned_member,
 		if (maybe_clear && field_is_binary_message(scanned_member->field) &&
 		    bd->data != NULL)
 			return bytes_append(bd, def_bd, data + pref_len,
-					    len - pref_len, allocator);
+					    len - pref_len, u->allocator);
 		if (maybe_clear && bytes_are_owned(bd, def_bd))
-			do_free(allocator, bd->data);
+			do_free(u->allocator, bd->data);
 		if (len > pref_len) {
-			bd->data = do_alloc(allocator, len - pref_len);
+			bd->data = do_alloc(u->allocator, len - pref_len);
 			if (bd->data == NULL)
 				return FALSE;
 			memcpy(bd->data, data + pref_len, len - pref_len);
@@ -2846,22 +2921,26 @@ parse_required_member(ScannedMember *scanned_member,
 			return FALSE;
 
 		def_mess = scanned_member->field->default_value;
-		if (len >= pref_len)
-			subm = protobuf_c_message_unpack(scanned_member->field->descriptor,
-							 allocator,
-							 len - pref_len,
-							 data + pref_len);
-		else
-			subm = NULL;
+		subm = NULL;
+		if (u->depth_left == 0) {
+			unpack_failed(u, PROTOBUF_C_ERROR_OUT_OF_RANGE,
+				      "submessages nested too deeply");
+		} else if (len >= pref_len) {
+			u->depth_left--;
+			subm = unpack_message(scanned_member->field->descriptor,
+					      u, len - pref_len,
+					      data + pref_len);
+			u->depth_left++;
+		}
 
 		if (maybe_clear &&
 		    *pmessage != NULL &&
 		    *pmessage != def_mess)
 		{
 			if (subm != NULL)
-				merge_successful = merge_messages(*pmessage, subm, allocator);
+				merge_successful = merge_messages(*pmessage, subm, u->allocator);
 			/* Delete the previous message */
-			protobuf_c_message_free_unpacked(*pmessage, allocator);
+			protobuf_c_message_free_unpacked(*pmessage, u->allocator);
 		}
 		*pmessage = subm;
 		if (subm == NULL || !merge_successful)
@@ -2876,7 +2955,7 @@ static protobuf_c_boolean
 parse_oneof_member (ScannedMember *scanned_member,
 		    void *member,
 		    ProtobufCMessage *message,
-		    ProtobufCAllocator *allocator)
+		    Unpacker *u)
 {
 	uint32_t *oneof_case = STRUCT_MEMBER_PTR(uint32_t, message,
 					       scanned_member->field->quantifier_offset);
@@ -2900,20 +2979,20 @@ parse_oneof_member (ScannedMember *scanned_member,
 			char **pstr = member;
 			const char *def = old_field->default_value;
 			if (*pstr != NULL && *pstr != def)
-				do_free(allocator, *pstr);
+				do_free(u->allocator, *pstr);
 			break;
 	        }
 		case PROTOBUF_C_TYPE_BYTES: {
 			ProtobufCBinaryData *bd = member;
 			if (bytes_are_owned(bd, old_field->default_value))
-				do_free(allocator, bd->data);
+				do_free(u->allocator, bd->data);
 			break;
 	        }
 		case PROTOBUF_C_TYPE_MESSAGE: {
 			ProtobufCMessage **pmessage = member;
 			const ProtobufCMessage *def_mess = old_field->default_value;
 			if (*pmessage != NULL && *pmessage != def_mess)
-				protobuf_c_message_free_unpacked(*pmessage, allocator);
+				protobuf_c_message_free_unpacked(*pmessage, u->allocator);
 			break;
 	        }
 		default:
@@ -2922,7 +3001,7 @@ parse_oneof_member (ScannedMember *scanned_member,
 
 		memset (member, 0, el_size);
 	}
-	if (!parse_required_member (scanned_member, member, allocator, TRUE))
+	if (!parse_required_member (scanned_member, member, u, TRUE))
 		return FALSE;
 
 	*oneof_case = scanned_member->tag;
@@ -2934,9 +3013,9 @@ static protobuf_c_boolean
 parse_optional_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCMessage *message,
-		      ProtobufCAllocator *allocator)
+		      Unpacker *u)
 {
-	if (!parse_required_member(scanned_member, member, allocator, TRUE))
+	if (!parse_required_member(scanned_member, member, u, TRUE))
 		return FALSE;
 	if (scanned_member->field->quantifier_offset != 0)
 		STRUCT_MEMBER(protobuf_c_boolean,
@@ -2967,7 +3046,7 @@ static protobuf_c_boolean
 parse_repeated_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCMessage *message,
-		      ProtobufCAllocator *allocator)
+		      Unpacker *u)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
@@ -2975,7 +3054,7 @@ parse_repeated_member(ScannedMember *scanned_member,
 	char *array = *(char **) member;
 
 	if (!parse_required_member(scanned_member, array + siz * (*p_n),
-				   allocator, FALSE))
+				   u, FALSE))
 	{
 		return FALSE;
 	}
@@ -3053,7 +3132,7 @@ static protobuf_c_boolean
 parse_packed_repeated_member(ScannedMember *scanned_member,
 			     void *member,
 			     ProtobufCMessage *message,
-			     ProtobufCAllocator *allocator)
+			     Unpacker *u)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
@@ -3080,7 +3159,9 @@ parse_packed_repeated_member(ScannedMember *scanned_member,
 			v = parse_int32(s, at);
 			if (closed_enum_accepts(field, v)) {
 				((int32_t *) array)[count++] = v;
-			} else if (!add_unknown_field(message, allocator,
+			} else if (u->unknown_fields_policy !=
+				   PROTOBUF_C_UNKNOWN_FIELDS_DISCARD &&
+				   !add_unknown_field(message, u->allocator,
 						      scanned_member->tag,
 						      PROTOBUF_C_WIRE_TYPE_VARINT,
 						      s, at)) {
@@ -3221,13 +3302,13 @@ is_packable_type(ProtobufCType type)
 static protobuf_c_boolean
 parse_member(ScannedMember *scanned_member,
 	     ProtobufCMessage *message,
-	     ProtobufCAllocator *allocator)
+	     Unpacker *u)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	void *member;
 
 	if (field == NULL) {
-		return add_unknown_field(message, allocator,
+		return add_unknown_field(message, u->allocator,
 					 scanned_member->tag,
 					 scanned_member->wire_type,
 					 scanned_member->len,
@@ -3237,15 +3318,15 @@ parse_member(ScannedMember *scanned_member,
 	switch (field->label) {
 	case PROTOBUF_C_LABEL_REQUIRED:
 		return parse_required_member(scanned_member, member,
-					     allocator, TRUE);
+					     u, TRUE);
 	case PROTOBUF_C_LABEL_OPTIONAL:
 	case PROTOBUF_C_LABEL_NONE:
 		if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) {
 			return parse_oneof_member(scanned_member, member,
-						  message, allocator);
+						  message, u);
 		} else {
 			return parse_optional_member(scanned_member, member,
-						     message, allocator);
+						     message, u);
 		}
 	case PROTOBUF_C_LABEL_REPEATED:
 		if (scanned_member->wire_type ==
@@ -3255,11 +3336,11 @@ parse_member(ScannedMember *scanned_member,
 		{
 			return parse_packed_repeated_member(scanned_member,
 							    member, message,
-							    allocator);
+							    u);
 		} else {
 			return parse_repeated_member(scanned_member,
 						     member, message,
-						     allocator);
+						     u);
 		}
 	}
 	PROTOBUF_C__ASSERT_NOT_REACHED();
@@ -3361,11 +3442,11 @@ message_init_generic(const ProtobufCMessageDescriptor *desc,
 #define REQUIRED_FIELD_BITMAP_IS_SET(index)	\
 	(required_fields_bitmap[(index)/8] & (1UL<<((index)%8)))
 
-ProtobufCMessage *
-protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
-			  ProtobufCAllocator *allocator,
-			  size_t len, const uint8_t *data)
+static ProtobufCMessage *
+unpack_message(const ProtobufCMessageDescriptor *desc, Unpacker *u,
+	       size_t len, const uint8_t *data)
 {
+	ProtobufCAllocator *allocator = u->allocator;
 	ProtobufCMessage *rv;
 	size_t rem = len;
 	const uint8_t *at = data;
@@ -3393,9 +3474,6 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 	protobuf_c_boolean required_fields_bitmap_alloced = FALSE;
 
 	ASSERT_IS_MESSAGE_DESCRIPTOR(desc);
-
-	if (allocator == NULL)
-		allocator = &protobuf_c__allocator;
 
 	rv = do_alloc(allocator, desc->sizeof_message);
 	if (!rv)
@@ -3430,6 +3508,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		if (used == 0) {
 			PROTOBUF_C_UNPACK_ERROR("error parsing tag/wiretype at offset %u",
 						(unsigned) (at - data));
+			unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+				      "invalid tag");
 			goto error_cleanup_during_scan;
 		}
 		/*
@@ -3444,7 +3524,6 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 					     tag);
 			if (field_index < 0) {
 				field = NULL;
-				n_unknown++;
 			} else {
 				field = desc->fields + field_index;
 				last_field = field;
@@ -3453,6 +3532,11 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		} else {
 			field = last_field;
 		}
+
+		if (field != NULL &&
+		    u->mismatched_as_unknown &&
+		    !wire_type_fits(field, wire_type))
+			field = NULL;
 
 		at += used;
 		rem -= used;
@@ -3473,6 +3557,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			if (i == max_len) {
 				PROTOBUF_C_UNPACK_ERROR("unterminated varint at offset %u",
 							(unsigned) (at - data));
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "unterminated varint");
 				goto error_cleanup_during_scan;
 			}
 			tmp.len = i + 1;
@@ -3482,6 +3568,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			if (rem < 8) {
 				PROTOBUF_C_UNPACK_ERROR("too short after 64bit wiretype at offset %u",
 							(unsigned) (at - data));
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "truncated 64-bit value");
 				goto error_cleanup_during_scan;
 			}
 			tmp.len = 8;
@@ -3492,6 +3580,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			tmp.len = scan_length_prefixed_data(rem, at, &pref_len);
 			if (tmp.len == 0) {
 				/* NOTE: scan_length_prefixed_data calls UNPACK_ERROR */
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "invalid length-prefixed value");
 				goto error_cleanup_during_scan;
 			}
 			tmp.length_prefix_len = pref_len;
@@ -3501,6 +3591,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			if (rem < 4) {
 				PROTOBUF_C_UNPACK_ERROR("too short after 32bit wiretype at offset %u",
 					      (unsigned) (at - data));
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "truncated 32-bit value");
 				goto error_cleanup_during_scan;
 			}
 			tmp.len = 4;
@@ -3508,6 +3600,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		default:
 			PROTOBUF_C_UNPACK_ERROR("unsupported tag %u at offset %u",
 						wire_type, (unsigned) (at - data));
+			unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+				      "unsupported wire type");
 			goto error_cleanup_during_scan;
 		}
 
@@ -3518,11 +3612,26 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		{
 			field = NULL;
 			tmp.field = NULL;
-			n_unknown++;
 		}
 
 		if (field != NULL && field->label == PROTOBUF_C_LABEL_REQUIRED)
 			REQUIRED_FIELD_BITMAP_SET(last_field_index);
+
+		if (field == NULL) {
+			if (u->unknown_fields_policy ==
+			    PROTOBUF_C_UNKNOWN_FIELDS_DISCARD) {
+				at += tmp.len;
+				rem -= tmp.len;
+				continue;
+			}
+			if (u->unknown_fields_policy ==
+			    PROTOBUF_C_UNKNOWN_FIELDS_FAIL) {
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "unknown field");
+				goto error_cleanup_during_scan;
+			}
+			n_unknown++;
+		}
 
 		if (in_slab_index == (1UL <<
 			(which_slab + FIRST_SCANNED_MEMBER_SLAB_SIZE_LOG2)))
@@ -3532,6 +3641,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 			in_slab_index = 0;
 			if (which_slab == MAX_SCANNED_MEMBER_SLAB) {
 				PROTOBUF_C_UNPACK_ERROR("too many fields");
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "too many fields");
 				goto error_cleanup_during_scan;
 			}
 			which_slab++;
@@ -3564,10 +3675,25 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 							tmp.len - tmp.length_prefix_len,
 							tmp.data + tmp.length_prefix_len,
 							&count);
+				if (counted && n_unknown_in_run > 0) {
+					/* the values that the enum does not define
+					 * are unknown fields, one each */
+					if (u->unknown_fields_policy ==
+					    PROTOBUF_C_UNKNOWN_FIELDS_FAIL) {
+						unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+							      "unknown field");
+						goto error_cleanup_during_scan;
+					}
+					if (u->unknown_fields_policy ==
+					    PROTOBUF_C_UNKNOWN_FIELDS_DISCARD)
+						n_unknown_in_run = 0;
+				}
 				n_unknown += n_unknown_in_run;
 				if (!counted)
 				{
 					PROTOBUF_C_UNPACK_ERROR("counting packed elements");
+					unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+						      "invalid packed repeated field");
 					goto error_cleanup_during_scan;
 				}
 				*n += count;
@@ -3618,6 +3744,8 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 				CLEAR_REMAINING_N_PTRS();
 				PROTOBUF_C_UNPACK_ERROR("message '%s': missing required field '%s'",
 							desc->name, field->name);
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "missing required field");
 				goto error_cleanup;
 			}
 		}
@@ -3641,10 +3769,12 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		ScannedMember *slab = scanned_member_slabs[i_slab];
 
 		for (j = 0; j < max; j++) {
-			if (!parse_member(slab + j, rv, allocator)) {
+			if (!parse_member(slab + j, rv, u)) {
 				PROTOBUF_C_UNPACK_ERROR("error parsing member %s of %s",
 							slab->field ? slab->field->name : "*unknown-field*",
 					desc->name);
+				unpack_failed(u, PROTOBUF_C_ERROR_INVALID_ARGUMENT,
+					      "invalid field value");
 				goto error_cleanup;
 			}
 		}
@@ -3672,6 +3802,48 @@ error_cleanup_during_scan:
 	if (required_fields_bitmap_alloced)
 		do_free(allocator, required_fields_bitmap);
 	return NULL;
+}
+
+ProtobufCMessage *
+protobuf_c_message_unpack_with_options(const ProtobufCMessageDescriptor *desc,
+				       const ProtobufCUnpackOptions *options,
+				       size_t len, const uint8_t *data,
+				       ProtobufCError *error)
+{
+	static const ProtobufCUnpackOptions defaults =
+		PROTOBUF_C_UNPACK_OPTIONS_INIT;
+	Unpacker u;
+
+	if (options == NULL)
+		options = &defaults;
+	u.allocator = options->allocator != NULL
+		? options->allocator : &protobuf_c__allocator;
+	u.mismatched_as_unknown = options->mismatched_as_unknown;
+	u.unknown_fields_policy = options->unknown_fields_policy;
+	u.depth_left = options->max_depth != 0
+		? options->max_depth : PROTOBUF_C_UNPACK_DEFAULT_MAX_DEPTH;
+	u.error = error;
+	if (error != NULL) {
+		protobuf_c_error_init(error);
+		u.real = u.allocator;
+		u.watching.alloc = watching_alloc;
+		u.watching.free = watching_free;
+		u.watching.allocator_data = &u;
+		u.allocator = &u.watching;
+	}
+	return unpack_message(desc, &u, len, data);
+}
+
+ProtobufCMessage *
+protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
+			  ProtobufCAllocator *allocator,
+			  size_t len, const uint8_t *data)
+{
+	ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;
+
+	options.allocator = allocator;
+	return protobuf_c_message_unpack_with_options(desc, &options, len, data,
+						      NULL);
 }
 
 /* Does every string below `message` that has to be valid UTF-8 pass

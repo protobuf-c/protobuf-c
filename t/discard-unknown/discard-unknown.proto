@@ -1,0 +1,44 @@
+syntax = "proto2";
+import "protobuf-c/protobuf-c.proto";
+
+package discard_unknown;
+
+// nested messages get unpack() only if this is set explicitly
+option (pb_c_file).gen_pack_helpers = true;
+option (pb_c_file).unknown_fields_policy = UNKNOWN_FIELDS_DISCARD;
+option (pb_c_file).gen_unpack_with_options = true;
+
+// the file's setting: discard
+message Dropping {
+  optional int32 n = 1;
+  message Inner {
+    optional int32 n = 1;
+  }
+  optional Inner inner = 2;
+}
+
+// the message's setting wins, and the messages inside it follow it
+message Keeping {
+  option (pb_c_msg).unknown_fields_policy = UNKNOWN_FIELDS_KEEP;
+  option (pb_c_msg).gen_unpack_with_options = false;
+  optional int32 n = 1;
+  message Inner {
+    optional int32 n = 1;
+  }
+  message Discarding {
+    option (pb_c_msg).unknown_fields_policy = UNKNOWN_FIELDS_DISCARD;
+    option (pb_c_msg).gen_unpack_with_options = true;
+    optional int32 n = 1;
+  }
+  optional Inner inner = 2;
+}
+
+// an unknown field is an error, in this message and inside it
+message Failing {
+  option (pb_c_msg).unknown_fields_policy = UNKNOWN_FIELDS_FAIL;
+  optional int32 n = 1;
+  message Inner {
+    optional int32 n = 1;
+  }
+  optional Inner inner = 2;
+}
