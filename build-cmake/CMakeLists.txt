@@ -262,6 +262,15 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/discard-unknown/discard-unknown.proto
+                          t/discard-unknown/discard-unknown.pb-c.c
+                          t/discard-unknown/discard-unknown.pb-c.h)
+    add_executable(
+      test-discard-unknown ${TEST_DIR}/discard-unknown/discard-unknown.c
+                           t/discard-unknown/discard-unknown.pb-c.c
+                           t/discard-unknown/discard-unknown.pb-c.h)
+    target_link_libraries(test-discard-unknown protobuf-c)
+
     add_executable(test-secure-buffer ${TEST_DIR}/secure-buffer/secure-buffer.c)
     target_include_directories(test-secure-buffer PRIVATE ${MAIN_DIR})
     target_link_libraries(test-secure-buffer protobuf-c)
@@ -352,13 +361,15 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-discard-unknown test-discard-unknown)
   add_test(test-secure-buffer test-secure-buffer)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-secure-buffer test-version
+      test-issue220 test-issue251 test-discard-unknown test-secure-buffer
+      test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

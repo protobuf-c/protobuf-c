@@ -240,6 +240,14 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
     "filename", file_->name(),
     "basename", StripProto(file_->name()));
 
+  // for the unpack() functions that discard unknown fields
+  for (int i = 0; i < file_->message_type_count(); i++) {
+    if (message_generators_[i]->NeedsUnpackOptions()) {
+      printer->Print("#include <protobuf-c/protobuf-c-message-unpack.h>\n");
+      break;
+    }
+  }
+
   const ProtobufCFileOptions opt = file_->options().GetExtension(pb_c_file);
 
   for (int i = 0; i < file_->message_type_count(); i++) {

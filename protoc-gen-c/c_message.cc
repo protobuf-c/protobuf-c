@@ -378,6 +378,41 @@ compare_pfields_by_number (const void *a, const void *b)
   return 0;
 }
 
+// `text` with $name$ replaced by vars[name].
+static std::string ExpandVars(std::string text,
+			      const std::map<std::string, std::string>& vars) {
+  for (std::map<std::string, std::string>::const_iterator it = vars.begin();
+       it != vars.end(); ++it) {
+    const std::string key = "$" + it->first + "$";
+    size_t at;
+
+    while ((at = text.find(key)) != std::string::npos)
+      text.replace(at, key.size(), it->second);
+  }
+  return text;
+}
+
+bool MessageGenerator::DiscardsUnknownFields() const {
+  for (const google::protobuf::Descriptor* d = descriptor_; d != NULL;
+       d = d->containing_type()) {
+    const ProtobufCMessageOptions opt = d->options().GetExtension(pb_c_msg);
+
+    if (opt.has_discard_unknown_fields())
+      return opt.discard_unknown_fields();
+  }
+  return descriptor_->file()->options().GetExtension(pb_c_file)
+	  .discard_unknown_fields();
+}
+
+bool MessageGenerator::NeedsUnpackOptions() const {
+  if (DiscardsUnknownFields())
+    return true;
+  for (int i = 0; i < descriptor_->nested_type_count(); i++)
+    if (nested_generators_[i]->NeedsUnpackOptions())
+      return true;
+  return false;
+}
+
 void MessageGenerator::
 GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 				  bool is_pack_deep,
@@ -405,6 +440,22 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["ucclassname"] = FullNameToUpper(descriptor_->full_name(), descriptor_->file());
   vars["base"] = opt.base_field_name();
+  if (DiscardsUnknownFields())
+    vars["unpack_body"] =
+      "  ProtobufCUnpackOptions options = PROTOBUF_C_UNPACK_OPTIONS_INIT;\n"
+      "\n"
+      "  options.allocator = allocator;\n"
+      "  options.flags = PROTOBUF_C_UNPACK_DISCARD_UNKNOWN;\n"
+      "  return ($classname$ *)\n"
+      "     protobuf_c_message_unpack_with_options (&$lcclassname$__descriptor,\n"
+      "                                             &options, len, data, NULL);\n";
+  else
+    vars["unpack_body"] =
+      "  return ($classname$ *)\n"
+      "     protobuf_c_message_unpack (&$lcclassname$__descriptor,\n"
+      "                                allocator, len, data);\n";
+  // the body has variables of its own
+  vars["unpack_body"] = ExpandVars(vars["unpack_body"], vars);
   if (gen_init) {
     printer->Print(vars,
 		 "void   $lcclassname$__init\n"
@@ -442,9 +493,7 @@ GenerateHelperFunctionDefinitions(google::protobuf::io::Printer* printer,
 		 "                      size_t               len,\n"
                  "                      const uint8_t       *data)\n"
 		 "{\n"
-		 "  return ($classname$ *)\n"
-		 "     protobuf_c_message_unpack (&$lcclassname$__descriptor,\n"
-		 "                                allocator, len, data);\n"
+		 "$unpack_body$"
 		 "}\n"
 		 "void   $lcclassname$__free_unpacked\n"
 		 "                     ($classname$ *message,\n"

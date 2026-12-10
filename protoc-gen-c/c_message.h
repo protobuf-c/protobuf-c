@@ -120,9 +120,17 @@ class MessageGenerator {
 					 bool gen_pack,
 					 bool gen_init);
 
+  // Does the code of this message, or of one nested in it, need
+  // <protobuf-c/protobuf-c-message-unpack.h>?
+  bool NeedsUnpackOptions() const;
+
  private:
 
   int GetOneofUnionOrder(const google::protobuf::FieldDescriptor *fd);
+
+  // Does the generated unpack() discard unknown fields? The innermost
+  // setting wins: this message's, a containing message's, the file's.
+  bool DiscardsUnknownFields() const;
 
   const google::protobuf::Descriptor* descriptor_;
   std::string dllexport_decl_;

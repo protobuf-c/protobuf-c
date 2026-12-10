@@ -55,6 +55,13 @@ message ProtobufCFileOptions {
 
     // Overrides the package name, if present
     optional string c_package = 6;
+
+    // The generated unpack() functions discard unknown fields, as
+    // protobuf_c_message_unpack_with_options() does with
+    // PROTOBUF_C_UNPACK_DISCARD_UNKNOWN. The setting of the message that
+    // unpack() is called for applies to everything inside it; the settings of
+    // the messages inside are not looked at (unpack() of one of those is).
+    optional bool discard_unknown_fields = 7 [default = false];
 }
 
 extend google.protobuf.FileOptions {
@@ -70,6 +77,10 @@ message ProtobufCMessageOptions {
 
     // Reserved base message field name
     optional string base_field_name = 3 [default = "base"];
+
+    // Overrides the parent setting (the containing message's, or the file's)
+    // only if present
+    optional bool discard_unknown_fields = 4;
 }
 
 extend google.protobuf.MessageOptions {

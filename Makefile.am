@@ -387,6 +387,23 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue804/issue804.proto
 
+# Generated unpack() functions that discard unknown fields
+check_PROGRAMS += \
+	t/discard-unknown/discard-unknown
+TESTS += \
+	t/discard-unknown/discard-unknown
+t_discard_unknown_discard_unknown_SOURCES = \
+	t/discard-unknown/discard-unknown.c \
+	t/discard-unknown/discard-unknown.pb-c.c
+t_discard_unknown_discard_unknown_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/discard-unknown/discard-unknown.pb-c.c t/discard-unknown/discard-unknown.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/discard-unknown/discard-unknown.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/discard-unknown/discard-unknown.proto
+BUILT_SOURCES += \
+	t/discard-unknown/discard-unknown.pb-c.c t/discard-unknown/discard-unknown.pb-c.h
+EXTRA_DIST += \
+	t/discard-unknown/discard-unknown.proto
+
 endif # CROSS_COMPILING
 
 endif # BUILD_COMPILER
