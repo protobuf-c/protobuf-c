@@ -183,7 +183,7 @@ sync_set_error(ProtobufCSyncCallResult *result, ProtobufCErrorCode code,
 	result->error.code = code;
 	result->error.message = sync_copy_text(text);
 	if (result->error.message != NULL)
-		result->error.flags |= PROTOBUF_C_ERROR_MESSAGE_OWNED;
+		result->error.flags |= PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED;
 	result->response = NULL;
 }
 
@@ -193,10 +193,10 @@ static void
 sync_take_error(ProtobufCSyncCallResult *result, ProtobufCError *error)
 {
 	if (error->message != NULL &&
-	    !(error->flags & PROTOBUF_C_ERROR_MESSAGE_OWNED)) {
+	    !(error->flags & PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED)) {
 		error->message = sync_copy_text(error->message);
 		if (error->message != NULL)
-			error->flags |= PROTOBUF_C_ERROR_MESSAGE_OWNED;
+			error->flags |= PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED;
 	}
 	result->error = *error;
 	result->response = NULL;
