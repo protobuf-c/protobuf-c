@@ -169,7 +169,7 @@ protobuf_c_error_clear(ProtobufCError *error)
 		free(detail);
 		detail = next;
 	}
-	if (error->flags & PROTOBUF_C_ERROR_MESSAGE_OWNED)
+	if (error->flags & PROTOBUF_C_ERROR_FLAG_MESSAGE_OWNED)
 		free((char *) error->message);
 	protobuf_c_error_init(error);
 }
