@@ -63,16 +63,18 @@ struct ProtobufCBuffer;
  * Names a kind of detail of an error, and knows what to do with its data. A
  * key is told apart by its address, and is usually a `static const` object.
  */
-typedef struct {
+typedef struct ProtobufCErrorDetailKey ProtobufCErrorDetailKey;
+struct ProtobufCErrorDetailKey {
 	const char *name;		/**< for debugging */
 	/** Release the data of a detail. May be NULL. */
 	void (*destroy)(void *data);
-	/** Append a description of the data to `out`, for debugging. May be
-	 * NULL. */
-	void (*to_string)(const void *data, struct ProtobufCBuffer *out);
+	/** Append a description of the data to `out`, for debugging. `key` is
+	 * this key, so that one function can serve several. May be NULL. */
+	void (*to_string)(const ProtobufCErrorDetailKey *key, const void *data,
+			  struct ProtobufCBuffer *out);
 	int flags;			/**< none defined: 0 */
 	void *reserved;			/**< NULL */
-} ProtobufCErrorDetailKey;
+};
 
 /** One detail of an error. See protobuf_c_error_add_detail(). */
 typedef struct ProtobufCErrorDetail ProtobufCErrorDetail;
