@@ -261,10 +261,6 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
-    add_executable(test-svc ${TEST_DIR}/svc/svc.c)
-    target_include_directories(test-svc PRIVATE ${MAIN_DIR})
-    target_link_libraries(test-svc protobuf-c)
-
     # Edition 2023 .proto files need protoc >= 27.
     if(NOT Protobuf_VERSION VERSION_LESS 27)
       set(TEST_EDITIONS TRUE)
@@ -334,7 +330,6 @@ install(
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
-              ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h DESTINATION include)
 install(
@@ -384,7 +379,6 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
-  add_test(test-svc test-svc)
   if(TEST_EDITIONS)
     add_test(test-editions test-editions)
     set(TEST_EDITIONS_NAME test-editions)
@@ -396,7 +390,7 @@ if(BUILD_TESTS)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
       ${TEST_EDITIONS_NAME}
-      test-issue220 test-issue251 test-manifest test-svc
+      test-issue220 test-issue251 test-manifest
       test-version
       PROPERTIES
         ENVIRONMENT

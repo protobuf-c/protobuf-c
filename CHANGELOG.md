@@ -1,7 +1,6 @@
 # Unreleased
 
 ## What's Changed
-* New `protobuf-c/protobuf-c-svc.h`: `ProtobufCSvcDescriptor`, which says which methods of a service stream, for services that can stream and report errors (leaving `ProtobufCService` as it is). Those services, the streams, errors, and their code generator are in [protobuf-c-grpc2](https://github.com/davebenson/protobuf-c-grpc2).
 * New field flag `PROTOBUF_C_FIELD_FLAG_MAP`, set by `protoc-gen-c` on `map<K, V>` fields (which are repeated messages, as before), in a free bit of `flags`.
 * protoc-gen-c: Support `edition = "2023"` .proto files (protoc >= 27). The resolved features are recorded in message and enum descriptors (`features`), and in a field descriptor's new `ext` (`ProtobufCFieldDescriptorExt`: features that differ from the message's, and a `json_name` that is not the default) for a field that needs it, in slots that were `reserved`. Nothing changes for proto2 and proto3 files except those pointers. Groups and `DELIMITED` fields are rejected with an error naming the field, where they used to crash the plugin.
 * protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819

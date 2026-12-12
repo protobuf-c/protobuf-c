@@ -45,7 +45,6 @@ lib_LTLIBRARIES += \
 
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
-	protobuf-c/protobuf-c-svc.h \
 	protobuf-c/protobuf-c.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
@@ -397,18 +396,6 @@ BUILT_SOURCES += \
 	t/issue804/issue804.pb-c.c t/issue804/issue804.pb-c.h
 EXTRA_DIST += \
 	t/issue804/issue804.proto
-
-# The types of services that stream
-check_PROGRAMS += \
-	t/svc/svc
-TESTS += \
-	t/svc/svc
-t_svc_svc_SOURCES = \
-	t/svc/svc.c
-t_svc_svc_LDADD = \
-	protobuf-c/libprotobuf-c.la
-EXTRA_DIST += \
-	t/svc/svc.c
 
 if TEST_EDITIONS
 # Editions (requires a protoc that understands "edition = 2023")
