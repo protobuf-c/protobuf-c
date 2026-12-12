@@ -261,6 +261,45 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    add_executable(test-svc ${TEST_DIR}/svc/svc.c)
+    target_include_directories(test-svc PRIVATE ${MAIN_DIR})
+    target_link_libraries(test-svc protobuf-c)
+
+    # Edition 2023 .proto files need protoc >= 27.
+    if(NOT Protobuf_VERSION VERSION_LESS 27)
+      set(TEST_EDITIONS TRUE)
+      generate_test_sources(${TEST_DIR}/editions/editions.proto
+                            t/editions/editions.pb-c.c
+                            t/editions/editions.pb-c.h)
+      generate_test_sources(${TEST_DIR}/editions/editions-implicit.proto
+                            t/editions/editions-implicit.pb-c.c
+                            t/editions/editions-implicit.pb-c.h)
+      add_executable(
+        test-editions ${TEST_DIR}/editions/editions.c
+                      t/editions/editions.pb-c.c t/editions/editions.pb-c.h
+                      t/editions/editions-implicit.pb-c.c
+                      t/editions/editions-implicit.pb-c.h)
+      target_include_directories(test-editions PRIVATE ${MAIN_DIR}
+                                 ${CMAKE_CURRENT_BINARY_DIR})
+      target_link_libraries(test-editions protobuf-c)
+    endif()
+
+    add_custom_command(
+      OUTPUT t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c
+             t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h
+             mft-manifests.pb-c.c mft-manifests.pb-c.h
+      COMMAND
+        ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        -I${MAIN_DIR} ${TEST_DIR}/manifest/a.proto ${TEST_DIR}/manifest/b.proto
+        ${TEST_DIR}/manifest/c.proto --c_out=manifest-tag=mft:${CMAKE_CURRENT_BINARY_DIR}
+      DEPENDS protoc-gen-c)
+    add_executable(
+      test-manifest ${TEST_DIR}/manifest/manifest.c t/manifest/a.pb-c.c
+                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifests.pb-c.c)
+    target_include_directories(test-manifest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-manifest protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -295,6 +334,7 @@ install(
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
+              ${MAIN_DIR}/protobuf-c/protobuf-c-svc.h
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h DESTINATION include)
 install(
@@ -344,12 +384,20 @@ if(BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-svc test-svc)
+  if(TEST_EDITIONS)
+    add_test(test-editions test-editions)
+    set(TEST_EDITIONS_NAME test-editions)
+  endif()
+  add_test(test-manifest test-manifest)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      ${TEST_EDITIONS_NAME}
+      test-issue220 test-issue251 test-manifest test-svc
+      test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

@@ -1,9 +1,13 @@
 # Unreleased
 
 ## What's Changed
+* New `protobuf-c/protobuf-c-svc.h`: the types of services that can stream and report errors (`ProtobufCSvcDescriptor`, `ProtobufCAsyncSvc`, `ProtobufCSyncSvc`), leaving `ProtobufCService` as it is. Only the types: the streams, errors, functions and code generator for them are in [protobuf-c-grpc2](https://github.com/davebenson/protobuf-c-grpc2).
+* protoc-gen-c: Support `edition = "2023"` .proto files (protoc >= 27). The resolved features are recorded in message and enum descriptors (`features`), and in a field descriptor's new `ext` (`ProtobufCFieldDescriptorExt`: features that differ from the message's, and a `json_name` that is not the default) for a field that needs it, in slots that were `reserved`. Nothing changes for proto2 and proto3 files except those pointers. Groups and `DELIMITED` fields are rejected with an error naming the field, where they used to crash the plugin.
 * protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+
+* New `ProtobufCManifest` (`protobuf-c.h`): the messages, enums and services of one .proto file as lists, for code that has to enumerate types at run time (registries, reflection services). `protoc-gen-c` generates one for each file when given the generator option `manifest-tag=<tag>` (the tag names your source distribution, so that manifests of different libraries do not clash): `extern const ProtobufCManifest <tag>__<file as identifier>__manifest` in `<file>.pb-c.h`, plus `<tag>-manifests.pb-c.[ch]` with `<tag>__manifests[]` and `<tag>__n_manifests` for all the files of the run. Without the option the output is unchanged.
 
 # [1.5.2] - 2025-04-06
 

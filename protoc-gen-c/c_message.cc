@@ -363,7 +363,7 @@ void MessageGenerator::GenerateClosureTypedef(google::protobuf::io::Printer* pri
   std::map<std::string, std::string> vars;
   vars["name"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   printer->Print(vars,
-                 "typedef void (*$name$_Closure)\n"
+		 "typedef void (*$name$_Closure)\n"
 		 "                 (const $name$ *message,\n"
 		 "                  void *closure_data);\n");
 }
@@ -466,6 +466,7 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   vars["classname"] = FullNameToC(descriptor_->full_name(), descriptor_->file());
   vars["lcclassname"] = FullNameToLower(descriptor_->full_name(), descriptor_->file());
   vars["shortname"] = ToCamel(descriptor_->name());
+  vars["features"] = FeaturesReference(descriptor_);
   vars["n_fields"] = SimpleItoa(descriptor_->field_count());
   vars["packagename"] = std::string(descriptor_->file()->package());
 
@@ -559,6 +560,8 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
   }
 
   if (descriptor_->field_count()) {
+    for (int i = 0; i < descriptor_->field_count(); i++)
+      field_generators_.get(descriptor_->field(i)).GenerateDescriptorExt(printer);
     printer->Print(vars,
       "static const ProtobufCFieldDescriptor $lcclassname$__field_descriptors[$n_fields$] =\n"
       "{\n");
@@ -649,7 +652,8 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
     printer->Print(vars, "  NULL, /* gen_init_helpers = false */\n");
   }
   printer->Print(vars,
-    "  NULL,NULL,NULL    /* reserved[123] */\n"
+    "  $features$,\n"
+    "  NULL,NULL    /* reserved[23] */\n"
     "};\n");
 }
 
