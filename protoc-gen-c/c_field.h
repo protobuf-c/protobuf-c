@@ -83,6 +83,11 @@ class FieldGenerator {
   // Generate a static initializer for this field.
   virtual void GenerateDescriptorInitializer(google::protobuf::io::Printer* printer) const = 0;
 
+  // Generate the static ProtobufCFieldDescriptorExt of the field, if it has
+  // one (that is, if it has a JSON name other than the default, or features
+  // other than its message's): it is pointed to by the initializer above.
+  void GenerateDescriptorExt(google::protobuf::io::Printer* printer) const;
+
   virtual void GenerateDefaultValueDeclarations(google::protobuf::io::Printer* printer) const { }
   virtual void GenerateDefaultValueImplementations(google::protobuf::io::Printer* printer) const { }
   virtual std::string GetDefaultValue() const = 0;

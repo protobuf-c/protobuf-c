@@ -1,0 +1,15 @@
+syntax = "proto3";
+package mf;
+
+enum Top { TOP_ZERO = 0; }
+
+message Outer {
+  message Inner { int32 x = 1; }
+  enum Kind { KIND_ZERO = 0; }
+  map<string, int32> m = 1;   // makes the entry message Outer.MEntry
+  Inner inner = 2;
+}
+
+message Second {}
+
+service Svc { rpc Call(Outer) returns (Second); }

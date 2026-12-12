@@ -94,16 +94,16 @@ BytesFieldGenerator::~BytesFieldGenerator() {}
 
 void BytesFieldGenerator::GenerateStructMembers(google::protobuf::io::Printer* printer) const
 {
-  switch (descriptor_->label()) {
-    case google::protobuf::FieldDescriptor::LABEL_REQUIRED:
+  switch (GetFieldLabel(descriptor_)) {
+    case LABEL_REQUIRED:
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;
-    case google::protobuf::FieldDescriptor::LABEL_OPTIONAL:
+    case LABEL_OPTIONAL:
       if (descriptor_->containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
         printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;
-    case google::protobuf::FieldDescriptor::LABEL_REPEATED:
+    case LABEL_REPEATED:
       printer->Print(variables_, "size_t n_$name$$deprecated$;\n");
       printer->Print(variables_, "ProtobufCBinaryData *$name$$deprecated$;\n");
       break;
@@ -135,16 +135,16 @@ std::string BytesFieldGenerator::GetDefaultValue(void) const
 }
 void BytesFieldGenerator::GenerateStaticInit(google::protobuf::io::Printer* printer) const
 {
-  switch (descriptor_->label()) {
-    case google::protobuf::FieldDescriptor::LABEL_REQUIRED:
+  switch (GetFieldLabel(descriptor_)) {
+    case LABEL_REQUIRED:
       printer->Print(variables_, "$default_value$");
       break;
-    case google::protobuf::FieldDescriptor::LABEL_OPTIONAL:
+    case LABEL_OPTIONAL:
       if (FieldSyntax(descriptor_) == 2)
         printer->Print(variables_, "0, ");
       printer->Print(variables_, "$default_value$");
       break;
-    case google::protobuf::FieldDescriptor::LABEL_REPEATED:
+    case LABEL_REPEATED:
       // no support for default?
       printer->Print("0,NULL");
       break;

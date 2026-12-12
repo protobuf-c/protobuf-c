@@ -127,6 +127,12 @@ install-exec-hook:
 	rm -f $(DESTDIR)$(bindir)/protoc-c
 	ln -s protoc-gen-c $(DESTDIR)$(bindir)/protoc-c
 
+uninstall-hook:
+	rm -f $(DESTDIR)$(bindir)/protoc-c
+	rm -f $(DESTDIR)$(includedir)/google/protobuf-c/protobuf-c.h
+	-rmdir $(DESTDIR)$(includedir)/google/protobuf-c
+	-rmdir $(DESTDIR)$(includedir)/google
+
 #
 # protobuf-c tests
 #
@@ -197,8 +203,11 @@ t/test-optimized.pb-c.c t/test-optimized.pb-c.h: $(top_builddir)/protoc-gen-c/pr
 t/test-full.pb-c.c t/test-full.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/test-full.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/test-full.proto
 
-t/test-full.pb.cc t/test-full.pb.h: @PROTOC@ $(top_srcdir)/t/test-full.proto
-	$(AM_V_GEN)@PROTOC@ -I$(top_srcdir) --cpp_out=$(top_builddir) $(top_srcdir)/t/test-full.proto
+# one protoc run makes both (a rule with two targets would be run for each of
+# them, at the same time with make -j, writing the same files)
+t/test-full.pb.stamp: @PROTOC@ $(top_srcdir)/t/test-full.proto
+	$(AM_V_GEN)@PROTOC@ -I$(top_srcdir) --cpp_out=$(top_builddir) $(top_srcdir)/t/test-full.proto && touch $@
+t/test-full.pb.cc t/test-full.pb.h: t/test-full.pb.stamp
 
 t/test-proto3.pb-c.c t/test-proto3.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/test-proto3.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/test-proto3.proto
@@ -213,11 +222,39 @@ BUILT_SOURCES += \
 	t/test-full.pb.cc t/test-full.pb.h \
 	t/test-proto3.pb-c.c t/test-proto3.pb-c.h \
 	t/generated-code2/test-full-cxx-output.inc
+CLEANFILES += t/test-full.pb.stamp
 
 t_version_version_SOURCES = \
 	t/version/version.c
 t_version_version_LDADD = \
 	protobuf-c/libprotobuf-c.la
+
+# Manifests (generator option manifest-tag)
+check_PROGRAMS += \
+	t/manifest/manifest
+TESTS += \
+	t/manifest/manifest
+t_manifest_manifest_SOURCES = \
+	t/manifest/manifest.c \
+	t/manifest/a.pb-c.c \
+	t/manifest/b.pb-c.c \
+	t/manifest/c.pb-c.c \
+	mft-manifests.pb-c.c
+t_manifest_manifest_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/manifest/manifest.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=manifest-tag=mft:$(top_builddir) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto && touch $@
+t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h mft-manifests.pb-c.c mft-manifests.pb-c.h: t/manifest/manifest.stamp
+BUILT_SOURCES += \
+	t/manifest/manifest.stamp
+CLEANFILES += \
+	t/manifest/manifest.stamp \
+	t/manifest/a.pb-c.c t/manifest/a.pb-c.h \
+	t/manifest/b.pb-c.c t/manifest/b.pb-c.h \
+	t/manifest/c.pb-c.c t/manifest/c.pb-c.h \
+	mft-manifests.pb-c.c mft-manifests.pb-c.h
+EXTRA_DIST += \
+	t/manifest/a.proto t/manifest/b.proto t/manifest/c.proto
 
 # Issue #204
 check_PROGRAMS += \
@@ -363,6 +400,33 @@ BUILT_SOURCES += \
 	t/issue804/issue804.pb-c.c t/issue804/issue804.pb-c.h
 EXTRA_DIST += \
 	t/issue804/issue804.proto
+
+if TEST_EDITIONS
+# Editions (requires a protoc that understands "edition = 2023")
+check_PROGRAMS += \
+	t/editions/editions
+TESTS += \
+	t/editions/editions
+t_editions_editions_SOURCES = \
+	t/editions/editions.c
+nodist_t_editions_editions_SOURCES = \
+	t/editions/editions.pb-c.c \
+	t/editions/editions.pb-c.h \
+	t/editions/editions-implicit.pb-c.c \
+	t/editions/editions-implicit.pb-c.h
+t_editions_editions_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/editions/editions.pb-c.c t/editions/editions.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/editions.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/editions.proto
+t/editions/editions-implicit.pb-c.c t/editions/editions-implicit.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/editions-implicit.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/editions/editions-implicit.proto
+BUILT_SOURCES += \
+	t/editions/editions.pb-c.c t/editions/editions.pb-c.h \
+	t/editions/editions-implicit.pb-c.c t/editions/editions-implicit.pb-c.h
+endif
+EXTRA_DIST += \
+	t/editions/editions.proto \
+	t/editions/editions-implicit.proto
 
 endif # CROSS_COMPILING
 

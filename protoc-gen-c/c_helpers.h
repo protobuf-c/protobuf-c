@@ -150,8 +150,23 @@ const char* DeclaredTypeMethodName(google::protobuf::FieldDescriptor::Type type)
 // Convert a file name into a valid identifier.
 std::string FilenameIdentifier(compat::StringView filename);
 
+// A field's cardinality. Newer protobuf releases have no
+// FieldDescriptor::label(), only is_required() and is_repeated().
+enum FieldLabel { LABEL_REQUIRED, LABEL_OPTIONAL, LABEL_REPEATED };
+
+inline FieldLabel GetFieldLabel(const google::protobuf::FieldDescriptor* field) {
+  if (field->is_repeated()) return LABEL_REPEATED;
+  if (field->is_required()) return LABEL_REQUIRED;
+  return LABEL_OPTIONAL;
+}
+
+// The name of the manifest of a file compiled with the generator option
+// manifest-tag: <tag>__<file name as an identifier>__manifest.
+std::string ManifestName(const std::string& tag,
+                         const google::protobuf::FileDescriptor* file);
+
 // return 'required', 'optional', or 'repeated'
-std::string GetLabelName(google::protobuf::FieldDescriptor::Label label);
+std::string GetLabelName(FieldLabel label);
 
 // write IntRanges entries for a bunch of sorted values.
 // returns the number of ranges there are to bsearch.
@@ -164,23 +179,57 @@ struct NameIndex
 };
 int compare_name_indices_by_name(const void*, const void*);
 
-// Return the syntax version of the file containing the field.
+// Return the syntax version of the file containing the field: 2, or 3 for
+// proto3 and, in an editions file, for a field with implicit presence (a
+// singular field without a has_ flag, whose zero value is simply not
+// serialized; features.field_presence says which).
 inline int FieldSyntax(const google::protobuf::FieldDescriptor* field) {
   auto proto = google::protobuf::FileDescriptorProto();
   field->file()->CopyTo(&proto);
 
   if (proto.has_syntax()) {
     auto syntax = proto.syntax();
-    assert(syntax == "proto2" || syntax == "proto3");
+    assert(syntax == "proto2" || syntax == "proto3" || syntax == "editions");
     if (syntax == "proto2") {
       return 2;
     } else if (syntax == "proto3") {
       return 3;
+    } else if (syntax == "editions") {
+#if GOOGLE_PROTOBUF_VERSION >= 3012000
+      return field->has_presence() ? 2 : 3;
+#endif
     }
   }
 
   return 2;
 }
+
+// The resolved edition features of a descriptor, as emitted into the
+// ProtobufCFeatures structure (the numeric values are those of FeatureSet in
+// descriptor.proto).
+struct FeatureValues {
+  int field_presence;
+  int enum_type;
+  int repeated_field_encoding;
+  int utf8_validation;
+  int message_encoding;
+  int json_format;
+};
+
+// Returns the C expression ("&name") that points to the ProtobufCFeatures for
+// the given descriptor.  The definitions of the referenced objects are
+// written by PrintFeaturesDefinitions().
+std::string FeaturesReference(const google::protobuf::Descriptor* desc);
+std::string FeaturesReference(const google::protobuf::FieldDescriptor* desc);
+std::string FeaturesReference(const google::protobuf::EnumDescriptor* desc);
+
+// Do the field's resolved features differ from those of its message?
+bool FieldFeaturesDifferFromMessage(const google::protobuf::FieldDescriptor* field);
+
+// Writes a static ProtobufCFeatures for each distinct set of features used by
+// the messages, fields and enums of the file.
+void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
+                              google::protobuf::io::Printer* printer);
 
 }  // namespace protobuf_c
 

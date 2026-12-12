@@ -62,12 +62,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install dependencies and run distcheck on multiple arches
-        uses: uraimo/run-on-arch-action@v2
+        uses: uraimo/run-on-arch-action@v3
         id: runcmd
         with:
           arch: ${{ matrix.arch }}
           githubToken: ${{ github.token }}
-          distro: bookworm
+          distro: ubuntu24.04
           install: |
             apt-get update -q -y
             apt-get install -q -y \
@@ -231,21 +231,23 @@ jobs:
         with:
           repository: abseil/abseil-cpp
           path: "abseil"
-          ref: "20240722.0"
+          ref: "20250512.1"
 
       - name: Checkout protobuf
         uses: actions/checkout@v4
         with:
           repository: protocolbuffers/protobuf
           path: "protobuf"
-          ref: "v29.3"
+          ref: "v36.2"
 
       - name: Build and install abseil
         working-directory: "./abseil"
         run: |
+          # CMake expands "~" in CMAKE_INSTALL_PREFIX but not in <Package>_ROOT.
+          $bin = "$HOME" -replace '\\', '/'
           cmake -B build -G Ninja `
             -DCMAKE_CXX_STANDARD=17 `
-            -DCMAKE_INSTALL_PREFIX=~/abseil-bin `
+            -DCMAKE_INSTALL_PREFIX="$bin/abseil-bin" `
             -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} `
             -DABSL_PROPAGATE_CXX_STD=ON `
             -DBUILD_SHARED_LIBS=${{ matrix.shared-lib }} `
@@ -255,11 +257,12 @@ jobs:
       - name: Build and install protobuf
         working-directory: "./protobuf"
         run: |
+          $bin = "$HOME" -replace '\\', '/'
           cmake -B build -G Ninja `
             -DCMAKE_CXX_STANDARD=17 `
-            -DCMAKE_INSTALL_PREFIX=~/protobuf-bin `
+            -DCMAKE_INSTALL_PREFIX="$bin/protobuf-bin" `
             -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} `
-            -Dabsl_ROOT=~/abseil-bin `
+            -Dabsl_ROOT="$bin/abseil-bin" `
             -Dprotobuf_ABSL_PROVIDER=package `
             -Dprotobuf_BUILD_EXAMPLES=OFF `
             -Dprotobuf_BUILD_LIBUPB=OFF `
@@ -270,13 +273,14 @@ jobs:
 
       - name: Build protobuf-c
         run: |
+          $bin = "$HOME" -replace '\\', '/'
           cmake -S build-cmake -B build -G Ninja `
-            -DCMAKE_INSTALL_PREFIX=~/protobuf-c-bin `
+            -DCMAKE_INSTALL_PREFIX="$bin/protobuf-c-bin" `
             -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} `
             -DBUILD_TESTS=ON `
             -DBUILD_SHARED_LIBS=${{ matrix.shared-lib }} `
-            -DProtobuf_ROOT="~/protobuf-bin" `
-            -Dabsl_ROOT="~/abseil-bin" `
+            -DProtobuf_ROOT="$bin/protobuf-bin" `
+            -Dabsl_ROOT="$bin/abseil-bin" `
           ;
           ninja -C build
           cmake --build "build" --target test
