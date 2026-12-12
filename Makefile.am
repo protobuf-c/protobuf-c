@@ -404,9 +404,12 @@ check_PROGRAMS += \
 TESTS += \
 	t/editions/editions
 t_editions_editions_SOURCES = \
-	t/editions/editions.c \
+	t/editions/editions.c
+nodist_t_editions_editions_SOURCES = \
 	t/editions/editions.pb-c.c \
-	t/editions/editions-implicit.pb-c.c
+	t/editions/editions.pb-c.h \
+	t/editions/editions-implicit.pb-c.c \
+	t/editions/editions-implicit.pb-c.h
 t_editions_editions_LDADD = \
 	protobuf-c/libprotobuf-c.la
 t/editions/editions.pb-c.c t/editions/editions.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/editions/editions.proto
