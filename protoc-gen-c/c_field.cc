@@ -216,6 +216,9 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   if (oneof != NULL)
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_ONEOF";
 
+  if (descriptor_->is_map())
+    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_MAP";
+
   // Eliminate codesmell "or with 0"
   if (variables["flags"].find("0 | ") == 0) {
    variables["flags"].erase(0, 4);

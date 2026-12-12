@@ -2104,6 +2104,14 @@ test_field_flags (void)
   assert(f != NULL);
   assert((f->flags & PROTOBUF_C_FIELD_FLAG_PACKED));
   assert((f->flags & PROTOBUF_C_FIELD_FLAG_DEPRECATED));
+
+  /* the flag of map fields, and not of repeated messages */
+  desc = &foo__test_map_flag__descriptor;
+  f = protobuf_c_message_descriptor_get_field_by_name(desc, "counts");
+  assert(f != NULL && (f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
+  assert(f->label == PROTOBUF_C_LABEL_REPEATED && f->type == PROTOBUF_C_TYPE_MESSAGE);
+  f = protobuf_c_message_descriptor_get_field_by_name(desc, "children");
+  assert(f != NULL && !(f->flags & PROTOBUF_C_FIELD_FLAG_MAP));
 }
 
 static void
