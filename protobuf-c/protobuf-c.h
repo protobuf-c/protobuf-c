@@ -621,23 +621,47 @@ typedef enum {
 /**
  * The resolved edition features that apply to a message, field or enum.
  *
- * Generated code emits one (shared, read-only) instance per distinct set of
- * features.  `struct_size` is `sizeof(ProtobufCFeatures)` as seen by the code
- * generator; consumers must not read members beyond it, so members may be
- * appended in later releases.  Each member holds a value of the enum of the
- * corresponding name above; which features are meaningful depends on what the
- * descriptor describes (e.g. `enum_type` applies to enums, `utf8_validation`
- * to fields).
+ * Each member holds a value of the enum of the corresponding name above;
+ * which features are meaningful depends on what the descriptor describes (e.g.
+ * `enum_type` applies to enums, `utf8_validation` to fields).  The structure
+ * is always 12 bytes: later releases may give a meaning to the members of
+ * `reserved`, which are zero (so, "unknown") until then.
+ *
+ * Most descriptors point to one of the instances below (`protobuf_c_features_v2`
+ * and so on); generated code defines its own only for a file whose features are
+ * none of those.
  */
 struct ProtobufCFeatures {
-	uint32_t	struct_size;
 	uint8_t		field_presence;
 	uint8_t		enum_type;
 	uint8_t		repeated_field_encoding;
 	uint8_t		utf8_validation;
 	uint8_t		message_encoding;
 	uint8_t		json_format;
+	uint8_t		reserved[6];
 };
+
+/**
+ * The features of proto2 files: explicit presence, closed enums, expanded
+ * repeated fields, no UTF-8 validation, length-prefixed messages, and
+ * legacy-best-effort JSON.  (A `required` field, or one with a `packed` option,
+ * is told by its label and its flags; see ProtobufCFieldDescriptor.)
+ */
+PROTOBUF_C__API
+extern const ProtobufCFeatures protobuf_c_features_v2;
+
+/**
+ * The features of proto3 files: implicit presence, open enums, packed repeated
+ * fields, UTF-8 validation, length-prefixed messages, and JSON as proto3 has it.
+ */
+PROTOBUF_C__API
+extern const ProtobufCFeatures protobuf_c_features_v3;
+
+/**
+ * The default features of edition 2023: as proto3, but with explicit presence.
+ */
+PROTOBUF_C__API
+extern const ProtobufCFeatures protobuf_c_features_edition_2023;
 
 /**
  * Describes a single field in a message.

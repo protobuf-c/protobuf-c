@@ -172,7 +172,9 @@ test_features(void)
 	const ProtobufCFeatures *f = md->features;
 
 	/* edition 2023 defaults */
-	assert(f != NULL && f->struct_size >= sizeof(*f));
+	assert(f != NULL && sizeof(*f) == 12);
+	/* the shared instance, not one of the file's own */
+	assert(f == &protobuf_c_features_edition_2023);
 	assert(f->field_presence == PROTOBUF_C_FIELD_PRESENCE_EXPLICIT);
 	assert(f->utf8_validation == PROTOBUF_C_UTF8_VALIDATION_VERIFY);
 	assert(f->enum_type == PROTOBUF_C_ENUM_TYPE_OPEN);

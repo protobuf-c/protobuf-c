@@ -587,9 +587,38 @@ std::string FeaturesName(const google::protobuf::FileDescriptor* file,
   return s.str();
 }
 
+// The shared instances of the runtime (protobuf_c_features_v2, ...) stand for
+// the sets that proto2, proto3 and edition 2023 files mostly have: no
+// definition is written for them.
+const char* SharedFeaturesName(const FeatureValues& v) {
+  static const struct {
+    const char* name;
+    FeatureValues v;
+  } shared[] = {
+    // field_presence, enum_type, repeated_field_encoding, utf8_validation,
+    // message_encoding, json_format
+    {"protobuf_c_features_v2", {1, 2, 2, 3, 1, 2}},
+    {"protobuf_c_features_v3", {2, 1, 1, 2, 1, 1}},
+    {"protobuf_c_features_edition_2023", {1, 1, 1, 2, 1, 1}},
+  };
+  for (const auto& s : shared) {
+    if (s.v.field_presence == v.field_presence && s.v.enum_type == v.enum_type &&
+        s.v.repeated_field_encoding == v.repeated_field_encoding &&
+        s.v.utf8_validation == v.utf8_validation &&
+        s.v.message_encoding == v.message_encoding &&
+        s.v.json_format == v.json_format)
+      return s.name;
+  }
+  return NULL;
+}
+
 template <typename DescriptorT>
 std::string FeaturesRef(const DescriptorT* desc) {
-  return "&" + FeaturesName(desc->file(), GetFeatureValues(desc));
+  const FeatureValues v = GetFeatureValues(desc);
+  const char* shared = SharedFeaturesName(v);
+  if (shared != NULL)
+    return std::string("&") + shared;
+  return "&" + FeaturesName(desc->file(), v);
 }
 
 typedef std::set<std::string> NameSet;
@@ -597,19 +626,22 @@ typedef std::set<std::string> NameSet;
 void CollectEnum(const google::protobuf::EnumDescriptor* e,
                  std::map<std::string, FeatureValues>* out) {
   FeatureValues v = GetFeatureValues(e);
-  (*out)[FeaturesName(e->file(), v)] = v;
+  if (SharedFeaturesName(v) == NULL)
+    (*out)[FeaturesName(e->file(), v)] = v;
 }
 
 void CollectField(const google::protobuf::FieldDescriptor* f,
                   std::map<std::string, FeatureValues>* out) {
   FeatureValues v = GetFeatureValues(f);
-  (*out)[FeaturesName(f->file(), v)] = v;
+  if (SharedFeaturesName(v) == NULL)
+    (*out)[FeaturesName(f->file(), v)] = v;
 }
 
 void CollectMessage(const google::protobuf::Descriptor* m,
                     std::map<std::string, FeatureValues>* out) {
   FeatureValues v = GetFeatureValues(m);
-  (*out)[FeaturesName(m->file(), v)] = v;
+  if (SharedFeaturesName(v) == NULL)
+    (*out)[FeaturesName(m->file(), v)] = v;
   for (int i = 0; i < m->field_count(); i++)
     CollectField(m->field(i), out);
   for (int i = 0; i < m->enum_type_count(); i++)
@@ -638,7 +670,8 @@ bool FieldFeaturesDifferFromMessage(const google::protobuf::FieldDescriptor* fie
 
   f.field_presence = m.field_presence;
   f.repeated_field_encoding = m.repeated_field_encoding;
-  return FeaturesName(field->file(), f) != FeaturesName(field->file(), m);
+  return f.enum_type != m.enum_type || f.utf8_validation != m.utf8_validation ||
+         f.message_encoding != m.message_encoding || f.json_format != m.json_format;
 }
 
 void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
@@ -653,7 +686,8 @@ void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
   if (all.empty())
     return;
 
-  printer->Print("/* Resolved edition features, shared by the descriptors below. */\n");
+  printer->Print("/* Resolved edition features that are not those of proto2, proto3 or\n"
+                 " * edition 2023 (protobuf_c_features_v2, ...), shared by the descriptors below. */\n");
   for (const auto& kv : all) {
     std::map<std::string, std::string> vars;
     vars["name"] = kv.first;
@@ -666,13 +700,13 @@ void PrintFeaturesDefinitions(const google::protobuf::FileDescriptor* file,
     printer->Print(vars,
       "static const ProtobufCFeatures $name$ =\n"
       "{\n"
-      "  sizeof(ProtobufCFeatures),\n"
       "  $field_presence$, /* field_presence */\n"
       "  $enum_type$, /* enum_type */\n"
       "  $repeated_field_encoding$, /* repeated_field_encoding */\n"
       "  $utf8_validation$, /* utf8_validation */\n"
       "  $message_encoding$, /* message_encoding */\n"
-      "  $json_format$ /* json_format */\n"
+      "  $json_format$, /* json_format */\n"
+      "  { 0 }\n"
       "};\n");
   }
   printer->Print("\n");
