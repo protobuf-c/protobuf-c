@@ -283,7 +283,7 @@ if(BUILD_PROTOC)
     add_custom_command(
       OUTPUT t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c
              t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h
-             mft-manifests.pb-c.c mft-manifests.pb-c.h
+             mft-manifest.pb-c.c mft-manifest.pb-c.h
       COMMAND
         ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
         ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
@@ -292,7 +292,7 @@ if(BUILD_PROTOC)
       DEPENDS protoc-gen-c)
     add_executable(
       test-manifest ${TEST_DIR}/manifest/manifest.c t/manifest/a.pb-c.c
-                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifests.pb-c.c)
+                    t/manifest/b.pb-c.c t/manifest/c.pb-c.c mft-manifest.pb-c.c)
     target_include_directories(test-manifest PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test-manifest protobuf-c)
 

@@ -333,11 +333,6 @@ std::string FilenameIdentifier(compat::StringView filename) {
   return result;
 }
 
-std::string ManifestName(const std::string& tag,
-                         const google::protobuf::FileDescriptor* file) {
-  return tag + "__" + FilenameIdentifier(file->name()) + "__manifest";
-}
-
 std::string GetLabelName(FieldLabel label) {
   switch (label) {
     case LABEL_OPTIONAL: return "optional";

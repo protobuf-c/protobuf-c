@@ -39,7 +39,7 @@ t/generated-code3/test-generated-code3
 t/version/version
 t/manifest/manifest
 t/manifest/manifest.stamp
-mft-manifests.pb-c.*
+mft-manifest.pb-c.*
 *.pb-c.c
 *.pb-c.h
 *.pb.cc

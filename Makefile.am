@@ -239,12 +239,12 @@ t_manifest_manifest_SOURCES = \
 	t/manifest/a.pb-c.c \
 	t/manifest/b.pb-c.c \
 	t/manifest/c.pb-c.c \
-	mft-manifests.pb-c.c
+	mft-manifest.pb-c.c
 t_manifest_manifest_LDADD = \
 	protobuf-c/libprotobuf-c.la
 t/manifest/manifest.stamp: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto
 	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=manifest-tag=mft:$(top_builddir) $(top_srcdir)/t/manifest/a.proto $(top_srcdir)/t/manifest/b.proto $(top_srcdir)/t/manifest/c.proto && touch $@
-t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h mft-manifests.pb-c.c mft-manifests.pb-c.h: t/manifest/manifest.stamp
+t/manifest/a.pb-c.c t/manifest/a.pb-c.h t/manifest/b.pb-c.c t/manifest/b.pb-c.h t/manifest/c.pb-c.c t/manifest/c.pb-c.h mft-manifest.pb-c.c mft-manifest.pb-c.h: t/manifest/manifest.stamp
 BUILT_SOURCES += \
 	t/manifest/manifest.stamp
 CLEANFILES += \
@@ -252,7 +252,7 @@ CLEANFILES += \
 	t/manifest/a.pb-c.c t/manifest/a.pb-c.h \
 	t/manifest/b.pb-c.c t/manifest/b.pb-c.h \
 	t/manifest/c.pb-c.c t/manifest/c.pb-c.h \
-	mft-manifests.pb-c.c mft-manifests.pb-c.h
+	mft-manifest.pb-c.c mft-manifest.pb-c.h
 EXTRA_DIST += \
 	t/manifest/a.proto t/manifest/b.proto t/manifest/c.proto
 
