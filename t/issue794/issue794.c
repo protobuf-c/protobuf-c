@@ -15,10 +15,7 @@ int main(void)
 			0x80, 0x80, 0x80, 0x80, 0x7f, 0x00,
 		};
 		M *m = m__unpack(NULL, sizeof(wire), wire);
-		if (m != NULL) {
-			printf("m->base.unknown_fields[0].tag = %u\n", m->base.unknown_fields[0].tag);
-			m__free_unpacked(m, NULL);
-		}
+		assert(m == NULL);
 	}
 
 	return EXIT_SUCCESS;
