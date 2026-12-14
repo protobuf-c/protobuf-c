@@ -347,6 +347,23 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue745/issue745.proto
 
+# Issue #794
+check_PROGRAMS += \
+	t/issue794/issue794
+TESTS += \
+	t/issue794/issue794
+t_issue794_issue794_SOURCES = \
+	t/issue794/issue794.c \
+	t/issue794/issue794.pb-c.c
+t_issue794_issue794_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/issue794/issue794.pb-c.c t/issue794/issue794.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/issue794/issue794.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/issue794/issue794.proto
+BUILT_SOURCES += \
+	t/issue794/issue794.pb-c.c t/issue794/issue794.pb-c.h
+EXTRA_DIST += \
+	t/issue794/issue794.proto
+
 # Issue #804
 check_PROGRAMS += \
 	t/issue804/issue804
