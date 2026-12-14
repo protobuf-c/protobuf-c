@@ -381,6 +381,26 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue804/issue804.proto
 
+# Issue #837
+check_PROGRAMS += \
+	t/issue837/issue837
+TESTS += \
+	t/issue837/issue837
+t_issue837_issue837_SOURCES = \
+	t/issue837/issue837.c \
+	t/issue837/issue837.pb-c.c
+t_issue837_issue837_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/issue837/issue837.pb-c.c t/issue837/issue837.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/issue837/issue837.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/issue837/issue837.proto
+BUILT_SOURCES += \
+	t/issue837/issue837.pb-c.c t/issue837/issue837.pb-c.h
+EXTRA_DIST += \
+	t/issue837/issue837.proto \
+	t/issue837/nested-100.c \
+	t/issue837/nested-101.c \
+	t/issue837/nested-1000.c
+
 endif # CROSS_COMPILING
 
 endif # BUILD_COMPILER
