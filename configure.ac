@@ -1,7 +1,7 @@
 AC_PREREQ([2.63])
 
 AC_INIT([protobuf-c],
-        [1.5.2],
+        [1.5.3],
         [https://github.com/protobuf-c/protobuf-c/issues],
         [protobuf-c],
         [https://github.com/protobuf-c/protobuf-c])
@@ -94,6 +94,10 @@ fi
 
 AM_CONDITIONAL([BUILD_COMPILER], [test "x$enable_protoc" != "xno"])
 AM_CONDITIONAL([CROSS_COMPILING], [test "x$cross_compiling" != "xno"])
+# Edition 2023 .proto files need protoc >= 27 (libprotoc 27.0 and later).
+protoc_major=`echo "$PROTOBUF_VERSION" | sed -n 's/^libprotoc \([[0-9]]*\)\..*/\1/p'`
+AM_CONDITIONAL([TEST_EDITIONS],
+               [test "x$enable_protoc" != "xno" && test -n "$protoc_major" && test "$protoc_major" -ge 27])
 
 gl_LD_VERSION_SCRIPT
 

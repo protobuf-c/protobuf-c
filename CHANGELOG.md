@@ -1,3 +1,14 @@
+# Unreleased
+
+## What's Changed
+* New field flag `PROTOBUF_C_FIELD_FLAG_MAP`, set by `protoc-gen-c` on `map<K, V>` fields (which are repeated messages, as before), in a free bit of `flags`.
+* protoc-gen-c: Support `edition = "2023"` .proto files (protoc >= 27). The resolved features (`ProtobufCFeatures`, 12 bytes, with room to grow in `reserved`) are recorded in message and enum descriptors (`features`), and in a field descriptor's new `ext` (`ProtobufCFieldDescriptorExt`: features that differ from the message's, and a `json_name` that is not the default) for a field that needs it, in slots that were `reserved`. Most descriptors, those of proto2 and proto3 files and of editions that keep the defaults, point to shared instances in the library, `protobuf_c_features_v2`, `protobuf_c_features_v3` and `protobuf_c_features_edition_2023`, so that generated code defines a `ProtobufCFeatures` of its own only for the other sets. Nothing changes for proto2 and proto3 files except those pointers. Groups and `DELIMITED` fields are rejected with an error naming the field, where they used to crash the plugin.
+* protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+* Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+* build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
+
+* New `ProtobufCManifest` (`protobuf-c.h`): the messages, enums and services of the .proto files of a protoc run as lists, for code that has to enumerate types at run time (registries, reflection services). `protoc-gen-c` generates one when given the generator option `manifest-tag=<tag>` (the tag names your source distribution, so that manifests of different libraries do not clash): `<tag>-manifest.pb-c.[ch]` with `extern const ProtobufCManifest <tag>__manifest`, which names every descriptor explicitly. Nothing is added to the files' own headers and sources, and without the option the output is unchanged.
+
 # [1.5.2] - 2025-04-06
 
 ## What's Changed
