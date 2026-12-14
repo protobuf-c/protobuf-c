@@ -2071,11 +2071,6 @@ parse_tag_and_wiretype(size_t len,
 	unsigned shift = 4;
 	unsigned rv;
 
-	/* 0 is not a valid tag value */
-	if ((data[0] & 0xf8) == 0) {
-		return 0;
-	}
-
 	*wiretype_out = data[0] & 7;
 	if ((data[0] & 0x80) == 0) {
 		*tag_out = tag;
@@ -2086,6 +2081,9 @@ parse_tag_and_wiretype(size_t len,
 			tag |= (uint32_t)(data[rv] & 0x7f) << shift;
 			shift += 7;
 		} else {
+			if (rv == 4 && data[rv] > 0x0f) {
+				return 0;
+			}
 			tag |= (uint32_t)data[rv] << shift;
 			*tag_out = tag;
 			return rv + 1;
@@ -3123,7 +3121,7 @@ message_unpack_internal(const ProtobufCMessageDescriptor *desc,
 		const ProtobufCFieldDescriptor *field;
 		ScannedMember tmp;
 
-		if (used == 0) {
+		if (used == 0 || tag == 0) {
 			PROTOBUF_C_UNPACK_ERROR("error parsing tag/wiretype at offset %u",
 						(unsigned) (at - data));
 			goto error_cleanup_during_scan;
