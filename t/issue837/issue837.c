@@ -2,9 +2,8 @@
 
 #include <assert.h>
 #include <stdint.h>
-#include <stdlib.h>
-
 #include <stdio.h>
+#include <stdlib.h>
 
 #if defined(HAVE_SYS_RESOURCE_H)
 # include <sys/resource.h>
@@ -33,28 +32,24 @@ int main(void)
 	}
 #endif
 
+	// This will succeed, since it's right at the 100 depth recursion limit.
 	{
 		M *m = m__unpack(NULL, protobuf_100_bin_len, protobuf_100_bin);
 		assert(m != NULL);
 		assert(m->more != NULL);
-		printf("unpacked 100\n");
 		m__free_unpacked(m, NULL);
 	}
 
+	// This should fail, since it's just beyond the 101 depth recursion limit.
 	{
 		M *m = m__unpack(NULL, protobuf_101_bin_len, protobuf_101_bin);
-		assert(m != NULL);
-		assert(m->more != NULL);
-		printf("unpacked 101\n");
-		m__free_unpacked(m, NULL);
+		assert(m == NULL);
 	}
 
+	// And this should also fail for the same reason, and not overflow the stack.
 	{
 		M *m = m__unpack(NULL, protobuf_1000_bin_len, protobuf_1000_bin);
-		assert(m != NULL);
-		assert(m->more != NULL);
-		printf("unpacked 1000\n");
-		m__free_unpacked(m, NULL);
+		assert(m == NULL);
 	}
 
 	return EXIT_SUCCESS;
