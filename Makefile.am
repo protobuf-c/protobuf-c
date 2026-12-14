@@ -127,6 +127,12 @@ install-exec-hook:
 	rm -f $(DESTDIR)$(bindir)/protoc-c
 	ln -s protoc-gen-c $(DESTDIR)$(bindir)/protoc-c
 
+uninstall-hook:
+	rm -f $(DESTDIR)$(bindir)/protoc-c
+	rm -f $(DESTDIR)$(includedir)/google/protobuf-c/protobuf-c.h
+	-rmdir $(DESTDIR)$(includedir)/google/protobuf-c
+	-rmdir $(DESTDIR)$(includedir)/google
+
 #
 # protobuf-c tests
 #

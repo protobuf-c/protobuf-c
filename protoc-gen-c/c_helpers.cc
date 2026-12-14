@@ -329,11 +329,11 @@ std::string FilenameIdentifier(compat::StringView filename) {
   return result;
 }
 
-std::string GetLabelName(google::protobuf::FieldDescriptor::Label label) {
+std::string GetLabelName(FieldLabel label) {
   switch (label) {
-    case google::protobuf::FieldDescriptor::LABEL_OPTIONAL: return "optional";
-    case google::protobuf::FieldDescriptor::LABEL_REQUIRED: return "required";
-    case google::protobuf::FieldDescriptor::LABEL_REPEATED: return "repeated";
+    case LABEL_OPTIONAL: return "optional";
+    case LABEL_REQUIRED: return "required";
+    case LABEL_REPEATED: return "repeated";
   }
   return "bad-label";
 }
