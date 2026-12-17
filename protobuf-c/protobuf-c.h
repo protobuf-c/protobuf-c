@@ -1063,7 +1063,7 @@ do {                                                                    \
 	if ((simp_buf)->must_free_data) {                               \
 		if ((simp_buf)->allocator != NULL)                      \
 			(simp_buf)->allocator->free(                    \
-				(simp_buf)->allocator,                  \
+				(simp_buf)->allocator->allocator_data,  \
 				(simp_buf)->data);			\
 		else                                                    \
 			free((simp_buf)->data);                         \
