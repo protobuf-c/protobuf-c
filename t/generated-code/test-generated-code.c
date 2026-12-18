@@ -18,6 +18,13 @@ int main(void)
   size_t size, size2;
   unsigned char *packed;
   ProtobufCBufferSimple bs = PROTOBUF_C_BUFFER_SIMPLE_INIT (simple_pad);
+#ifdef PROTO3
+  static const unsigned char merged_oneof_data[] = {
+    0x0a, 0x07, 0x0a, 0x05, 'h', 'e', 'l', 'l', 'o',
+    0x0a, 0x00,
+  };
+  Foo__MergeOneofOuter *oneof_outer;
+#endif
 
   comment.comment = "protobuf-c guy";
 
@@ -64,6 +71,20 @@ int main(void)
 
   foo__person__free_unpacked (person2, NULL);
   free (packed);
+
+#ifdef PROTO3
+  /* Merging a submessage whose oneof is unset in the latter instance must
+   * keep the selected string from the earlier instance. */
+  oneof_outer = foo__merge_oneof_outer__unpack (NULL,
+                                                sizeof (merged_oneof_data),
+                                                merged_oneof_data);
+  assert (oneof_outer != NULL);
+  assert (oneof_outer->inner != NULL);
+  assert (oneof_outer->inner->choice_case ==
+          FOO__MERGE_ONEOF_INNER__CHOICE_TEXT);
+  assert (strcmp (oneof_outer->inner->text, "hello") == 0);
+  foo__merge_oneof_outer__free_unpacked (oneof_outer, NULL);
+#endif
 
   printf ("test succeeded.\n");
 
