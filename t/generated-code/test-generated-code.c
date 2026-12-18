@@ -65,6 +65,34 @@ int main(void)
   foo__person__free_unpacked (person2, NULL);
   free (packed);
 
+#ifdef PROTO3
+  {
+    Foo__BytesCheck bytes_check = FOO__BYTES_CHECK__INIT;
+
+    /* Proto3 bytes fields have implicit presence, so a non-empty length
+     * with a NULL data pointer must be rejected. */
+    bytes_check.payload.len = 1;
+    bytes_check.payload.data = NULL;
+    assert (!protobuf_c_message_check (&bytes_check.base));
+    bytes_check.payload.data = (uint8_t *) "x";
+    assert (protobuf_c_message_check (&bytes_check.base));
+    bytes_check.payload.len = 0;
+    bytes_check.payload.data = NULL;
+    assert (protobuf_c_message_check (&bytes_check.base));
+
+    /* The oneof case enum is not a boolean has bit. */
+    bytes_check.choice_case = FOO__BYTES_CHECK__CHOICE_PICKED;
+    bytes_check.picked.len = 1;
+    bytes_check.picked.data = NULL;
+    assert (!protobuf_c_message_check (&bytes_check.base));
+    bytes_check.picked.data = (uint8_t *) "x";
+    assert (protobuf_c_message_check (&bytes_check.base));
+    bytes_check.picked.len = 0;
+    bytes_check.picked.data = NULL;
+    assert (protobuf_c_message_check (&bytes_check.base));
+  }
+#endif
+
   printf ("test succeeded.\n");
 
   return 0;

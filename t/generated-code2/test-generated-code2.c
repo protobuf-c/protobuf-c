@@ -1007,6 +1007,18 @@ static void test_oneof_message_check(void)
 	msg.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_STRING;
 	msg.test_string = "Hello, world!";
 	assert(protobuf_c_message_check((ProtobufCMessage *)&msg));
+
+	/* The oneof case enum is not a boolean has bit: a selected oneof
+	 * bytes field with a non-empty length and NULL data must be rejected. */
+	msg.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_BYTES;
+	msg.test_bytes.len = 1;
+	msg.test_bytes.data = NULL;
+	assert(!protobuf_c_message_check((ProtobufCMessage *)&msg));
+	msg.test_bytes.data = (uint8_t *)"x";
+	assert(protobuf_c_message_check((ProtobufCMessage *)&msg));
+	msg.test_bytes.len = 0;
+	msg.test_bytes.data = NULL;
+	assert(protobuf_c_message_check((ProtobufCMessage *)&msg));
 }
 
 static void test_oneof_merge (void)
@@ -2164,7 +2176,13 @@ test_message_check(void)
   m.has_optional_bytes = 1;
   assert(1 == protobuf_c_message_check(&m.base));
 
+  /* test with unset optional bytes (has bit clear: skipped) */
+  m.has_optional_bytes = 0;
+  m.optional_bytes.data = NULL; m.optional_bytes.len = 1;
+  assert(1 == protobuf_c_message_check(&m.base));
+
   /* test with incorrect optional bytes */
+  m.has_optional_bytes = 1;
   m.optional_bytes.data = NULL; m.optional_bytes.len = 1;
   assert(0 == protobuf_c_message_check(&m.base));
 
