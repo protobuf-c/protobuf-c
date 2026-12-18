@@ -2286,20 +2286,23 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				break;
 			}
 			case PROTOBUF_C_TYPE_BYTES: {
-				uint8_t *e_data =
-					((ProtobufCBinaryData *) earlier_elem)->data;
-				uint8_t *l_data =
-					((ProtobufCBinaryData *) latter_elem)->data;
-				const ProtobufCBinaryData *d_bd =
-					(ProtobufCBinaryData *) def_val;
+				const ProtobufCBinaryData *e_bd = earlier_elem;
+				const ProtobufCBinaryData *l_bd = latter_elem;
 
-				need_to_merge =
-					(e_data != NULL &&
-					 (d_bd == NULL ||
-					  e_data != d_bd->data)) &&
-					(l_data == NULL ||
-					 (d_bd != NULL &&
-					  l_data == d_bd->data));
+				if (field->label == PROTOBUF_C_LABEL_NONE &&
+				    !(field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) {
+					/* Proto3 implicit-presence field: the
+					 * empty value is the default. */
+					need_to_merge =
+						e_bd->len > 0 && l_bd->len == 0;
+				} else {
+					/* Could be has field or case enum, the
+					 * logic is equivalent, since 0 (FALSE)
+					 * means not set for oneof */
+					need_to_merge =
+						(*earlier_case_p != 0) &&
+						(*latter_case_p == 0);
+				}
 				break;
 			}
 			case PROTOBUF_C_TYPE_STRING: {
