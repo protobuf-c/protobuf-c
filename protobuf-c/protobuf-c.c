@@ -2307,7 +2307,8 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				char *l_str = *(char **) latter_elem;
 				const char *d_str = def_val;
 
-				need_to_merge = e_str != d_str && l_str == d_str;
+				need_to_merge = e_str != d_str &&
+					(l_str == d_str || l_str == NULL);
 				break;
 			}
 			default: {

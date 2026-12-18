@@ -31,6 +31,17 @@ message LookupResult
   Person person = 1;
 }
 
+message MergeOneofInner {
+  oneof choice {
+    string text = 1;
+    int32 number = 2;
+  }
+}
+
+message MergeOneofOuter {
+  MergeOneofInner inner = 1;
+}
+
 message Name {
   string name = 1;
 };
