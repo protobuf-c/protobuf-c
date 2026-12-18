@@ -1919,6 +1919,58 @@ test_field_merge (void)
 }
 
 static void
+test_bytes_merge_presence (void)
+{
+  /* proto2 optional bytes: an explicit empty value in the latter message
+   * must win over a non-empty value in the earlier message. */
+  static const uint8_t opt_abc_then_empty[] = {
+    0x0a, 0x05, 0x0a, 0x03, 'a', 'b', 'c',
+    0x0a, 0x02, 0x0a, 0x00,
+  };
+  /* proto2 optional bytes: an explicit empty value in the earlier message
+   * must keep its has bit when the latter message does not set it. */
+  static const uint8_t opt_empty_then_unset[] = {
+    0x0a, 0x02, 0x0a, 0x00,
+    0x0a, 0x00,
+  };
+  /* oneof bytes: an explicitly selected empty value in the earlier
+   * message must keep the oneof selection when the latter oneof is unset. */
+  static const uint8_t oneof_empty_then_unset[] = {
+    0x0a, 0x02, 0x12, 0x00,
+    0x0a, 0x00,
+  };
+  Foo__TestMessBytesMergeOuter *merged;
+
+  merged = foo__test_mess_bytes_merge_outer__unpack
+    (NULL, sizeof (opt_abc_then_empty), opt_abc_then_empty);
+  assert (merged != NULL);
+  assert (merged->inner != NULL);
+  assert (merged->inner->has_payload);
+  assert (merged->inner->payload.len == 0);
+  assert (merged->inner->payload.data == NULL);
+  foo__test_mess_bytes_merge_outer__free_unpacked (merged, NULL);
+
+  merged = foo__test_mess_bytes_merge_outer__unpack
+    (NULL, sizeof (opt_empty_then_unset), opt_empty_then_unset);
+  assert (merged != NULL);
+  assert (merged->inner != NULL);
+  assert (merged->inner->has_payload);
+  assert (merged->inner->payload.len == 0);
+  assert (merged->inner->payload.data == NULL);
+  foo__test_mess_bytes_merge_outer__free_unpacked (merged, NULL);
+
+  merged = foo__test_mess_bytes_merge_outer__unpack
+    (NULL, sizeof (oneof_empty_then_unset), oneof_empty_then_unset);
+  assert (merged != NULL);
+  assert (merged->inner != NULL);
+  assert (merged->inner->choice_case ==
+          FOO__TEST_MESS_BYTES_MERGE__CHOICE_PICKED_BYTES);
+  assert (merged->inner->picked_bytes.len == 0);
+  assert (merged->inner->picked_bytes.data == NULL);
+  foo__test_mess_bytes_merge_outer__free_unpacked (merged, NULL);
+}
+
+static void
 test_submessage_merge (void)
 {
    Foo__TestMessSubMess *merged;
@@ -2355,6 +2407,7 @@ static Test tests[] =
   { "test optional lowercase enum default value", test_optional_lowercase_enum_default_value },
 
   { "test field merge", test_field_merge },
+  { "test bytes merge presence", test_bytes_merge_presence },
   { "test submessage merge", test_submessage_merge },
 
   { "test free unpacked", test_alloc_free_all },

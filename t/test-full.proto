@@ -169,6 +169,18 @@ message TestMessOneof {
   optional int32 opt_int = 19;
 }
 
+message TestMessBytesMerge {
+  optional bytes payload = 1;
+  oneof choice {
+    bytes picked_bytes = 2;
+    int32 picked_int = 3;
+  }
+}
+
+message TestMessBytesMergeOuter {
+  optional TestMessBytesMerge inner = 1;
+}
+
 message TestMessRequiredInt32 {
   required int32 test = 42;
 }
