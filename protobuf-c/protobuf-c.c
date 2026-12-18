@@ -2157,6 +2157,35 @@ max_b128_numbers(size_t len, const uint8_t *data)
 
 /**@}*/
 
+static protobuf_c_boolean
+field_value_is_default(const ProtobufCFieldDescriptor *field,
+		       const void *elem)
+{
+	switch (field->type) {
+	case PROTOBUF_C_TYPE_INT32:
+	case PROTOBUF_C_TYPE_SINT32:
+	case PROTOBUF_C_TYPE_UINT32:
+	case PROTOBUF_C_TYPE_FIXED32:
+	case PROTOBUF_C_TYPE_SFIXED32:
+	case PROTOBUF_C_TYPE_ENUM:
+		return *(const uint32_t *) elem == 0;
+	case PROTOBUF_C_TYPE_INT64:
+	case PROTOBUF_C_TYPE_SINT64:
+	case PROTOBUF_C_TYPE_UINT64:
+	case PROTOBUF_C_TYPE_FIXED64:
+	case PROTOBUF_C_TYPE_SFIXED64:
+		return *(const uint64_t *) elem == 0;
+	case PROTOBUF_C_TYPE_FLOAT:
+		return *(const float *) elem == 0.0f;
+	case PROTOBUF_C_TYPE_DOUBLE:
+		return *(const double *) elem == 0.0;
+	case PROTOBUF_C_TYPE_BOOL:
+		return *(const protobuf_c_boolean *) elem == 0;
+	default:
+		return FALSE;
+	}
+}
+
 /**
  * Merge earlier message into a latter message.
  *
@@ -2311,11 +2340,20 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				break;
 			}
 			default: {
-				/* Could be has field or case enum, the logic is
-				 * equivalent, since 0 (FALSE) means not set for
-				 * oneof */
-				need_to_merge = (*earlier_case_p != 0) &&
-						(*latter_case_p == 0);
+				if (fields[i].label == PROTOBUF_C_LABEL_NONE &&
+				    !(fields[i].flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) {
+					/* Proto3 scalar without presence: keep the
+					 * earlier value if the latter is default. */
+					need_to_merge =
+						!field_value_is_default(field, earlier_elem) &&
+						field_value_is_default(field, latter_elem);
+				} else {
+					/* Could be has field or case enum, the logic is
+					 * equivalent, since 0 (FALSE) means not set for
+					 * oneof */
+					need_to_merge = (*earlier_case_p != 0) &&
+							(*latter_case_p == 0);
+				}
 				break;
 			}
 			}
