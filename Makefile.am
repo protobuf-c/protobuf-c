@@ -157,6 +157,15 @@ TESTS += \
 	t/generated-code3/test-generated-code3 \
 	t/version/version
 
+TEST_EXTENSIONS = .sh
+SH_LOG_COMPILER = $(SHELL)
+AM_TESTS_ENVIRONMENT = \
+	PROTOC='@PROTOC@'; export PROTOC; \
+	PROTOC_GEN_C='$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT)'; export PROTOC_GEN_C; \
+	TOP_SRCDIR='$(top_srcdir)'; export TOP_SRCDIR;
+TESTS += t/test-generator-options.sh
+EXTRA_DIST += t/test-generator-options.sh
+
 t_generated_code_test_generated_code_SOURCES = \
 	t/generated-code/test-generated-code.c \
 	t/test.pb-c.c

@@ -62,6 +62,7 @@
 // Modified to implement C code by Dave Benson.
 
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -97,6 +98,75 @@ void ParseOptions(const std::string& text, std::vector<std::pair<std::string, st
   }
 }
 
+// File names are emitted verbatim into generated C comments and #include
+// directives.  Reject characters that could terminate a string literal,
+// introduce an escape sequence, or create a new line.
+static bool IsSafeFileName(const std::string& file_name, std::string* error) {
+  for (size_t i = 0; i < file_name.size(); i++) {
+    const unsigned char c = static_cast<unsigned char>(file_name[i]);
+    if (c < 0x20 || c == 0x7f || c == '"' || c == '\\') {
+      *error = "Invalid file name \"" + EscapeForCComment(file_name) +
+               "\": contains characters that cannot be safely emitted into generated C code";
+      return false;
+    }
+  }
+  return true;
+}
+
+// base_field_name is emitted as a struct member and in assert() expressions.
+// It must be a C identifier rather than arbitrary text.
+static bool ValidateMessageOptions(const google::protobuf::Descriptor* message,
+                                   std::string* error) {
+  const ProtobufCMessageOptions opt = message->options().GetExtension(pb_c_msg);
+  if (opt.has_base_field_name() && !IsValidCIdentifier(opt.base_field_name())) {
+    *error = "Invalid (pb_c_msg).base_field_name for message \"" +
+             message->full_name() + "\": expected a valid C identifier";
+    return false;
+  }
+
+  for (int i = 0; i < message->nested_type_count(); i++) {
+    if (!ValidateMessageOptions(message->nested_type(i), error))
+      return false;
+  }
+  return true;
+}
+
+// c_package is emitted as part of every generated type and function name.
+// Validate the file being generated and all of its dependencies, since type
+// names from imported files are also used in the generated output.
+static bool ValidateFileOptions(
+    const google::protobuf::FileDescriptor* file,
+    bool validate_messages,
+    std::set<const google::protobuf::FileDescriptor*>* visited,
+    std::string* error) {
+  if (!visited->insert(file).second)
+    return true;
+
+  if (!IsSafeFileName(file->name(), error))
+    return false;
+
+  const ProtobufCFileOptions opt = file->options().GetExtension(pb_c_file);
+  if (opt.has_c_package() && !IsValidCPackage(opt.c_package())) {
+    *error = "Invalid (pb_c_file).c_package for file \"" +
+             EscapeForCComment(file->name()) +
+             "\": expected a dot-separated list of C identifiers";
+    return false;
+  }
+
+  if (validate_messages) {
+    for (int i = 0; i < file->message_type_count(); i++) {
+      if (!ValidateMessageOptions(file->message_type(i), error))
+        return false;
+    }
+  }
+
+  for (int i = 0; i < file->dependency_count(); i++) {
+    if (!ValidateFileOptions(file->dependency(i), false, visited, error))
+      return false;
+  }
+  return true;
+}
+
 CGenerator::CGenerator() {}
 CGenerator::~CGenerator() {}
 
@@ -106,6 +176,13 @@ bool CGenerator::Generate(const google::protobuf::FileDescriptor* file,
                             std::string* error) const {
   if (file->options().GetExtension(pb_c_file).no_generate())
     return true;
+
+  std::set<const google::protobuf::FileDescriptor*> visited_files;
+  std::string validation_error;
+  if (!ValidateFileOptions(file, true, &visited_files, &validation_error)) {
+    *error = validation_error;
+    return false;
+  }
 
   std::vector<std::pair<std::string, std::string> > options;
   ParseOptions(parameter, &options);

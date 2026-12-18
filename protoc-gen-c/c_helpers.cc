@@ -491,4 +491,50 @@ std::string CEscape(compat::StringView src) {
   return std::string(dest.get(), len);
 }
 
+bool IsValidCIdentifier(compat::StringView name) {
+  if (name.empty())
+    return false;
+
+  for (size_t i = 0; i < name.size(); i++) {
+    const char c = name[i];
+    const bool is_alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    const bool is_digit = (c >= '0' && c <= '9');
+    if (!is_alpha && c != '_' && !(i > 0 && is_digit))
+      return false;
+  }
+  return true;
+}
+
+bool IsValidCPackage(compat::StringView c_package) {
+  if (c_package.empty())
+    return true;
+
+  size_t start = 0;
+  for (size_t i = 0; i <= c_package.size(); i++) {
+    if (i == c_package.size() || c_package[i] == '.') {
+      if (i == start || !IsValidCIdentifier(c_package.substr(start, i - start)))
+        return false;
+      start = i + 1;
+    }
+  }
+  return true;
+}
+
+std::string EscapeForCComment(compat::StringView text) {
+  std::string result;
+  result.reserve(text.size());
+
+  for (size_t i = 0; i < text.size(); i++) {
+    if (text[i] == '\r' || text[i] == '\n') {
+      result += ' ';
+    } else if (text[i] == '*' && i + 1 < text.size() && text[i + 1] == '/') {
+      // Do not let a file name close the generated comment early.
+      result += "* ";
+    } else {
+      result += text[i];
+    }
+  }
+  return result;
+}
+
 }  // namespace protobuf_c

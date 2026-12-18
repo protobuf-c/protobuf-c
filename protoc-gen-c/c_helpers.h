@@ -88,6 +88,17 @@ std::string SimpleFtoa(float f);
 std::string SimpleDtoa(double f);
 void SplitStringUsing(compat::StringView str, const char *delim, std::vector<std::string> *out);
 std::string CEscape(compat::StringView src);
+
+// Returns true if name is a valid C identifier.  This is used to reject
+// generator options that would otherwise be emitted verbatim into C code.
+bool IsValidCIdentifier(compat::StringView name);
+
+// Returns true if c_package is empty or a dot-separated list of valid C
+// identifiers.  An empty value means "no package prefix".
+bool IsValidCPackage(compat::StringView c_package);
+
+// Escape text so it can be safely embedded in a C block comment.
+std::string EscapeForCComment(compat::StringView text);
 inline bool HasSuffixString(compat::StringView str, compat::StringView suffix) { return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0; }
 inline std::string StripSuffixString(compat::StringView str, compat::StringView suffix) { if (HasSuffixString(str, suffix)) { return std::string(str.substr(0, str.size() - suffix.size())); } else { return std::string(str); } }
 char* FastHexToBuffer(int i, char* buffer);

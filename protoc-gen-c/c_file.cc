@@ -130,7 +130,7 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "\n"
     "PROTOBUF_C__BEGIN_DECLS\n"
     "\n",
-    "filename", file_->name(),
+    "filename", EscapeForCComment(file_->name()),
     "filename_identifier", filename_identifier);
 
   // Verify the protobuf-c library header version is compatible with the
@@ -237,7 +237,7 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
     "#endif\n"
     "\n"
     "#include \"$basename$.pb-c.h\"\n",
-    "filename", file_->name(),
+    "filename", EscapeForCComment(file_->name()),
     "basename", StripProto(file_->name()));
 
   const ProtobufCFileOptions opt = file_->options().GetExtension(pb_c_file);
