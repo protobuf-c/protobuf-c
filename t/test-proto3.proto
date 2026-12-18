@@ -36,6 +36,14 @@ message Name {
   string name = 1;
 };
 
+message BytesCheck {
+  bytes payload = 1;
+  oneof choice {
+    bytes picked = 2;
+    int32 number = 3;
+  }
+}
+
 service DirLookup {
   rpc ByName (Name) returns (LookupResult);
 }
