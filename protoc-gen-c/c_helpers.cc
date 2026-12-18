@@ -61,6 +61,7 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -90,7 +91,21 @@ namespace protobuf_c {
 #pragma warning(disable:4996)
 #endif
 
+// A float or double default that is not a number, as C spells it: C has no literal for them, so the generated code uses the macros of <math.h>
+// (the generated header includes it when it has one: see FileGenerator::GenerateHeader()). NAN and INFINITY are of type float, which is
+// exact for a double too.
+static const char *NonFiniteToC(double d) {
+  if (std::isnan(d))
+    return "NAN";
+  if (std::isinf(d))
+    return d < 0 ? "-INFINITY" : "INFINITY";
+  return NULL;
+}
+
 std::string SimpleFtoa(float f) {
+  const char *non_finite = NonFiniteToC(f);
+  if (non_finite != NULL)
+    return non_finite;
   char buf[100];
   snprintf(buf,sizeof(buf),"%.*g", FLT_DIG, f);
   buf[sizeof(buf)-1] = 0;		/* should NOT be necessary */
@@ -98,6 +113,9 @@ std::string SimpleFtoa(float f) {
 }
 
 std::string SimpleDtoa(double d) {
+  const char *non_finite = NonFiniteToC(d);
+  if (non_finite != NULL)
+    return non_finite;
   char buf[100];
   snprintf(buf,sizeof(buf),"%.*g", DBL_DIG, d);
   buf[sizeof(buf)-1] = 0;		/* should NOT be necessary */

@@ -61,6 +61,8 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <cmath>
+
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -113,6 +115,51 @@ FileGenerator::FileGenerator(const google::protobuf::FileDescriptor* file,
 
 FileGenerator::~FileGenerator() {}
 
+// The symbols of <math.h> that the defaults of a file need: SimpleFtoa() and SimpleDtoa() spell a default of nan as NAN, and one of inf or -inf as
+// INFINITY (or -INFINITY).
+struct MathSymbols {
+  bool nan = false;
+  bool infinity = false;
+};
+
+static void NoteNonFiniteDefault(const google::protobuf::FieldDescriptor* field, MathSymbols* symbols) {
+  if (!field->has_default_value())
+    return;
+  double d;
+  switch (field->cpp_type()) {
+    case google::protobuf::FieldDescriptor::CPPTYPE_FLOAT:
+      d = field->default_value_float();
+      break;
+    case google::protobuf::FieldDescriptor::CPPTYPE_DOUBLE:
+      d = field->default_value_double();
+      break;
+    default:
+      return;
+  }
+  if (std::isnan(d))
+    symbols->nan = true;
+  else if (std::isinf(d))
+    symbols->infinity = true;
+}
+
+static void NoteMessageNonFiniteDefaults(const google::protobuf::Descriptor* message, MathSymbols* symbols) {
+  for (int i = 0; i < message->field_count(); i++)
+    NoteNonFiniteDefault(message->field(i), symbols);
+  for (int i = 0; i < message->extension_count(); i++)
+    NoteNonFiniteDefault(message->extension(i), symbols);
+  for (int i = 0; i < message->nested_type_count(); i++)
+    NoteMessageNonFiniteDefaults(message->nested_type(i), symbols);
+}
+
+static MathSymbols MathSymbolsNeeded(const google::protobuf::FileDescriptor* file) {
+  MathSymbols symbols;
+  for (int i = 0; i < file->message_type_count(); i++)
+    NoteMessageNonFiniteDefaults(file->message_type(i), &symbols);
+  for (int i = 0; i < file->extension_count(); i++)
+    NoteNonFiniteDefault(file->extension(i), &symbols);
+  return symbols;
+}
+
 void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   std::string filename_identifier = FilenameIdentifier(file_->name());
 
@@ -126,12 +173,21 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "#ifndef PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "#define PROTOBUF_C_$filename_identifier$__INCLUDED\n"
     "\n"
-    "#include <protobuf-c/protobuf-c.h>\n"
-    "\n"
-    "PROTOBUF_C__BEGIN_DECLS\n"
-    "\n",
+    "#include <protobuf-c/protobuf-c.h>\n",
     "filename", file_->name(),
     "filename_identifier", filename_identifier);
+  // A default of nan, inf or -inf is written NAN or INFINITY (see SimpleFtoa()), in the __INIT macros and the descriptors:
+  // a file that has one includes <math.h>, and says which symbols it is for.
+  const MathSymbols math = MathSymbolsNeeded(file_);
+  if (math.nan || math.infinity) {
+    printer->Print(
+      "#include <math.h>   /* for $symbols$, the defaults of some fields */\n",
+      "symbols", math.nan && math.infinity ? "NAN and INFINITY" : math.nan ? "NAN" : "INFINITY");
+  }
+  printer->Print(
+    "\n"
+    "PROTOBUF_C__BEGIN_DECLS\n"
+    "\n");
 
   // Verify the protobuf-c library header version is compatible with the
   // protoc-gen-c version before going any further.

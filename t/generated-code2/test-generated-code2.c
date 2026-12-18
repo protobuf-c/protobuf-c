@@ -1810,6 +1810,88 @@ test_optional_default_values (void)
   assert_unspecified_default_values_are_correct (&mess3);
 }
 
+/* The defaults of TestNonNumbers: nan, inf and -inf. (This file does not include <math.h>: the generated header does, for the NAN and INFINITY
+ * of its defaults, and isnan() and isinf() come from it.) */
+static void
+assert_non_numbers_are_default (const Foo__TestNonNumbers *mess)
+{
+  assert (!mess->has_f_nan && !mess->has_f_inf && !mess->has_f_neg_inf);
+  assert (!mess->has_d_nan && !mess->has_d_inf && !mess->has_d_neg_inf);
+  assert (isnan (mess->f_nan));
+  assert (isinf (mess->f_inf) && mess->f_inf > 0);
+  assert (isinf (mess->f_neg_inf) && mess->f_neg_inf < 0);
+  assert (isnan (mess->d_nan));
+  assert (isinf (mess->d_inf) && mess->d_inf > 0);
+  assert (isinf (mess->d_neg_inf) && mess->d_neg_inf < 0);
+}
+
+static void
+test_non_numbers_default_values (void)
+{
+  /* the __INIT macro */
+  Foo__TestNonNumbers mess = FOO__TEST_NON_NUMBERS__INIT;
+  Foo__TestNonNumbers by_function, by_generic;
+  Foo__TestNonNumbers *mess2;
+  size_t len; uint8_t *data;
+  unsigned i;
+
+  assert_non_numbers_are_default (&mess);
+
+  /* the generated __init() function (the structs start as garbage, so that nothing is left over) */
+  memset (&by_function, 0xff, sizeof (by_function));
+  foo__test_non_numbers__init (&by_function);
+  assert_non_numbers_are_default (&by_function);
+
+  /* protobuf_c_message_init(), which reads the defaults of the descriptor */
+  memset (&by_generic, 0xff, sizeof (by_generic));
+  protobuf_c_message_init (&foo__test_non_numbers__descriptor, &by_generic.base);
+  assert_non_numbers_are_default (&by_generic);
+
+  /* the descriptor's own default values */
+  assert (foo__test_non_numbers__descriptor.n_fields == 6);
+  for (i = 0; i < 6; i++)
+    assert (foo__test_non_numbers__descriptor.fields[i].default_value != NULL);
+  assert (isnan (*(const float *) foo__test_non_numbers__descriptor.fields[0].default_value));
+  assert (isinf (*(const float *) foo__test_non_numbers__descriptor.fields[1].default_value));
+  assert (*(const float *) foo__test_non_numbers__descriptor.fields[1].default_value > 0);
+  assert (isinf (*(const float *) foo__test_non_numbers__descriptor.fields[2].default_value));
+  assert (*(const float *) foo__test_non_numbers__descriptor.fields[2].default_value < 0);
+  assert (isnan (*(const double *) foo__test_non_numbers__descriptor.fields[3].default_value));
+  assert (isinf (*(const double *) foo__test_non_numbers__descriptor.fields[4].default_value));
+  assert (*(const double *) foo__test_non_numbers__descriptor.fields[4].default_value > 0);
+  assert (isinf (*(const double *) foo__test_non_numbers__descriptor.fields[5].default_value));
+  assert (*(const double *) foo__test_non_numbers__descriptor.fields[5].default_value < 0);
+
+  /* a message with only defaults packs to nothing, and unpacks to the defaults */
+  mess2 = test_compare_pack_methods (&mess.base, &len, &data);
+  assert (len == 0);
+  free (data);
+  assert_non_numbers_are_default (mess2);
+  foo__test_non_numbers__free_unpacked (mess2, NULL);
+
+  /* values that are given, including the non-numbers themselves, are kept */
+  mess.has_f_inf = 1;
+  mess.f_inf = 1.5f;
+  mess.has_f_neg_inf = 1;
+  mess.f_neg_inf = INFINITY;
+  mess.has_d_nan = 1;
+  mess.d_nan = 0.25;
+  mess.has_d_inf = 1;
+  mess.d_inf = -INFINITY;
+  mess.has_f_nan = 1;
+  mess.f_nan = NAN;
+  mess2 = test_compare_pack_methods (&mess.base, &len, &data);
+  assert (len > 0);
+  free (data);
+  assert (mess2->has_f_nan && isnan (mess2->f_nan));
+  assert (mess2->has_f_inf && mess2->f_inf == 1.5f);
+  assert (mess2->has_f_neg_inf && isinf (mess2->f_neg_inf) && mess2->f_neg_inf > 0);
+  assert (mess2->has_d_nan && mess2->d_nan == 0.25);
+  assert (mess2->has_d_inf && isinf (mess2->d_inf) && mess2->d_inf < 0);
+  assert (!mess2->has_d_neg_inf && isinf (mess2->d_neg_inf) && mess2->d_neg_inf < 0);   /* not given: the default */
+  foo__test_non_numbers__free_unpacked (mess2, NULL);
+}
+
 static void
 assert_optional_lowercase_enum_default_value_is_default (Foo__LowerCase *mess)
 {
@@ -2351,6 +2433,7 @@ static Test tests[] =
 
   { "test required default values", test_required_default_values },
   { "test optional default values", test_optional_default_values },
+  { "test non-number default values", test_non_numbers_default_values },
 
   { "test optional lowercase enum default value", test_optional_lowercase_enum_default_value },
 
