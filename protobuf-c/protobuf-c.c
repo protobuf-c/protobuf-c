@@ -814,7 +814,9 @@ uint32_pack(uint32_t value, uint8_t *out)
 static inline size_t
 int32_pack(uint32_t value, uint8_t *out)
 {
-	if ((int32_t)value < 0) {
+	/* value is the two's complement bits of an int32_t: negative if it is above INT32_MAX. (Not `(int32_t)value < 0`: converting an
+	 * unsigned value that is too big for the signed type is implementation-defined.) */
+	if (value > INT32_MAX) {
 		out[0] = value | 0x80;
 		out[1] = (value >> 7) | 0x80;
 		out[2] = (value >> 14) | 0x80;
@@ -2424,8 +2426,9 @@ parse_int32(unsigned len, const uint8_t *data)
 static inline int32_t
 unzigzag32(uint32_t v)
 {
-	// Note:  Using unsigned types prevents undefined behavior
-	return (int32_t)((v >> 1) ^ -(v & 1));
+	// Note:  Both operands fit in int32_t (v >> 1 is at most INT32_MAX, and v & 1 is 0 or 1), so there is no
+	// conversion of an unsigned value that is too big for int32_t, which is implementation-defined.
+	return (int32_t)(v >> 1) ^ -(int32_t)(v & 1);
 }
 
 static inline uint32_t
@@ -2466,8 +2469,9 @@ parse_uint64(unsigned len, const uint8_t *data)
 static inline int64_t
 unzigzag64(uint64_t v)
 {
-	// Note:  Using unsigned types prevents undefined behavior
-	return (int64_t)((v >> 1) ^ -(v & 1));
+	// Note:  Both operands fit in int64_t (v >> 1 is at most INT64_MAX, and v & 1 is 0 or 1), so there is no
+	// conversion of an unsigned value that is too big for int64_t, which is implementation-defined.
+	return (int64_t)(v >> 1) ^ -(int64_t)(v & 1);
 }
 
 static inline uint64_t
