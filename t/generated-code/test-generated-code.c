@@ -18,6 +18,13 @@ int main(void)
   size_t size, size2;
   unsigned char *packed;
   ProtobufCBufferSimple bs = PROTOBUF_C_BUFFER_SIMPLE_INIT (simple_pad);
+#ifdef PROTO3
+  static const unsigned char merged_person_data[] = {
+    0x0a, 0x02, 0x10, 0x05,
+    0x0a, 0x05, 0x1a, 0x03, 'a', '@', 'b',
+  };
+  Foo__LookupResult *lookup;
+#endif
 
   comment.comment = "protobuf-c guy";
 
@@ -64,6 +71,19 @@ int main(void)
 
   foo__person__free_unpacked (person2, NULL);
   free (packed);
+
+#ifdef PROTO3
+  /* Merging duplicate proto3 submessage fields must keep fields that are
+   * absent from the latter instance. */
+  lookup = foo__lookup_result__unpack (NULL,
+                                       sizeof (merged_person_data),
+                                       merged_person_data);
+  assert (lookup != NULL);
+  assert (lookup->person != NULL);
+  assert (lookup->person->id == 5);
+  assert (strcmp (lookup->person->email, "a@b") == 0);
+  foo__lookup_result__free_unpacked (lookup, NULL);
+#endif
 
   printf ("test succeeded.\n");
 
