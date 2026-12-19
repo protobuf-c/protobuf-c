@@ -108,6 +108,7 @@ dump_test_field_numbers (void)
   DUMP_ONE (262144)
   DUMP_ONE (33554431)
   DUMP_ONE (33554432)
+  DUMP_ONE (536870911)
 #undef DUMP_ONE
 } 
 

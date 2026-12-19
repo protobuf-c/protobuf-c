@@ -83,6 +83,9 @@ message TestFieldNo33554431 {           // should use 4 byte header
 message TestFieldNo33554432 {           // requires 5 byte header
   required string test = 33554432;
 }
+message TestFieldNo536870911 {          // the largest field number there is
+  required string test = 536870911;
+}
 
 message TestMess {
   repeated int32 test_int32 = 1;
