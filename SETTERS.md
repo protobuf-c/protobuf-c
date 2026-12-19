@@ -11,27 +11,111 @@ clone function of [#731](https://github.com/protobuf-c/protobuf-c/pull/731) by
 @ZEACENT.
 
 ```proto
+syntax = "proto2";
+package demo;
+
+message Address { optional string city = 1; }
+
 message Person {
-  string name = 1;
+  optional string name = 1;
   optional int32 age = 2;
-  bytes photo = 3;
-  Address home = 4;
+  optional bytes photo = 3;
+  optional Address home = 4;
   repeated string nicknames = 5;
   repeated Address previous = 6;
   oneof contact { string email = 7; int64 phone = 8; }
 }
 ```
 
+## Before and after
+
+### Building a message
+
+Today, with the `__INIT` macros: every piece is a variable of its own, and the
+counts, `has_` flags and oneof case are set by hand.
+
 ```c
+/* before */
+Demo__Address home = DEMO__ADDRESS__INIT;
+Demo__Address paris = DEMO__ADDRESS__INIT;
+Demo__Address turin = DEMO__ADDRESS__INIT;
+Demo__Address *previous[] = { &paris, &turin };
+char *nicknames[] = { "Countess", "AAL" };
+Demo__Person p = DEMO__PERSON__INIT;
+
+p.name = "Ada";
+p.has_age = 1;
+p.age = 36;
+home.city = "London";
+p.home = &home;
+p.n_nicknames = 2;
+p.nicknames = nicknames;
+paris.city = "Paris";
+turin.city = "Turin";
+p.n_previous = 2;
+p.previous = previous;
+p.contact_case = DEMO__PERSON__CONTACT_EMAIL;
+p.email = "ada@example.com";
+
+send(&p);
+/* nothing to free; p is good only while all those variables are */
+```
+
+With the setters, one object owns everything, and there is nothing to keep
+consistent. (The calls that allocate return false or `NULL` if there is no
+memory; the checks are left out here.)
+
+```c
+/* after */
+const char *nicknames[] = { "Countess", "AAL" };
 Demo__Person *p = demo__person__new(NULL);
+Demo__Address **previous;
+
 demo__person__name__set(p, "Ada", NULL);
 demo__person__age__set(p, 36, NULL);
+demo__address__city__set(demo__person__home__set_new(p, NULL), "London", NULL);
+demo__person__nicknames__append_n(p, nicknames, 2, NULL);
+previous = demo__person__previous__append_new_n(p, 2, NULL);
+demo__address__city__set(previous[0], "Paris", NULL);
+demo__address__city__set(previous[1], "Turin", NULL);
+demo__person__email__set(p, "ada@example.com", NULL);
 
-Demo__Address *home = demo__person__home__set_new(p, NULL);
-demo__address__city__set(home, "London", NULL);
+send(p);
+demo__person__free_unpacked(p, NULL);
+```
 
-demo__person__nicknames__append(p, "Countess", NULL);
-demo__person__email__set(p, "ada@example.com", NULL);   /* selects the oneof */
+### Changing a message that was received
+
+This is where the difference is largest. By hand:
+
+```c
+/* before */
+Demo__Person *p = demo__person__unpack(NULL, len, data);
+char **names;
+
+free(p->name);
+p->name = strdup("Ada Lovelace");
+
+names = realloc(p->nicknames, (p->n_nicknames + 1) * sizeof *names);
+names[p->n_nicknames] = strdup("Lady Lovelace");
+p->nicknames = names;
+p->n_nicknames++;
+
+if (p->contact_case == DEMO__PERSON__CONTACT_EMAIL)
+	free(p->email);		/* or it leaks */
+p->contact_case = DEMO__PERSON__CONTACT_PHONE;
+p->phone = 5551234;
+
+demo__person__free_unpacked(p, NULL);
+```
+
+```c
+/* after */
+Demo__Person *p = demo__person__unpack(NULL, len, data);
+
+demo__person__name__set(p, "Ada Lovelace", NULL);
+demo__person__nicknames__append(p, "Lady Lovelace", NULL);
+demo__person__phone__set(p, 5551234, NULL);	/* frees the email */
 
 demo__person__free_unpacked(p, NULL);
 ```
