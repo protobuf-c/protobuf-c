@@ -999,6 +999,32 @@ protobuf_c_message_copy(
 	ProtobufCAllocator *allocator);
 
 /**
+ * Make `dst`, memory of the size of the message that holds nothing (it may be
+ * uninitialized), a copy of `src`. What the copy owns is released by
+ * protobuf_c_message_clear_unpacked().
+ *
+ * \return
+ *      FALSE if there is no memory; `dst` is then an empty, initialized message.
+ */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_message_copy_onto(
+	ProtobufCMessage *dst,
+	const ProtobufCMessage *src,
+	ProtobufCAllocator *allocator);
+
+/**
+ * Free everything that a message owns and put it back in the state that __init()
+ * gives. The struct itself is not freed. The message must own what it points to
+ * (but for defaults), as an unpacked one does. NULL is ignored.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_message_clear_unpacked(
+	ProtobufCMessage *message,
+	ProtobufCAllocator *allocator);
+
+/**
  * Merge `src` into `dst` as protobuf does (C++ `MergeFrom`): fields set in `src`
  * replace those of `dst`, sub-messages that both have are merged, and repeated
  * and unknown fields are appended.

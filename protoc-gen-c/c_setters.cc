@@ -92,13 +92,6 @@ Vars FieldVars(const FieldDescriptor* f) {
   return v;
 }
 
-// allocate and initialize a sub-message into the variable `sub`
-const char kNewSub[] =
-    "  $S$ *sub = ($S$ *) protobuf_c_setters_alloc(a, sizeof($S$));\n"
-    "  if (sub == NULL)\n"
-    "    return NULL;\n"
-    "  $sub$__init(sub);\n";
-
 // Free what the selected member of a oneof owns, and select nothing.
 void GenerateOneofReset(const OneofDescriptor* o, google::protobuf::io::Printer* p) {
   Vars v = MessageVars(o->containing_type());
@@ -219,10 +212,10 @@ void GenerateOneofField(const FieldDescriptor* f, google::protobuf::io::Printer*
           "}\n"
           "static inline $S$ *\n"
           "$lc$__$f$__set_new($M$ *m, ProtobufCAllocator *a)\n"
-          "{\n");
-      p->Print(v, kNewSub);
-      p->Print(v,
-          "  $lc$__$f$__set_take(m, sub, a);\n"
+          "{\n"
+          "  $S$ *sub = ($S$ *) protobuf_c_setters_new(a, &$sub$__descriptor);\n"
+          "  if (sub != NULL)\n"
+          "    $lc$__$f$__set_take(m, sub, a);\n"
           "  return sub;\n"
           "}\n"
           "static inline protobuf_c_boolean\n"
@@ -351,10 +344,10 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
           "}\n"
           "static inline $S$ *\n"
           "$lc$__$f$__set_new($M$ *m, ProtobufCAllocator *a)\n"
-          "{\n");
-      p->Print(v, kNewSub);
-      p->Print(v,
-          "  $lc$__$f$__set_take(m, sub, a);\n"
+          "{\n"
+          "  $S$ *sub = ($S$ *) protobuf_c_setters_new(a, &$sub$__descriptor);\n"
+          "  if (sub != NULL)\n"
+          "    $lc$__$f$__set_take(m, sub, a);\n"
           "  return sub;\n"
           "}\n"
           "static inline protobuf_c_boolean\n"
@@ -518,16 +511,19 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "  array[m->n_$f$++] = value;\n"
           "  return 1;\n"
           "}\n"
+          "/* the first of the `n` new elements; NULL if there is no memory (or the field is still empty) */\n"
+          "static inline $S$ **\n"
+          "$lc$__$f$__append_new_n($M$ *m, size_t n, ProtobufCAllocator *a)\n"
+          "{\n"
+          "  if (!protobuf_c_setters_append_new_n(a, &m->$f$, &m->n_$f$, n, &$sub$__descriptor))\n"
+          "    return NULL;\n"
+          "  return m->$f$ != NULL ? m->$f$ + (m->n_$f$ - n) : NULL;\n"
+          "}\n"
           "static inline $S$ *\n"
           "$lc$__$f$__append_new($M$ *m, ProtobufCAllocator *a)\n"
-          "{\n");
-      p->Print(v, kNewSub);
-      p->Print(v,
-          "  if (!$lc$__$f$__append_take(m, sub, a)) {\n"
-          "    protobuf_c_setters_free(a, sub);\n"
-          "    return NULL;\n"
-          "  }\n"
-          "  return sub;\n"
+          "{\n"
+          "  $S$ **added = $lc$__$f$__append_new_n(m, 1, a);\n"
+          "  return added != NULL ? *added : NULL;\n"
           "}\n"
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__append_copy($M$ *m, const $S$ *value, ProtobufCAllocator *a)\n"
@@ -540,31 +536,6 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "    return 0;\n"
           "  }\n"
           "  return 1;\n"
-          "}\n"
-          "/* the first of the `n` new elements; NULL if there is no memory (or `n` is 0 and there are none) */\n"
-          "static inline $S$ **\n"
-          "$lc$__$f$__append_new_n($M$ *m, size_t n, ProtobufCAllocator *a)\n"
-          "{\n"
-          "  $S$ **array;\n"
-          "  size_t i;\n"
-          "  if (n == 0)\n"
-          "    return m->$f$ != NULL ? m->$f$ + m->n_$f$ : NULL;\n"
-          "  array = ($S$ **) protobuf_c_setters_grow(a, m->$f$, m->n_$f$, n, sizeof(*m->$f$));\n"
-          "  if (array == NULL)\n"
-          "    return NULL;\n"
-          "  m->$f$ = array;\n"
-          "  for (i = 0; i < n; i++) {\n"
-          "    $S$ *sub = ($S$ *) protobuf_c_setters_alloc(a, sizeof($S$));\n"
-          "    if (sub == NULL) {\n"
-          "      while (i-- > 0)\n"
-          "        protobuf_c_setters_free(a, array[m->n_$f$ + i]);\n"
-          "      return NULL;\n"
-          "    }\n"
-          "    $sub$__init(sub);\n"
-          "    array[m->n_$f$ + i] = sub;\n"
-          "  }\n"
-          "  m->n_$f$ += n;\n"
-          "  return array + m->n_$f$ - n;\n"
           "}\n");
       break;
     default:
@@ -622,12 +593,7 @@ void GenerateMessageFunctions(const Descriptor* m, google::protobuf::io::Printer
       "static inline protobuf_c_boolean\n"
       "$lc$__copy_onto($M$ *dst, const $M$ *src, ProtobufCAllocator *a)\n"
       "{\n"
-      "  $M$ *copy = $lc$__copy(src, a);\n"
-      "  if (copy == NULL)\n"
-      "    return 0;\n"
-      "  memcpy(dst, copy, sizeof(*copy));\n"
-      "  protobuf_c_setters_free(a, copy);\n"
-      "  return 1;\n"
+      "  return protobuf_c_message_copy_onto((ProtobufCMessage *) dst, (const ProtobufCMessage *) src, a);\n"
       "}\n"
       "static inline protobuf_c_boolean\n"
       "$lc$__merge($M$ *dst, const $M$ *src, ProtobufCAllocator *a)\n"
@@ -637,32 +603,7 @@ void GenerateMessageFunctions(const Descriptor* m, google::protobuf::io::Printer
       "static inline void\n"
       "$lc$__clear($M$ *m, ProtobufCAllocator *a)\n"
       "{\n"
-      "  ProtobufCMessage *base = (ProtobufCMessage *) m;\n"
-      "  unsigned i;\n");
-  for (int i = 0; i < m->field_count(); i++) {
-    const FieldDescriptor* f = m->field(i);
-    if (f->containing_oneof() != NULL)
-      continue;
-    Vars fv = FieldVars(f);
-    if (f->is_repeated())
-      p->Print(fv, "  $lc$__$f$__clear_all(m, a);\n");
-    else if (TypeOf(f) == FieldDescriptor::TYPE_STRING)
-      p->Print(fv, "  protobuf_c_setters_free_string(a, m->$f$, $def$);\n");
-    else if (TypeOf(f) == FieldDescriptor::TYPE_BYTES)
-      p->Print(fv, "  protobuf_c_setters_free_bytes(a, &m->$f$, $def$);\n");
-    else if (TypeOf(f) == FieldDescriptor::TYPE_MESSAGE)
-      p->Print(fv, "  protobuf_c_setters_free_message(a, m->$f$);\n");
-  }
-  for (int i = 0; i < m->oneof_decl_count(); i++) {
-    Vars ov = v;
-    ov["o"] = CamelToLower(m->oneof_decl(i)->name());
-    p->Print(ov, "  $lc$__$o$__oneof_reset(m, a);\n");
-  }
-  p->Print(v,
-      "  for (i = 0; i < base->n_unknown_fields; i++)\n"
-      "    protobuf_c_setters_free(a, base->unknown_fields[i].data);\n"
-      "  protobuf_c_setters_free(a, base->unknown_fields);\n"
-      "  $lc$__init(m);\n"
+      "  protobuf_c_message_clear_unpacked((ProtobufCMessage *) m, a);\n"
       "}\n");
 }
 

@@ -211,24 +211,85 @@ free_value(ProtobufCAllocator *allocator, const ProtobufCFieldDescriptor *field,
 	}
 }
 
-ProtobufCMessage *
-protobuf_c_message_copy(const ProtobufCMessage *message,
-			ProtobufCAllocator *allocator)
+/* Free all that a message owns. Its struct stays, with pointers that dangle. */
+static void
+free_contents(ProtobufCAllocator *allocator, ProtobufCMessage *message)
 {
-	const ProtobufCMessageDescriptor *desc;
-	ProtobufCMessage *copy;
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
 	unsigned f;
 	size_t i;
 
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+		void *member = STRUCT_MEMBER_P(message, field->offset);
+
+		if ((field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF) &&
+		    field->id != STRUCT_MEMBER(uint32_t, message, field->quantifier_offset))
+			continue;	/* not the selected member of its oneof */
+		if (field->label == PROTOBUF_C_LABEL_REPEATED) {
+			size_t n = STRUCT_MEMBER(size_t, message, field->quantifier_offset);
+			uint8_t *array = *(uint8_t **) member;
+			size_t size = sizeof_elt_in_repeated_array(field->type);
+
+			for (i = 0; array != NULL && i < n; i++)
+				free_value(allocator, field, NULL, array + i * size);
+			do_free(allocator, array);
+		} else {
+			free_value(allocator, field, field->default_value, member);
+		}
+	}
+	for (i = 0; i < message->n_unknown_fields; i++)
+		do_free(allocator, message->unknown_fields[i].data);
+	do_free(allocator, message->unknown_fields);
+}
+
+/* The state that __init() gives, from the descriptor if the file has no __init(). */
+static void
+init_message(const ProtobufCMessageDescriptor *desc, ProtobufCMessage *message)
+{
+	unsigned f;
+
+	if (desc->message_init != NULL) {
+		protobuf_c_message_init(desc, message);
+		return;
+	}
+	memset(message, 0, desc->sizeof_message);
+	message->descriptor = desc;
+	for (f = 0; f < desc->n_fields; f++) {
+		const ProtobufCFieldDescriptor *field = desc->fields + f;
+
+		if (field->default_value == NULL || field->label == PROTOBUF_C_LABEL_REPEATED ||
+		    (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF))
+			continue;
+		if (field->type == PROTOBUF_C_TYPE_STRING || field->type == PROTOBUF_C_TYPE_MESSAGE)
+			*(const void **) STRUCT_MEMBER_P(message, field->offset) = field->default_value;
+		else
+			memcpy(STRUCT_MEMBER_P(message, field->offset), field->default_value,
+			       sizeof_elt_in_repeated_array(field->type));
+	}
+}
+
+void
+protobuf_c_message_clear_unpacked(ProtobufCMessage *message,
+				  ProtobufCAllocator *allocator)
+{
 	if (message == NULL)
-		return NULL;
+		return;
 	ASSERT_IS_MESSAGE(message);
-	desc = message->descriptor;
-	if (allocator == NULL)
-		allocator = &system_allocator;
-	copy = duplicate(allocator, message, desc->sizeof_message);
-	if (copy == NULL)
-		return NULL;
+	free_contents(allocator != NULL ? allocator : &system_allocator, message);
+	init_message(message->descriptor, message);
+}
+
+/* Make `copy`, a struct that holds nothing, a copy of `message`. */
+static protobuf_c_boolean
+copy_into(ProtobufCAllocator *allocator, ProtobufCMessage *copy,
+	  const ProtobufCMessage *message)
+{
+	const ProtobufCMessageDescriptor *desc = message->descriptor;
+	unsigned f;
+	size_t i;
+
+	memcpy(copy, message, desc->sizeof_message);
 
 	/* first leave the copy with nothing of the original's, so that it can be freed at any point */
 	copy->n_unknown_fields = 0;
@@ -299,11 +360,40 @@ protobuf_c_message_copy(const ProtobufCMessage *message,
 			copy->n_unknown_fields = i + 1;
 		}
 	}
-	return copy;
+	return TRUE;
 
 fail:
-	protobuf_c_message_free_unpacked(copy, allocator);
-	return NULL;
+	free_contents(allocator, copy);
+	init_message(desc, copy);
+	return FALSE;
+}
+
+ProtobufCMessage *
+protobuf_c_message_copy(const ProtobufCMessage *message,
+			ProtobufCAllocator *allocator)
+{
+	ProtobufCMessage *copy;
+
+	if (message == NULL)
+		return NULL;
+	ASSERT_IS_MESSAGE(message);
+	if (allocator == NULL)
+		allocator = &system_allocator;
+	copy = do_alloc(allocator, message->descriptor->sizeof_message);
+	if (copy != NULL && !copy_into(allocator, copy, message)) {
+		do_free(allocator, copy);
+		return NULL;
+	}
+	return copy;
+}
+
+protobuf_c_boolean
+protobuf_c_message_copy_onto(ProtobufCMessage *dst,
+			     const ProtobufCMessage *src,
+			     ProtobufCAllocator *allocator)
+{
+	ASSERT_IS_MESSAGE(src);
+	return copy_into(allocator != NULL ? allocator : &system_allocator, dst, src);
 }
 
 /* Is the singular field, not in a oneof, set in `message`, so that a merge takes it? */
@@ -483,6 +573,42 @@ protobuf_c_message_merge(ProtobufCMessage *dst, const ProtobufCMessage *src,
 }
 
 /* ---- what the generated setters call ---- */
+
+void *
+protobuf_c_setters_new(ProtobufCAllocator *allocator, const ProtobufCMessageDescriptor *descriptor)
+{
+	ProtobufCMessage *message = protobuf_c_setters_alloc(allocator, descriptor->sizeof_message);
+
+	if (message != NULL)
+		init_message(descriptor, message);
+	return message;
+}
+
+protobuf_c_boolean
+protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, void *array_member, size_t *n_member,
+				size_t n, const ProtobufCMessageDescriptor *descriptor)
+{
+	void **array;
+	size_t old_n = *n_member, i;
+
+	if (n == 0)
+		return TRUE;
+	memcpy(&array, array_member, sizeof array);	/* a Sub ** */
+	array = protobuf_c_setters_grow(allocator, array, old_n, n, sizeof *array);
+	if (array == NULL)
+		return FALSE;
+	memcpy(array_member, &array, sizeof array);
+	for (i = 0; i < n; i++) {
+		array[old_n + i] = protobuf_c_setters_new(allocator, descriptor);
+		if (array[old_n + i] == NULL) {
+			while (i-- > 0)
+				protobuf_c_setters_free(allocator, array[old_n + i]);
+			return FALSE;
+		}
+	}
+	*n_member = old_n + n;
+	return TRUE;
+}
 
 void *
 protobuf_c_setters_alloc(ProtobufCAllocator *allocator, size_t size)

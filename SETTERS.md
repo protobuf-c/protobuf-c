@@ -133,19 +133,22 @@ The functions are `static inline`. Their declarations are not mixed into the top
 of the header: the definitions are all at the end, after everything the header
 has today.
 
-`libprotobuf-c` gains two public functions, declared in `protobuf-c.h`:
+`libprotobuf-c` gains these public functions, declared in `protobuf-c.h`:
 
 ```c
 ProtobufCMessage *protobuf_c_message_copy(const ProtobufCMessage *, ProtobufCAllocator *);
+protobuf_c_boolean protobuf_c_message_copy_onto(ProtobufCMessage *dst, const ProtobufCMessage *src, ProtobufCAllocator *);
 protobuf_c_boolean protobuf_c_message_merge(ProtobufCMessage *dst, const ProtobufCMessage *src, ProtobufCAllocator *);
+void protobuf_c_message_clear_unpacked(ProtobufCMessage *, ProtobufCAllocator *);
 ```
 
 `copy` is a deep copy, unknown fields included, which
-`protobuf_c_message_free_unpacked()` releases. `merge` is described below.
+`protobuf_c_message_free_unpacked()` releases. The others are described under
+"Per message".
 
-The allocation helpers that the generated functions share
-(`protobuf_c_setters_*`) are ordinary functions of the library too, declared in
-`protobuf-c-mutations.h`, which the generated header includes. All of this is in
+The helpers that the generated functions share (`protobuf_c_setters_*`) are
+ordinary functions of the library too, declared in `protobuf-c-mutations.h`,
+which the generated header includes. All of this is in
 `protobuf-c/protobuf-c-mutations.c`.
 
 ## Names
@@ -292,9 +295,11 @@ API (below) is the intended answer to that.
 * `copy_onto` is for a `dst` that holds nothing: uninitialized memory, such as a
   struct on the stack or inside another struct. Anything `dst` did own is leaked.
   Release such a `dst` with `M__clear()`, which frees the contents and not the
-  struct.
-* `clear` unsets and empties each field and frees the unknown fields. It
-  allocates nothing and cannot fail.
+  struct. If memory runs out, `dst` is left empty and
+  initialized.
+* `clear` (`protobuf_c_message_clear_unpacked()`) frees the fields and the
+  unknown fields and puts back the state `__init()` gives. It allocates nothing
+  and cannot fail.
 
 ### Merge
 

@@ -208,6 +208,26 @@ test_values(ProtobufCAllocator *a)
   CHECK(m->n_rs == 0 && m->rs == NULL && m->sub == NULL && m->pick_case == SETTERS__ALL__PICK__NOT_SET);
   CHECK(m->dstr == setters__all__dstr__default_value && m->i == 7);
   release(m, a);
+
+  /* clear_unpacked() of a message of a file without __init(): the defaults come from the descriptor */
+  {
+    ProtobufCMessageDescriptor no_init = setters__all__descriptor;
+    Packed cleared, fresh;
+    All init;
+    setters__all__init(&init);
+    m = build(N_STEPS, a);
+    no_init.message_init = NULL;
+    m->base.descriptor = &no_init;
+    protobuf_c_message_clear_unpacked(&m->base, a);
+    CHECK(m->i == init.i && m->dstr == init.dstr && m->ddata.data == init.ddata.data && m->n_rs == 0);
+    m->base.descriptor = &setters__all__descriptor;
+    cleared = pack(m);
+    fresh = pack(&init);
+    CHECK(same(cleared, fresh));
+    free(cleared.data);
+    free(fresh.data);
+    release(m, a);
+  }
 }
 
 /* a message with an unknown field */
@@ -298,6 +318,18 @@ test_copy_and_merge(void)
       r = pack(other);
       CHECK(same(p, r));
       free(r.data);
+      /* out of memory leaves an empty message, and nothing to free */
+      for (y = 0;; y++) {
+        protobuf_c_boolean ok;
+        memset(&onto, 0xab, sizeof onto);
+        left = (int) y;
+        ok = setters__all__copy_onto(&onto, dst, a);
+        left = 1 << 30;
+        if (ok)
+          break;
+        CHECK(onto.base.descriptor == &setters__all__descriptor && onto.n_rs == 0 && onto.str == NULL);
+      }
+      setters__all__clear(&onto, a);
       memset(&onto, 0xab, sizeof onto);
       CHECK(setters__all__copy_onto(&onto, dst, a));
       r = pack(&onto);
