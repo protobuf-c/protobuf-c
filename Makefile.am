@@ -232,7 +232,8 @@ check_PROGRAMS += \
 TESTS += \
 	t/setters/setters
 t_setters_setters_SOURCES = \
-	t/setters/setters.c
+	t/setters/setters.c \
+	t/setters/cxx.cc
 nodist_t_setters_setters_SOURCES = \
 	t/setters/setters.pb-c.c t/setters/setters.pb-c.h \
 	t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h

@@ -487,13 +487,22 @@ void GenerateClearAll(const FieldDescriptor* f, google::protobuf::io::Printer* p
 
 // grow the array of `m->field` by `more`, into `array`
 const char kGrow[] =
-    "  array = protobuf_c__setters_grow(a, m->$f$, m->n_$f$, $more$, sizeof(*m->$f$));\n"
+    "  array = ($array$) protobuf_c__setters_grow(a, m->$f$, m->n_$f$, $more$, sizeof(*m->$f$));\n"
     "  if (array == NULL)\n"
     "    return 0;\n"
     "  m->$f$ = array;\n";
 
 void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Printer* p) {
   Vars v = FieldVars(f);
+  // the type of the array
+  if (TypeOf(f) == FieldDescriptor::TYPE_STRING)
+    v["array"] = v["cs"] + "char **";
+  else if (TypeOf(f) == FieldDescriptor::TYPE_BYTES)
+    v["array"] = "ProtobufCBinaryData *";
+  else if (TypeOf(f) == FieldDescriptor::TYPE_MESSAGE)
+    v["array"] = v["S"] + " **";
+  else
+    v["array"] = v["T"] + " *";
   GenerateClearAll(f, p);
   switch (TypeOf(f)) {
     case FieldDescriptor::TYPE_STRING:
