@@ -618,6 +618,14 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
       "#define $lcclassname$__number_ranges NULL\n");
   }
 
+  if (gen_init) {
+    printer->Print(vars,
+      "static void\n"
+      "$lcclassname$__init_message (ProtobufCMessage *message)\n"
+      "{\n"
+      "  $lcclassname$__init (($classname$ *) message);\n"
+      "}\n");
+  }
   printer->Print(vars,
     "const ProtobufCMessageDescriptor $lcclassname$__descriptor =\n"
     "{\n"
@@ -644,7 +652,7 @@ GenerateMessageDescriptor(google::protobuf::io::Printer* printer, bool gen_init)
     "  $n_ranges$,"
     "  $lcclassname$__number_ranges,\n");
   if (gen_init) {
-    printer->Print(vars, "  (ProtobufCMessageInit) $lcclassname$__init,\n");
+    printer->Print(vars, "  $lcclassname$__init_message,\n");
   } else {
     printer->Print(vars, "  NULL, /* gen_init_helpers = false */\n");
   }
