@@ -641,20 +641,6 @@ protobuf_c_setters_strdup(ProtobufCAllocator *allocator, const char *str)
 }
 
 void
-protobuf_c_setters_free_string(ProtobufCAllocator *allocator, const char *str, const void *def)
-{
-	if (str != def && str != protobuf_c_empty_string)
-		protobuf_c_setters_free(allocator, str);
-}
-
-void
-protobuf_c_setters_free_bytes(ProtobufCAllocator *allocator, const ProtobufCBinaryData *bytes, const void *def)
-{
-	if (def == NULL || bytes->data != ((const ProtobufCBinaryData *) def)->data)
-		protobuf_c_setters_free(allocator, bytes->data);
-}
-
-void
 protobuf_c_setters_free_message(ProtobufCAllocator *allocator, void *message)
 {
 	protobuf_c_message_free_unpacked(message, allocator);

@@ -37,9 +37,7 @@ global:
         protobuf_c_setters_append_new_n;
         protobuf_c_setters_dup;
         protobuf_c_setters_free;
-        protobuf_c_setters_free_bytes;
         protobuf_c_setters_free_message;
-        protobuf_c_setters_free_string;
         protobuf_c_setters_grow;
         protobuf_c_setters_new;
         protobuf_c_setters_strdup;

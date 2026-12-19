@@ -52,13 +52,6 @@ void *protobuf_c_setters_dup(ProtobufCAllocator *allocator, const void *data, si
 PROTOBUF_C__API
 char *protobuf_c_setters_strdup(ProtobufCAllocator *allocator, const char *str);
 
-/* free a string or bytes unless it is the field's default, `def`, which is static */
-PROTOBUF_C__API
-void protobuf_c_setters_free_string(ProtobufCAllocator *allocator, const char *str, const void *def);
-
-PROTOBUF_C__API
-void protobuf_c_setters_free_bytes(ProtobufCAllocator *allocator, const ProtobufCBinaryData *bytes, const void *def);
-
 PROTOBUF_C__API
 void protobuf_c_setters_free_message(ProtobufCAllocator *allocator, void *message);
 

@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 
+#include "c_field.h"
 #include "c_helpers.h"
 #include "c_setters.h"
 
@@ -74,9 +75,28 @@ Vars FieldVars(const FieldDescriptor* f) {
   Vars v = MessageVars(f->containing_type());
   v["f"] = FieldName(f);
   v["number"] = SimpleItoa(f->number());
-  v["def"] = "protobuf_c_message_descriptor_get_field(&" + v["lc"] + "__descriptor, " +
-             v["number"] + ")->default_value";
   v["T"] = CType(f);
+  // A field's default, which is static and never freed, and the statement that frees its value.
+  if (TypeOf(f) == FieldDescriptor::TYPE_STRING) {
+    if (f->has_default_value())
+      v["def"] = FullNameToLower(f->full_name(), f->file()) + "__default_value";
+    else if (FieldSyntax(f) == 2)
+      v["def"] = "NULL";
+    else
+      v["def"] = "(char *) protobuf_c_empty_string";
+    v["free"] = "protobuf_c_setters_free(a, m->" + v["f"] + ");";
+    if (v["def"] != "NULL")
+      v["free"] = "if (m->" + v["f"] + " != " + v["def"] + ")\n    " + v["free"];
+  } else if (TypeOf(f) == FieldDescriptor::TYPE_BYTES) {
+    v["def"] = "NULL";
+    v["len"] = "0";
+    v["free"] = "protobuf_c_setters_free(a, m->" + v["f"] + ".data);";
+    if (f->has_default_value()) {
+      v["def"] = FullNameToLower(f->full_name(), f->file()) + "__default_value_data";
+      v["len"] = SimpleItoa(static_cast<int>(f->default_value_string().size()));
+      v["free"] = "if (m->" + v["f"] + ".data != " + v["def"] + ")\n    " + v["free"];
+    }
+  }
   // the pb_c_file option const_strings
   v["cs"] = f->file()->options().GetExtension(pb_c_file).const_strings() ? "const " : "";
   if (TypeOf(f) == FieldDescriptor::TYPE_MESSAGE) {
@@ -110,9 +130,9 @@ void GenerateOneofReset(const OneofDescriptor* o, google::protobuf::io::Printer*
     Vars fv = FieldVars(f);
     p->Print(fv, "  case $case$:\n");
     if (TypeOf(f) == FieldDescriptor::TYPE_STRING)
-      p->Print(fv, "    protobuf_c_setters_free_string(a, m->$f$, $def$);\n");
+      p->Print(fv, "    $free$\n");
     else if (TypeOf(f) == FieldDescriptor::TYPE_BYTES)
-      p->Print(fv, "    protobuf_c_setters_free_bytes(a, &m->$f$, $def$);\n");
+      p->Print(fv, "    $free$\n");
     else
       p->Print(fv, "    protobuf_c_setters_free_message(a, m->$f$);\n");
     p->Print("    break;\n");
@@ -250,22 +270,22 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__set($M$ *m, const char *value, ProtobufCAllocator *a)\n"
           "{\n"
-          "  const void *def = $def$;\n"
-          "  char *copy = (char *) def;\n"
+          "  char *copy = $def$;\n"
           "  if (value != NULL && (copy = protobuf_c_setters_strdup(a, value)) == NULL)\n"
           "    return 0;\n"
-          "  protobuf_c_setters_free_string(a, m->$f$, def);\n"
+          "  $free$\n"
           "  m->$f$ = copy;\n"
           "  return 1;\n"
           "}\n"
           "static inline void\n"
           "$lc$__$f$__set_take($M$ *m, char *value, ProtobufCAllocator *a)\n"
           "{\n"
-          "  const void *def = $def$;\n"
-          "  if (value != NULL && m->$f$ == value)\n"
+          "  if (value == NULL)\n"
+          "    value = $def$;\n"
+          "  if (m->$f$ == value)\n"
           "    return;\n"
-          "  protobuf_c_setters_free_string(a, m->$f$, def);\n"
-          "  m->$f$ = value != NULL ? value : (char *) def;\n"
+          "  $free$\n"
+          "  m->$f$ = value;\n"
           "}\n");
       if (optional)
         p->Print(v,
@@ -275,63 +295,50 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
             "  $lc$__$f$__set_take(m, NULL, a);\n"
             "}\n");
       break;
-    case FieldDescriptor::TYPE_BYTES:
-      // the value of a field with nothing assigned is its default
+    case FieldDescriptor::TYPE_BYTES: {
+      v["set_has_in"] = HasHasFlag(f) ? "    m->has_" + v["f"] + " = 1;\n" : "";
+      v["set_no_has"] = HasHasFlag(f) ? "    m->has_" + v["f"] + " = 0;\n" : "";
       p->Print(v,
-          "static inline void\n"
-          "$lc$__$f$__reset($M$ *m, ProtobufCAllocator *a)\n"
-          "{\n"
-          "  const ProtobufCBinaryData *def = (const ProtobufCBinaryData *) $def$;\n"
-          "  protobuf_c_setters_free_bytes(a, &m->$f$, def);\n"
-          "  if (def != NULL) {\n"
-          "    m->$f$ = *def;\n"
-          "  } else {\n"
-          "    m->$f$.len = 0;\n"
-          "    m->$f$.data = NULL;\n"
-          "  }\n"
-          "}\n"
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__set($M$ *m, const uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
           "{\n"
           "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, data, len);\n"
           "  if (copy == NULL)\n"
           "    return 0;\n"
-          "  protobuf_c_setters_free_bytes(a, &m->$f$, $def$);\n"
+          "  $free$\n"
           "  m->$f$.len = len;\n"
           "  m->$f$.data = copy;\n"
           "$set_has$"
           "  return 1;\n"
-          "}\n");
-      if (optional)
-        p->Print(v, HasHasFlag(f) ?
-            "static inline void\n"
-            "$lc$__$f$__unset($M$ *m, ProtobufCAllocator *a)\n"
-            "{\n"
-            "  $lc$__$f$__reset(m, a);\n"
-            "  m->has_$f$ = 0;\n"
-            "}\n" :
-            "static inline void\n"
-            "$lc$__$f$__unset($M$ *m, ProtobufCAllocator *a)\n"
-            "{\n"
-            "  $lc$__$f$__reset(m, a);\n"
-            "}\n");
-      v["clear_has"] = HasHasFlag(f) ? "    m->has_" + v["f"] + " = 0;\n" : "";
-      p->Print(v,
+          "}\n"
           "static inline void\n"
           "$lc$__$f$__set_take($M$ *m, uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
           "{\n"
-          "  if (data == NULL) {\n"
-          "    $lc$__$f$__reset(m, a);\n"
-          "$clear_has$"
+          "  if (data != NULL && m->$f$.data == data) {\n"
+          "    m->$f$.len = len;\n"
+          "$set_has_in$"
           "    return;\n"
           "  }\n"
-          "  if (m->$f$.data != data)\n"
-          "    protobuf_c_setters_free_bytes(a, &m->$f$, $def$);\n"
-          "  m->$f$.len = len;\n"
-          "  m->$f$.data = data;\n"
-          "$set_has$"
+          "  $free$\n"
+          "  if (data != NULL) {\n"
+          "    m->$f$.len = len;\n"
+          "    m->$f$.data = data;\n"
+          "$set_has_in$"
+          "  } else {  /* back to the default */\n"
+          "    m->$f$.len = $len$;\n"
+          "    m->$f$.data = $def$;\n"
+          "$set_no_has$"
+          "  }\n"
           "}\n");
+      if (optional)
+        p->Print(v,
+            "static inline void\n"
+            "$lc$__$f$__unset($M$ *m, ProtobufCAllocator *a)\n"
+            "{\n"
+            "  $lc$__$f$__set_take(m, NULL, 0, a);\n"
+            "}\n");
       break;
+    }
     case FieldDescriptor::TYPE_MESSAGE:
       p->Print(v,
           "static inline void\n"
@@ -370,6 +377,9 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
     default:
       if (!HasHasFlag(f))
         break;  // assigning to the member is all there is to do
+      // as in __INIT, where an enum without a default has its first value
+      v["value_default"] = f->has_default_value() || f->type() == FieldDescriptor::TYPE_ENUM
+          ? FieldGeneratorMap(f->containing_type()).get(f).GetDefaultValue() : "0";
       p->Print(v,
           "static inline void\n"
           "$lc$__$f$__set($M$ *m, $T$ value, ProtobufCAllocator *a)\n"
@@ -381,10 +391,8 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
           "static inline void\n"
           "$lc$__$f$__unset($M$ *m, ProtobufCAllocator *a)\n"
           "{\n"
-          "  $M$ init;\n"
           "  (void) a;\n"
-          "  $lc$__init(&init);\n"
-          "  m->$f$ = init.$f$;\n"
+          "  m->$f$ = $value_default$;\n"
           "  m->has_$f$ = 0;\n"
           "}\n");
   }
