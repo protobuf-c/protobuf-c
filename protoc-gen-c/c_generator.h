@@ -93,8 +93,9 @@ class PROTOBUF_C_EXPORT CGenerator : public google::protobuf::compiler::CodeGene
                 google::protobuf::compiler::OutputDirectory* output_directory,
                 std::string* error) const;
 
+  uint64_t GetSupportedFeatures() const { return FEATURE_PROTO3_OPTIONAL; }
+
 #if GOOGLE_PROTOBUF_VERSION >= 5026000
-  uint64_t GetSupportedFeatures() const { return 0; }
   google::protobuf::Edition GetMinimumEdition() const { return google::protobuf::Edition::EDITION_PROTO2; }
   google::protobuf::Edition GetMaximumEdition() const { return google::protobuf::Edition::EDITION_PROTO3; }
 #endif
