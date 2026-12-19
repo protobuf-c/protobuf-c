@@ -1,6 +1,7 @@
 # Unreleased
 
 ## What's Changed
+* protoc-gen-c: Support `edition = "2023"` .proto files (protoc >= 27). The resolved features (`ProtobufCFeatures`) are recorded in message and enum descriptors, and a field descriptor gets `json_name` (if not the default) and `features` (if they differ from the message's) in slots that were `reserved`; most point to shared instances in the library (`protobuf_c_features_v2`, `_v3`, `_edition_2023`). Groups and `DELIMITED` fields are rejected with an error naming the field, where they used to crash the plugin.
 * protoc-gen-c: Stop using FieldDescriptor::label(), which protobuf 34 removed (deprecated in 31); builds with protobuf 3.12 through 36 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819

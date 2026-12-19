@@ -26,3 +26,10 @@ LIBPROTOBUF_C_1.3.0 {
 global:
         protobuf_c_empty_string;
 } LIBPROTOBUF_C_1.0.0;
+
+LIBPROTOBUF_C_1.5.3 {
+global:
+        protobuf_c_features_edition_2023;
+        protobuf_c_features_v2;
+        protobuf_c_features_v3;
+} LIBPROTOBUF_C_1.3.0;
