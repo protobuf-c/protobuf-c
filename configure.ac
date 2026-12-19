@@ -55,6 +55,8 @@ AM_COND_IF([HAVE_DOXYGEN],
             AC_SUBST(DOXYGEN_INPUT)
            ])
 
+AC_CHECK_HEADERS([sys/resource.h])
+
 PKG_PROG_PKG_CONFIG
 if test -n "$PKG_CONFIG"; then
     # Horrible hack for systems where the pkg-config install directory is simply wrong!
