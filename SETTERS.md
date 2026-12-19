@@ -90,23 +90,25 @@ This is where the difference is largest. By hand:
 
 ```c
 /* before */
-Demo__Person *p = demo__person__unpack(NULL, len, data);
-char **names;
+Demo__Person *p_orig = demo__person__unpack(NULL, len, data);
+Demo__Person p = *p_orig;
 
-free(p->name);
-p->name = strdup("Ada Lovelace");
+p.name = "Ada Lovelace";
 
-names = realloc(p->nicknames, (p->n_nicknames + 1) * sizeof *names);
-names[p->n_nicknames] = strdup("Lady Lovelace");
-p->nicknames = names;
-p->n_nicknames++;
+char **names = malloc((p.n_nicknames + 1) * sizeof *names);
+if (p.n_nicknames > 0)
+	memcpy(names, p.nicknames, p.n_nicknames * sizeof(*names));
+names[p.n_nicknames] = "Lady Lovelace";
+p.nicknames = names;
+p.n_nicknames++;
 
-if (p->contact_case == DEMO__PERSON__CONTACT_EMAIL)
-	free(p->email);		/* or it leaks */
-p->contact_case = DEMO__PERSON__CONTACT_PHONE;
-p->phone = 5551234;
+p.contact_case = DEMO__PERSON__CONTACT_PHONE;
+p.phone = 5551234;
 
-demo__person__free_unpacked(p, NULL);
+send(&p);		/* p borrows from p_orig: use it before freeing that */
+
+demo__person__free_unpacked(p_orig, NULL);
+free(names);
 ```
 
 ```c
