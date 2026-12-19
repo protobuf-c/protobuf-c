@@ -99,7 +99,7 @@ void BytesFieldGenerator::GenerateStructMembers(google::protobuf::io::Printer* p
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;
     case LABEL_OPTIONAL:
-      if (descriptor_->containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
+      if (descriptor_->real_containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
         printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(variables_, "ProtobufCBinaryData $name$$deprecated$;\n");
       break;

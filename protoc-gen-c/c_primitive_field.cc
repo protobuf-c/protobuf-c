@@ -114,7 +114,7 @@ void PrimitiveFieldGenerator::GenerateStructMembers(google::protobuf::io::Printe
       printer->Print(vars, "$c_type$ $name$$deprecated$;\n");
       break;
     case LABEL_OPTIONAL:
-      if (descriptor_->containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
+      if (descriptor_->real_containing_oneof() == NULL && FieldSyntax(descriptor_) == 2)
         printer->Print(vars, "protobuf_c_boolean has_$name$$deprecated$;\n");
       printer->Print(vars, "$c_type$ $name$$deprecated$;\n");
       break;

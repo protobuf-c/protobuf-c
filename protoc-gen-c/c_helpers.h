@@ -185,7 +185,10 @@ inline int FieldSyntax(const google::protobuf::FieldDescriptor* field) {
     if (syntax == "proto2") {
       return 2;
     } else if (syntax == "proto3") {
-      return 3;
+      // proto3 optional fields track presence with a has_ flag, like proto2.
+      // (The synthetic oneof protoc adds for them is the only oneof they are in.)
+      return (field->containing_oneof() != NULL
+           && field->real_containing_oneof() == NULL) ? 2 : 3;
     }
   }
 
