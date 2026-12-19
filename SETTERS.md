@@ -1,0 +1,236 @@
+# A mutation API for protobuf-c
+
+Today a program builds a message by assigning to the struct, and has to keep
+`has_` flags, oneof cases, repeated counts and memory ownership right by hand.
+The generator option `setters` adds functions that do it.
+
+The idea comes from
+[#724](https://github.com/protobuf-c/protobuf-c/pull/724) by @rcmcdonald91
+(`protobuf_c_message_new()` and `_free()`); `protobuf_c_message_copy()` is the
+clone function of [#731](https://github.com/protobuf-c/protobuf-c/pull/731) by
+@ZEACENT.
+
+```proto
+message Person {
+  string name = 1;
+  optional int32 age = 2;
+  bytes photo = 3;
+  Address home = 4;
+  repeated string nicknames = 5;
+  repeated Address previous = 6;
+  oneof contact { string email = 7; int64 phone = 8; }
+}
+```
+
+```c
+Demo__Person *p = demo__person__new(NULL);
+demo__person__name__set(p, "Ada", NULL);
+demo__person__age__set(p, 36, NULL);
+
+Demo__Address *home = demo__person__home__set_new(p, NULL);
+demo__address__city__set(home, "London", NULL);
+
+demo__person__nicknames__append(p, "Countess", NULL);
+demo__person__email__set(p, "ada@example.com", NULL);   /* selects the oneof */
+
+demo__person__free_unpacked(p, NULL);
+```
+
+## Generated only on request
+
+`protoc --c_out=setters:DIR ...`. Without the option the output is unchanged.
+With it the structs are still unchanged.
+
+The functions are `static inline`. Their declarations are not mixed into the top
+of the header: the definitions are all at the end, after everything the header
+has today.
+
+The only additions to `libprotobuf-c` are
+
+```c
+ProtobufCMessage *protobuf_c_message_copy(const ProtobufCMessage *, ProtobufCAllocator *);
+protobuf_c_boolean protobuf_c_message_merge(ProtobufCMessage *dst, const ProtobufCMessage *src, ProtobufCAllocator *);
+```
+
+`copy` is a deep copy, unknown fields included, which
+`protobuf_c_message_free_unpacked()` releases. `merge` is described below.
+Everything else is in the generated header.
+
+## Names
+
+The verb comes last: `<message>__<field>__<verb>`, and `<message>__<verb>` for
+the whole message.
+
+A field can have the same name as a nested message (`message Home` and `home`),
+whose functions start the same way. So no field verb is one that a message has
+(`init`, `get_packed_size`, `pack`, `pack_to_buffer`, `unpack`, `free_unpacked`,
+`new`, `copy`, `assign`, `copy_onto`, `merge`, `clear`). That is why emptying a repeated
+field is `clear_all` and not `clear`.
+
+## The ownership rule
+
+**A message that is changed with these functions owns everything it points to,
+allocated by one allocator, as an unpacked message does.** Only a field's
+default (and the shared empty string) is pointed to without being owned.
+
+So the functions may be used on a message that came from `__new()`,
+`__unpack()` or `__copy()`, or from `__init()` and then only these functions.
+They must not be used on a message that points to a string literal, a stack
+object, or anything else the program assigned: replacing that field would free
+it. `protobuf_c_message_free_unpacked()` releases a message built this way.
+
+A field's default is static, and no function frees it. A default is known by its
+address: a value that merely equals it, such as `name__set(m, "the default")`, is
+a copy like any other.
+
+With `option (pb_c_file).const_strings = true`, string members are
+`const char *`, which makes it easy to assign a literal to one. Do not do that to
+a message that these functions will change.
+
+**Allocation sizes are lower bounds.** Every allocation holds at least what its
+count or length says (`n_F` elements, a `len` bytes, a string and its NUL) and
+may be larger. So nothing may rely on an allocation being exactly that size, and
+nothing may assume there is spare room after it. This keeps messages built in
+different ways (unpacked, copied, set field by field, or by a future builder)
+usable together.
+
+A message does not remember its allocator, so every function that may allocate
+or free takes one. `NULL` means `malloc`, `realloc` and `free`. Passing a
+different allocator from the one the message was built with is a bug.
+
+## Errors
+
+A function that allocates returns false (or `NULL`) if there is no memory, and
+then **the message is as it was**. The new value is made before the old one is
+freed, so a source may be part of the destination:
+`name__set(p, p->name, NULL)` is allowed. The one exception: the values given to
+`append_n` must not be inside the array being appended to, which may move. And a
+`merge` that runs out of memory may have merged some fields: see below.
+
+## Per field
+
+`M` is the message type, `F` the field name.
+
+| Field | Functions |
+|---|---|
+| string | `M__F__set(m, const char *, a)`, `M__F__set_take(m, char *, a)` |
+| bytes | `M__F__set(m, const uint8_t *, size_t, a)`, `M__F__set_take(m, uint8_t *, size_t, a)` |
+| message | `M__F__set_new(m, a)`, `M__F__set_copy(m, const Sub *, a)`, `M__F__set_take(m, Sub *, a)` |
+| optional scalar or enum | `M__F__set(m, value, a)` |
+| any optional or oneof field | `M__F__unset(m, a)` |
+
+* `set` on a oneof member frees whichever member was selected, then selects this
+  one. All oneof members get `set`, scalars included.
+* `set_new` replaces the sub-message with a new, initialized one and returns it.
+* `set_take` passes ownership to the message. The value must have been made by
+  the same allocator. `NULL` is the same as `unset`.
+* `unset` frees the value and restores the default: `has_F = 0`, the default
+  pointer, or a oneof with nothing selected (only if `F` is the selected one).
+* Proto3 fields without presence, and `required` scalars, get no setter: an
+  assignment does the job.
+
+## Repeated fields
+
+| Elements | Functions |
+|---|---|
+| scalars and enums | `M__F__append(m, value, a)`, `M__F__append_n(m, const T *, n, a)` |
+| strings | `M__F__append(m, const char *, a)`, `M__F__append_n(m, const char *const *, n, a)`, `M__F__append_take(m, char *, a)` |
+| bytes | `M__F__append(m, const uint8_t *, size_t, a)`, `M__F__append_take(...)` |
+| messages | `M__F__append_new(m, a)`, `M__F__append_new_n(m, n, a)`, `M__F__append_copy(m, const Sub *, a)`, `M__F__append_take(m, Sub *, a)` |
+| all | `M__F__clear_all(m, a)` |
+
+* `append_new` returns the new element. `append_new_n` returns a pointer to the
+  first of the `n` new element pointers (`&m->F[old_count]`), valid until the
+  field next changes.
+* `clear_all` frees the elements and the array.
+
+### Appending one at a time is quadratic
+
+Each append sizes the array explicitly. The struct records a count and no
+capacity, so there is never known to be room for one more.
+
+* With a `NULL` allocator the array grows with `realloc`, which can often extend
+  it where it is. Nothing promises that.
+* With an allocator of your own there is no `realloc`: each append allocates a
+  new array, copies the whole old one and frees it, so appending `n` elements
+  one at a time costs O(n²).
+
+**Prefer `append_n` and `append_new_n`,** which resize once:
+
+```c
+/* n resizes */
+for (i = 0; i < n; i++)
+	demo__person__nicknames__append(p, names[i], NULL);
+
+/* one */
+demo__person__nicknames__append_n(p, names, n, NULL);
+
+/* messages: make them all, then fill them in */
+Demo__Address **added = demo__person__previous__append_new_n(p, n, NULL);
+for (i = 0; i < n; i++)
+	demo__address__city__set(added[i], cities[i], NULL);
+```
+
+When the number is not known in advance, collect the elements first. A builder
+API (below) is the intended answer to that.
+
+## Per message
+
+| Function | Effect |
+|---|---|
+| `M__new(a)` | allocate and initialize |
+| `M__copy(const M *, a)` | `protobuf_c_message_copy()`, typed |
+| `M__assign(dst, const M *src, a)` | `dst` becomes a copy of `src`; its old contents are freed |
+| `M__copy_onto(dst, const M *src, a)` | `dst` becomes a copy of `src`; what was in `dst` is not looked at |
+| `M__merge(dst, const M *src, a)` | `protobuf_c_message_merge()`, typed |
+| `M__clear(m, a)` | free the contents and return to the initialized state |
+
+* `assign` copies `src`, exchanges the contents of the copy and `dst`, and frees
+  the copy. So `src` may be inside `dst`.
+* `copy_onto` is for a `dst` that holds nothing: uninitialized memory, such as a
+  struct on the stack or inside another struct. Anything `dst` did own is leaked.
+  Release such a `dst` with `M__clear()`, which frees the contents and not the
+  struct.
+* `clear` unsets and empties each field and frees the unknown fields. It
+  allocates nothing and cannot fail.
+
+### Merge
+
+`merge` is protobuf's merge (C++ `MergeFrom`):
+
+* a field set in `src` replaces the one in `dst`;
+* a sub-message set in both is merged, field by field;
+* a repeated field gets `src`'s elements appended;
+* a oneof member selected in `src` replaces the one in `dst`;
+* unknown fields are appended;
+* a field unset in `src`, or a proto3 field without presence that is zero or
+  empty there, leaves `dst` alone.
+
+`dst` must follow the ownership rule; `src` need not, as it is only read, but it
+must not be inside `dst`. A sub-message that `dst` already has is merged where it
+is, so pointers to it stay valid. Arrays that grow may move.
+
+If memory runs out, `merge` returns false with `dst` still valid, to be used or
+freed, but possibly with only some of `src` merged into it.
+
+`setters` cannot be used with `gen_init_helpers = false`: the functions need
+`M__init()`.
+
+## Later: a builder
+
+A generated builder could keep capacities beside the message while it is being
+filled, so that appending one at a time costs amortized O(1), and then hand over
+an ordinary message. Since allocations may be larger than their counts, it need
+not shrink the arrays first. To be designed once these functions exist.
+
+## Not in this version
+
+Removing or inserting one element of a repeated field, lookup by key in map
+fields (a map is a repeated field of entries here), and reserving capacity.
+
+## Open questions
+
+1. **`clear_all`.** Is it the right name for emptying a repeated field?
+2. **A failed `merge`.** Is a partly merged `dst` acceptable? Leaving it
+   untouched means doing every allocation before changing anything, which makes
+   the code noticeably longer.

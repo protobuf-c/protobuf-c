@@ -67,6 +67,7 @@
 #include <protobuf-c/protobuf-c.pb.h>
 #include "protobuf-c.h"
 
+#include "c_setters.h"
 #include "c_enum.h"
 #include "c_extension.h"
 #include "c_file.h"
@@ -113,7 +114,7 @@ FileGenerator::FileGenerator(const google::protobuf::FileDescriptor* file,
 
 FileGenerator::~FileGenerator() {}
 
-void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
+void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer, bool setters) {
   std::string filename_identifier = FilenameIdentifier(file_->name());
 
   const int min_header_version = 1003000;
@@ -132,6 +133,10 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
     "\n",
     "filename", file_->name(),
     "filename_identifier", filename_identifier);
+
+  if (setters) {
+    printer->Print("#include <stdlib.h>\n#include <string.h>\n\n");
+  }
 
   // Verify the protobuf-c library header version is compatible with the
   // protoc-gen-c version before going any further.
@@ -218,6 +223,9 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   for (int i = 0; i < file_->service_count(); i++) {
     service_generators_[i]->GenerateDescriptorDeclarations(printer);
   }
+
+  if (setters)
+    GenerateSetters(file_, printer);
 
   printer->Print(
     "\n"

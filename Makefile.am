@@ -99,6 +99,7 @@ protoc_gen_c_protoc_gen_c_SOURCES = \
 	protoc-gen-c/c_primitive_field.cc \
 	protoc-gen-c/c_primitive_field.h \
 	protoc-gen-c/c_service.cc \
+	protoc-gen-c/c_setters.cc protoc-gen-c/c_setters.h \
 	protoc-gen-c/c_service.h \
 	protoc-gen-c/c_string_field.cc \
 	protoc-gen-c/c_string_field.h \
@@ -224,6 +225,28 @@ t_version_version_SOURCES = \
 	t/version/version.c
 t_version_version_LDADD = \
 	protobuf-c/libprotobuf-c.la
+
+# The generator option setters
+check_PROGRAMS += \
+	t/setters/setters
+TESTS += \
+	t/setters/setters
+t_setters_setters_SOURCES = \
+	t/setters/setters.c
+nodist_t_setters_setters_SOURCES = \
+	t/setters/setters.pb-c.c t/setters/setters.pb-c.h \
+	t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h
+t_setters_setters_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/setters/setters.pb-c.c t/setters/setters.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/setters/setters.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=setters:$(top_builddir) $(top_srcdir)/t/setters/setters.proto
+t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/setters/setters3.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=setters:$(top_builddir) $(top_srcdir)/t/setters/setters3.proto
+BUILT_SOURCES += \
+	t/setters/setters.pb-c.c t/setters/setters.pb-c.h \
+	t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h
+EXTRA_DIST += \
+	t/setters/setters.proto t/setters/setters3.proto
 
 # Issue #204
 check_PROGRAMS += \

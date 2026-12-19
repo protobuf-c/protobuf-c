@@ -131,10 +131,13 @@ bool CGenerator::Generate(const google::protobuf::FileDescriptor* file,
   // FOO_EXPORT is a macro which should expand to __declspec(dllexport) or
   // __declspec(dllimport) depending on what is being compiled.
   std::string dllexport_decl;
+  bool setters = false;
 
   for (unsigned i = 0; i < options.size(); i++) {
     if (options[i].first == "dllexport_decl") {
       dllexport_decl = options[i].second;
+    } else if (options[i].first == "setters") {
+      setters = true;
     } else {
       *error = "Unknown generator option: " + options[i].first;
       return false;
@@ -143,6 +146,24 @@ bool CGenerator::Generate(const google::protobuf::FileDescriptor* file,
 
   // -----------------------------------------------------------------
 
+
+  if (setters) {
+    // the functions call <message>__init()
+    const ProtobufCFileOptions opt = file->options().GetExtension(pb_c_file);
+    std::vector<const google::protobuf::Descriptor*> messages;
+    for (int i = 0; i < file->message_type_count(); i++)
+      messages.push_back(file->message_type(i));
+    for (size_t i = 0; i < messages.size(); i++) {
+      const ProtobufCMessageOptions msg = messages[i]->options().GetExtension(pb_c_msg);
+      if (msg.has_gen_init_helpers() ? !msg.gen_init_helpers() : !opt.gen_init_helpers()) {
+        *error = "setters needs gen_init_helpers, which is off for " +
+                 std::string(messages[i]->full_name());
+        return false;
+      }
+      for (int j = 0; j < messages[i]->nested_type_count(); j++)
+        messages.push_back(messages[i]->nested_type(j));
+    }
+  }
 
   std::string basename = StripProto(file->name());
   basename.append(".pb-c");
@@ -154,7 +175,7 @@ bool CGenerator::Generate(const google::protobuf::FileDescriptor* file,
     std::unique_ptr<google::protobuf::io::ZeroCopyOutputStream> output(
       output_directory->Open(basename + ".h"));
     google::protobuf::io::Printer printer(output.get(), '$');
-    file_generator.GenerateHeader(&printer);
+    file_generator.GenerateHeader(&printer, setters);
   }
 
   // Generate cc file.

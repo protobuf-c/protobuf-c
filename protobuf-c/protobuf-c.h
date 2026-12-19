@@ -982,6 +982,42 @@ protobuf_c_message_free_unpacked(
 	ProtobufCAllocator *allocator);
 
 /**
+ * A deep copy of a message, unknown fields included, allocated as unpacking would
+ * have: release it with protobuf_c_message_free_unpacked().
+ *
+ * \param message
+ *      The message to copy. May be `NULL`, and then so is the result.
+ * \param allocator
+ *      `ProtobufCAllocator` to use. May be `NULL` to specify the default.
+ * \return
+ *      The copy, or `NULL` if there is no memory.
+ */
+PROTOBUF_C__API
+ProtobufCMessage *
+protobuf_c_message_copy(
+	const ProtobufCMessage *message,
+	ProtobufCAllocator *allocator);
+
+/**
+ * Merge `src` into `dst` as protobuf does (C++ `MergeFrom`): fields set in `src`
+ * replace those of `dst`, sub-messages that both have are merged, and repeated
+ * and unknown fields are appended.
+ *
+ * `dst` must own what it points to, as an unpacked message does, with memory of
+ * `allocator`. `src` is only read, and must not be a part of `dst`.
+ *
+ * \return
+ *      FALSE if the messages are of different types or there is no memory; then
+ *      `dst` is still valid, but may have some of `src` in it.
+ */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_message_merge(
+	ProtobufCMessage *dst,
+	const ProtobufCMessage *src,
+	ProtobufCAllocator *allocator);
+
+/**
  * Check the validity of a message object.
  *
  * Makes sure all required fields (`PROTOBUF_C_LABEL_REQUIRED`) are present.
