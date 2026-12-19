@@ -195,6 +195,8 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer, bool 
 						opt.has_gen_pack_helpers(),
 						opt.gen_pack_helpers(),
 						opt.gen_init_helpers());
+    if (setters)
+      GenerateSetterDeclarations(file_->message_type(i), printer);
   }
 
   printer->Print("/* --- per-message closures --- */\n\n");

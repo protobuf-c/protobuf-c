@@ -129,9 +129,9 @@ demo__person__free_unpacked(p, NULL);
 `protoc --c_out=setters:DIR ...`. Without the option the output is unchanged.
 With it the structs are still unchanged.
 
-The functions are `static inline`. Their declarations are not mixed into the top
-of the header: the definitions are all at the end, after everything the header
-has today.
+The functions are `static inline`. Each message's declarations are with its other
+methods, so the header reads as the API; the definitions are all at the end, out
+of the way.
 
 `libprotobuf-c` gains these public functions, declared in `protobuf-c.h`:
 

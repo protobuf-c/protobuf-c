@@ -7,6 +7,8 @@
 #include <map>
 #include <string>
 
+#include <google/protobuf/io/zero_copy_stream_impl_lite.h>
+
 #include "c_field.h"
 #include "c_helpers.h"
 #include "c_setters.h"
@@ -616,10 +618,8 @@ void GenerateMessageFunctions(const Descriptor* m, google::protobuf::io::Printer
       "}\n");
 }
 
-void GenerateMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
-  for (int i = 0; i < m->nested_type_count(); i++)
-    GenerateMessage(m->nested_type(i), p);
-
+// the functions of one message, not of those nested in it
+void GenerateOneMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
   p->Print("\n/* $name$ */\n", "name", std::string(m->full_name()));
   for (int i = 0; i < m->oneof_decl_count(); i++)
     GenerateOneofReset(m->oneof_decl(i), p);
@@ -635,7 +635,78 @@ void GenerateMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
   GenerateMessageFunctions(m, p);
 }
 
+void GenerateMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
+  for (int i = 0; i < m->nested_type_count(); i++)
+    GenerateMessage(m->nested_type(i), p);
+  GenerateOneMessage(m, p);
+}
+
+std::string Padded(const std::string& s, size_t width) {
+  return s + std::string(s.size() < width ? width - s.size() : 1, ' ');
+}
+
+// "const char *value" -> "const char          *value", as the other declarations have it
+std::string AlignedParameter(const std::string& param) {
+  size_t star = param.rfind('*');
+  if (star == std::string::npos) {
+    size_t space = param.rfind(' ');
+    return Padded(param.substr(0, space), 21) + param.substr(space + 1);
+  }
+  size_t first = star;
+  while (first > 0 && param[first - 1] == '*')
+    first--;
+  size_t type_end = param.find_last_not_of(' ', first - 1) + 1;
+  std::string stars = param.substr(first, star + 1 - first);
+  return Padded(param.substr(0, type_end), 21 - stars.size()) + stars + param.substr(star + 1);
+}
+
+// The declaration of each "static inline T\nname(parameters)" of `definitions`.
+std::string Declarations(const std::string& definitions) {
+  const std::string start = "static inline ";
+  std::string out;
+  for (size_t at = definitions.find(start); at != std::string::npos; at = definitions.find(start, at + 1)) {
+    size_t type_end = definitions.find('\n', at);
+    size_t line_end = definitions.find('\n', type_end + 1);
+    std::string line = definitions.substr(type_end + 1, line_end - type_end - 1);
+    size_t open = line.find('(');
+    std::string name = line.substr(0, open);
+    // internal to the setters
+    if (name.size() >= 13 && name.compare(name.size() - 13, 13, "__oneof_reset") == 0)
+      continue;
+    std::string params = line.substr(open + 1, line.rfind(')') - open - 1);
+
+    out += definitions.substr(at, type_end - at) + "\n";
+    out += "       " + name + "\n";
+    size_t from = 0;
+    for (bool first = true;; first = false) {
+      size_t comma = params.find(", ", from);
+      out += std::string(21, ' ') + (first ? "(" : " ");
+      out += AlignedParameter(params.substr(from, comma == std::string::npos ? comma : comma - from));
+      if (comma == std::string::npos)
+        break;
+      out += ",\n";
+      from = comma + 2;
+    }
+    out += ");\n";
+  }
+  return out;
+}
+
 }  // namespace
+
+void GenerateSetterDeclarations(const Descriptor* m, google::protobuf::io::Printer* printer) {
+  for (int i = 0; i < m->nested_type_count(); i++)
+    GenerateSetterDeclarations(m->nested_type(i), printer);
+
+  std::string definitions;
+  {
+    google::protobuf::io::StringOutputStream stream(&definitions);
+    google::protobuf::io::Printer p(&stream, '$');
+    GenerateOneMessage(m, &p);
+  }
+  printer->Print("/* $name$ setters */\n", "name", FullNameToC(m->full_name(), m->file()));
+  printer->PrintRaw(Declarations(definitions));
+}
 
 void GenerateSetters(const google::protobuf::FileDescriptor* file,
                      google::protobuf::io::Printer* printer) {
