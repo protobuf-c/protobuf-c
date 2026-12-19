@@ -67,17 +67,19 @@ whose functions start the same way. So no field verb is one that a message has
 `new`, `copy`, `assign`, `copy_onto`, `merge`, `clear`). That is why emptying a repeated
 field is `clear_all` and not `clear`.
 
-## The ownership rule
+## Unpacked messages
 
-**A message that is changed with these functions owns everything it points to,
-allocated by one allocator, as an unpacked message does.** Only a field's
-default (and the shared empty string) is pointed to without being owned.
+**An unpacked message owns everything it points to, allocated by one
+allocator.** Only a field's default (and the shared empty string) is pointed to
+without being owned. `protobuf_c_message_free_unpacked()` releases it.
 
-So the functions may be used on a message that came from `__new()`,
-`__unpack()` or `__copy()`, or from `__init()` and then only these functions.
-They must not be used on a message that points to a string literal, a stack
-object, or anything else the program assigned: replacing that field would free
-it. `protobuf_c_message_free_unpacked()` releases a message built this way.
+The name is for that way of allocating, not for where the message came from.
+`__unpack()` makes unpacked messages, and so do `__new()`, `__copy()` and
+`protobuf_c_message_copy()`, and `__init()` followed only by the functions here.
+
+**The functions that change a message need an unpacked one.** A message that
+points to a string literal, a stack object, or anything else the program assigned
+is not one: replacing that field would free it.
 
 A field's default is static, and no function frees it. A default is known by its
 address: a value that merely equals it, such as `name__set(m, "the default")`, is
@@ -206,7 +208,7 @@ API (below) is the intended answer to that.
 * a field unset in `src`, or a proto3 field without presence that is zero or
   empty there, leaves `dst` alone.
 
-`dst` must follow the ownership rule; `src` need not, as it is only read, but it
+`dst` must be an unpacked message; `src` need not, as it is only read, but it
 must not be inside `dst`. A sub-message that `dst` already has is merged where it
 is, so pointers to it stay valid. Arrays that grow may move.
 
@@ -222,6 +224,14 @@ A generated builder could keep capacities beside the message while it is being
 filled, so that appending one at a time costs amortized O(1), and then hand over
 an ordinary message. Since allocations may be larger than their counts, it need
 not shrink the arrays first. To be designed once these functions exist.
+
+## Later: `merge_take`
+
+`protobuf_c_message_merge_take(dst, src, allocator)` would merge as `merge` does,
+but consume `src`, an unpacked message of the same allocator: its contents move
+into `dst` without being copied, and the rest is freed. The name follows
+`set_take` and `append_take`. It is what unpacking does with a message that occurs
+twice, so one implementation could serve `merge`, `merge_take` and unpacking.
 
 ## Not in this version
 
