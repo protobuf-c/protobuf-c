@@ -133,7 +133,7 @@ The functions are `static inline`. Their declarations are not mixed into the top
 of the header: the definitions are all at the end, after everything the header
 has today.
 
-The only additions to `libprotobuf-c` are
+`libprotobuf-c` gains two public functions, declared in `protobuf-c.h`:
 
 ```c
 ProtobufCMessage *protobuf_c_message_copy(const ProtobufCMessage *, ProtobufCAllocator *);
@@ -142,7 +142,11 @@ protobuf_c_boolean protobuf_c_message_merge(ProtobufCMessage *dst, const Protobu
 
 `copy` is a deep copy, unknown fields included, which
 `protobuf_c_message_free_unpacked()` releases. `merge` is described below.
-Everything else is in the generated header.
+
+The allocation helpers that the generated functions share
+(`protobuf_c_setters_*`) are ordinary functions of the library too, declared in
+`protobuf-c-mutations.h`, which the generated header includes. All of this is in
+`protobuf-c/protobuf-c-mutations.c`.
 
 ## Names
 

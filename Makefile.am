@@ -45,10 +45,13 @@ lib_LTLIBRARIES += \
 
 nobase_include_HEADERS += \
 	protobuf-c/protobuf-c.h \
+	protobuf-c/protobuf-c-mutations.h \
 	protobuf-c/protobuf-c.proto
 
 protobuf_c_libprotobuf_c_la_SOURCES = \
 	protobuf-c/protobuf-c.c \
+	protobuf-c/protobuf-c-mutations.c \
+	protobuf-c/protobuf-c-mutations.h \
 	protobuf-c/protobuf-c.h
 
 protobuf_c_libprotobuf_c_la_LDFLAGS = $(AM_LDFLAGS) \

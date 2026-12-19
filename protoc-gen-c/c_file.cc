@@ -135,7 +135,7 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer, bool 
     "filename_identifier", filename_identifier);
 
   if (setters) {
-    printer->Print("#include <stdlib.h>\n#include <string.h>\n\n");
+    printer->Print("#include <string.h>\n#include <protobuf-c/protobuf-c-mutations.h>\n\n");
   }
 
   // Verify the protobuf-c library header version is compatible with the
