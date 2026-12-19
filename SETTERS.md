@@ -69,17 +69,25 @@ field is `clear_all` and not `clear`.
 
 ## Unpacked messages
 
-**An unpacked message owns everything it points to, allocated by one
-allocator.** Only a field's default (and the shared empty string) is pointed to
-without being owned. `protobuf_c_message_free_unpacked()` releases it.
+**In an unpacked message, the struct and everything it points to are allocated
+by one allocator.** Only a field's default (and the shared empty string) is
+pointed to without being owned. `protobuf_c_message_free_unpacked()` releases
+it, struct included.
 
 The name is for that way of allocating, not for where the message came from.
-`__unpack()` makes unpacked messages, and so do `__new()`, `__copy()` and
-`protobuf_c_message_copy()`, and `__init()` followed only by the functions here.
+`__unpack()` makes unpacked messages, and so do `__new()`, `__copy()`,
+`protobuf_c_message_copy()`, and `__init()` **of allocated memory**, followed
+only by the functions here.
 
-**The functions that change a message need an unpacked one.** A message that
-points to a string literal, a stack object, or anything else the program assigned
-is not one: replacing that field would free it.
+**The functions that change a message need its contents to be owned in that
+way.** The struct itself may be elsewhere (on the stack, or inside another
+struct), set up by `__init()` or `__copy_onto()`. Such a message is not an
+unpacked one: release its contents with `__clear()`, and never give it to
+`free_unpacked()`.
+
+A message whose contents point to a string literal, a stack object, or anything
+else the program assigned must not be changed with these functions: replacing
+that field would free it.
 
 A field's default is static, and no function frees it. A default is known by its
 address: a value that merely equals it, such as `name__set(m, "the default")`, is
@@ -208,7 +216,7 @@ API (below) is the intended answer to that.
 * a field unset in `src`, or a proto3 field without presence that is zero or
   empty there, leaves `dst` alone.
 
-`dst` must be an unpacked message; `src` need not, as it is only read, but it
+The contents of `dst` must be owned, as above; `src` need not, as it is only read, but it
 must not be inside `dst`. A sub-message that `dst` already has is merged where it
 is, so pointers to it stay valid. Arrays that grow may move.
 

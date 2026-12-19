@@ -1003,8 +1003,8 @@ protobuf_c_message_copy(
  * replace those of `dst`, sub-messages that both have are merged, and repeated
  * and unknown fields are appended.
  *
- * `dst` must be an "unpacked message": one that owns what it points to (but for
- * defaults), in memory of `allocator`, however it was made. `src` is only read,
+ * `dst` must own what it points to (but for defaults), in memory of `allocator`,
+ * as an "unpacked message" does; its struct may be anywhere. `src` is only read,
  * and must not be a part of `dst`.
  *
  * \return
