@@ -86,7 +86,40 @@
 
 #if !defined(_WIN32) || !defined(PROTOBUF_C_USE_SHARED_LIB)
 const char protobuf_c_empty_string[] = "";
+
 #endif
+
+/* The feature sets of proto2, proto3 and edition 2023 (the numeric values are
+ * those of FeatureSet in descriptor.proto). */
+const ProtobufCFeatures protobuf_c_features_v2 = {
+	PROTOBUF_C_FIELD_PRESENCE_EXPLICIT,
+	PROTOBUF_C_ENUM_TYPE_CLOSED,
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_EXPANDED,
+	PROTOBUF_C_UTF8_VALIDATION_NONE,
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED,
+	PROTOBUF_C_JSON_FORMAT_LEGACY_BEST_EFFORT,
+	{ 0 }
+};
+
+const ProtobufCFeatures protobuf_c_features_v3 = {
+	PROTOBUF_C_FIELD_PRESENCE_IMPLICIT,
+	PROTOBUF_C_ENUM_TYPE_OPEN,
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_PACKED,
+	PROTOBUF_C_UTF8_VALIDATION_VERIFY,
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED,
+	PROTOBUF_C_JSON_FORMAT_ALLOW,
+	{ 0 }
+};
+
+const ProtobufCFeatures protobuf_c_features_edition_2023 = {
+	PROTOBUF_C_FIELD_PRESENCE_EXPLICIT,
+	PROTOBUF_C_ENUM_TYPE_OPEN,
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_PACKED,
+	PROTOBUF_C_UTF8_VALIDATION_VERIFY,
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED,
+	PROTOBUF_C_JSON_FORMAT_ALLOW,
+	{ 0 }
+};
 
 /**
  * Internal `ProtobufCMessage` manipulation macro.
