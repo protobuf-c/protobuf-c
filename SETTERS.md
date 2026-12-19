@@ -290,8 +290,9 @@ API (below) is the intended answer to that.
 | `M__merge(dst, const M *src, a)` | `protobuf_c_message_merge()`, typed |
 | `M__clear(m, a)` | free the contents and return to the initialized state |
 
-* `assign` copies `src`, exchanges the contents of the copy and `dst`, and frees
-  the copy. So `src` may be inside `dst`.
+* `assign` copies `src` onto a temporary struct, then clears `dst` and moves the
+  copy into it. So `src` may be inside `dst`, and if memory runs out `dst` is as
+  it was. Assigning a message to itself does nothing.
 * `copy_onto` is for a `dst` that holds nothing: uninitialized memory, such as a
   struct on the stack or inside another struct. Anything `dst` did own is leaked.
   Release such a `dst` with `M__clear()`, which frees the contents and not the

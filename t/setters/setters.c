@@ -314,7 +314,21 @@ test_copy_and_merge(void)
     {
       All *other = build(N_STEPS, a), onto;
       Packed r;
-      CHECK(setters__all__assign(other, dst, a));
+      /* out of memory leaves the destination as it was */
+      for (y = 0;; y++) {
+        Packed was = pack(other);
+        protobuf_c_boolean ok;
+        left = (int) y;
+        ok = setters__all__assign(other, dst, a);
+        left = 1 << 30;
+        r = pack(other);
+        CHECK(same(ok ? p : was, r));
+        free(was.data);
+        free(r.data);
+        if (ok)
+          break;
+      }
+      CHECK(setters__all__assign(other, other, a));
       r = pack(other);
       CHECK(same(p, r));
       free(r.data);
