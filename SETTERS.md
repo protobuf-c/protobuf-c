@@ -119,6 +119,8 @@ demo__person__name__set(p, "Ada Lovelace", NULL);
 demo__person__nicknames__append(p, "Lady Lovelace", NULL);
 demo__person__phone__set(p, 5551234, NULL);	/* frees the email */
 
+send(p);
+
 demo__person__free_unpacked(p, NULL);
 ```
 
