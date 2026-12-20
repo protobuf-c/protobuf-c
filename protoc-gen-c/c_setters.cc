@@ -621,6 +621,8 @@ void GenerateMessageFunctions(const Descriptor* m, google::protobuf::io::Printer
 // the functions of one message, not of those nested in it
 void GenerateOneMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
   p->Print("\n/* $name$ */\n", "name", std::string(m->full_name()));
+  // the whole message first: these call nothing below
+  GenerateMessageFunctions(m, p);
   for (int i = 0; i < m->oneof_decl_count(); i++)
     GenerateOneofReset(m->oneof_decl(i), p);
   for (int i = 0; i < m->field_count(); i++) {
@@ -632,7 +634,6 @@ void GenerateOneMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
     else
       GenerateSingularField(f, p);
   }
-  GenerateMessageFunctions(m, p);
 }
 
 void GenerateMessage(const Descriptor* m, google::protobuf::io::Printer* p) {
@@ -670,9 +671,6 @@ std::string Declarations(const std::string& definitions) {
     std::string line = definitions.substr(type_end + 1, line_end - type_end - 1);
     size_t open = line.find('(');
     std::string name = line.substr(0, open);
-    // internal to the setters
-    if (name.size() >= 13 && name.compare(name.size() - 13, 13, "__oneof_reset") == 0)
-      continue;
     std::string params = line.substr(open + 1, line.rfind(')') - open - 1);
 
     out += definitions.substr(at, type_end - at) + "\n";

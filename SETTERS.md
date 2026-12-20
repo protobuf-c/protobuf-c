@@ -212,6 +212,51 @@ freed, so a source may be part of the destination:
 `append_n` must not be inside the array being appended to, which may move. And a
 `merge` that runs out of memory may have merged some fields: see below.
 
+## Per message
+
+| Function | Effect |
+|---|---|
+| `M__new(a)` | allocate and initialize |
+| `M__copy(const M *, a)` | `protobuf_c_message_copy()`, typed |
+| `M__assign(dst, const M *src, a)` | `dst` becomes a copy of `src`; its old contents are freed |
+| `M__copy_onto(dst, const M *src, a)` | `dst` becomes a copy of `src`; what was in `dst` is not looked at |
+| `M__merge(dst, const M *src, a)` | `protobuf_c_message_merge()`, typed |
+| `M__clear(m, a)` | free the contents and return to the initialized state |
+
+* `assign` copies `src` onto a temporary struct, then clears `dst` and moves the
+  copy into it. So `src` may be inside `dst`, and if memory runs out `dst` is as
+  it was. Assigning a message to itself does nothing.
+* `copy_onto` is for a `dst` that holds nothing: uninitialized memory, such as a
+  struct on the stack or inside another struct. Anything `dst` did own is leaked.
+  Release such a `dst` with `M__clear()`, which frees the contents and not the
+  struct. If memory runs out, `dst` is left empty and
+  initialized.
+* `clear` (`protobuf_c_message_clear_unpacked()`) frees the fields and the
+  unknown fields and puts back the state `__init()` gives. It allocates nothing
+  and cannot fail.
+
+### Merge
+
+`merge` is protobuf's merge (C++ `MergeFrom`):
+
+* a field set in `src` replaces the one in `dst`;
+* a sub-message set in both is merged, field by field;
+* a repeated field gets `src`'s elements appended;
+* a oneof member selected in `src` replaces the one in `dst`;
+* unknown fields are appended;
+* a field unset in `src`, or a proto3 field without presence that is zero or
+  empty there, leaves `dst` alone.
+
+The contents of `dst` must be owned, as above; `src` need not, as it is only read, but it
+must not be inside `dst`. A sub-message that `dst` already has is merged where it
+is, so pointers to it stay valid. Arrays that grow may move.
+
+If memory runs out, `merge` returns false with `dst` still valid, to be used or
+freed, but possibly with only some of `src` merged into it.
+
+`setters` cannot be used with `gen_init_helpers = false`: the functions need
+`M__init()`.
+
 ## Per field
 
 `M` is the message type, `F` the field name.
@@ -223,6 +268,7 @@ freed, so a source may be part of the destination:
 | message | `M__F__set_new(m, a)`, `M__F__set_copy(m, const Sub *, a)`, `M__F__set_take(m, Sub *, a)` |
 | optional scalar or enum | `M__F__set(m, value, a)` |
 | any optional or oneof field | `M__F__unset(m, a)` |
+| a oneof `O` as a whole | `M__O__oneof_reset(m, a)` |
 
 * `set` on a oneof member frees whichever member was selected, then selects this
   one. All oneof members get `set`, scalars included.
@@ -231,6 +277,8 @@ freed, so a source may be part of the destination:
   the same allocator. `NULL` is the same as `unset`.
 * `unset` frees the value and restores the default: `has_F = 0`, the default
   pointer, or a oneof with nothing selected (only if `F` is the selected one).
+* `oneof_reset` frees whichever member of the oneof is selected, and selects
+  none.
 * Proto3 fields without presence, and `required` scalars, get no setter: an
   assignment does the job.
 
@@ -278,51 +326,6 @@ for (i = 0; i < n; i++)
 
 When the number is not known in advance, collect the elements first. A builder
 API (below) is the intended answer to that.
-
-## Per message
-
-| Function | Effect |
-|---|---|
-| `M__new(a)` | allocate and initialize |
-| `M__copy(const M *, a)` | `protobuf_c_message_copy()`, typed |
-| `M__assign(dst, const M *src, a)` | `dst` becomes a copy of `src`; its old contents are freed |
-| `M__copy_onto(dst, const M *src, a)` | `dst` becomes a copy of `src`; what was in `dst` is not looked at |
-| `M__merge(dst, const M *src, a)` | `protobuf_c_message_merge()`, typed |
-| `M__clear(m, a)` | free the contents and return to the initialized state |
-
-* `assign` copies `src` onto a temporary struct, then clears `dst` and moves the
-  copy into it. So `src` may be inside `dst`, and if memory runs out `dst` is as
-  it was. Assigning a message to itself does nothing.
-* `copy_onto` is for a `dst` that holds nothing: uninitialized memory, such as a
-  struct on the stack or inside another struct. Anything `dst` did own is leaked.
-  Release such a `dst` with `M__clear()`, which frees the contents and not the
-  struct. If memory runs out, `dst` is left empty and
-  initialized.
-* `clear` (`protobuf_c_message_clear_unpacked()`) frees the fields and the
-  unknown fields and puts back the state `__init()` gives. It allocates nothing
-  and cannot fail.
-
-### Merge
-
-`merge` is protobuf's merge (C++ `MergeFrom`):
-
-* a field set in `src` replaces the one in `dst`;
-* a sub-message set in both is merged, field by field;
-* a repeated field gets `src`'s elements appended;
-* a oneof member selected in `src` replaces the one in `dst`;
-* unknown fields are appended;
-* a field unset in `src`, or a proto3 field without presence that is zero or
-  empty there, leaves `dst` alone.
-
-The contents of `dst` must be owned, as above; `src` need not, as it is only read, but it
-must not be inside `dst`. A sub-message that `dst` already has is merged where it
-is, so pointers to it stay valid. Arrays that grow may move.
-
-If memory runs out, `merge` returns false with `dst` still valid, to be used or
-freed, but possibly with only some of `src` merged into it.
-
-`setters` cannot be used with `gen_init_helpers = false`: the functions need
-`M__init()`.
 
 ## Later: a builder
 

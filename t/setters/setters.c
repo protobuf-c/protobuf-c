@@ -202,6 +202,11 @@ test_values(ProtobufCAllocator *a)
     setters__all__i__unset(m, a);
     CHECK(!m->has_i && m->i == 7);
     CHECK(setters__all__items__append_new_n(m, 0, a) == m->items + 1);
+    /* the oneof as a whole: whatever is selected is freed, and then nothing is */
+    CHECK(setters__all__ps__set(m, "selected", a));
+    setters__all__pick__oneof_reset(m, a);
+    CHECK(m->pick_case == SETTERS__ALL__PICK__NOT_SET);
+    setters__all__pick__oneof_reset(m, a);
   }
   setters__all__clear(m, a);
   CHECK(protobuf_c_message_get_packed_size(&m->base) == 2 /* req = "" */ || m->req == NULL);
