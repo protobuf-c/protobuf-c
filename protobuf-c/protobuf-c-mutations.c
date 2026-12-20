@@ -135,7 +135,7 @@ field_is_zeroish(const ProtobufCFieldDescriptor *field, const void *member)
  */
 
 static void *
-duplicate(ProtobufCAllocator *allocator, const void *data, size_t len)
+duplicate(ProtobufCAllocator *allocator, size_t len, const void *data)
 {
 	void *rv = do_alloc(allocator, len != 0 ? len : 1);
 
@@ -155,7 +155,7 @@ copy_value(ProtobufCAllocator *allocator, const ProtobufCFieldDescriptor *field,
 		if (str == NULL || str == def) {
 			*(const char **) to = str;
 		} else {
-			*(char **) to = duplicate(allocator, str, strlen(str) + 1);
+			*(char **) to = duplicate(allocator, strlen(str) + 1, str);
 			return *(char **) to != NULL;
 		}
 	} else if (field->type == PROTOBUF_C_TYPE_BYTES) {
@@ -169,7 +169,7 @@ copy_value(ProtobufCAllocator *allocator, const ProtobufCFieldDescriptor *field,
 			out->len = bd->len;
 			out->data = NULL;
 			if (bd->len != 0) {
-				out->data = duplicate(allocator, bd->data, bd->len);
+				out->data = duplicate(allocator, bd->len, bd->data);
 				return out->data != NULL;
 			}
 		}
@@ -353,8 +353,7 @@ copy_into(ProtobufCAllocator *allocator, ProtobufCMessage *copy,
 		for (i = 0; i < message->n_unknown_fields; i++) {
 			copy->unknown_fields[i] = message->unknown_fields[i];
 			copy->unknown_fields[i].data =
-				duplicate(allocator, message->unknown_fields[i].data,
-					  message->unknown_fields[i].len);
+				duplicate(allocator, message->unknown_fields[i].len, message->unknown_fields[i].data);
 			if (copy->unknown_fields[i].data == NULL)
 				goto fail;
 			copy->n_unknown_fields = i + 1;
@@ -474,8 +473,7 @@ merge_unknown_fields(ProtobufCAllocator *allocator,
 		return FALSE;
 	for (i = 0; i < n_src; i++) {
 		fields[n_dst + i] = src->unknown_fields[i];
-		fields[n_dst + i].data = duplicate(allocator, src->unknown_fields[i].data,
-						   src->unknown_fields[i].len);
+		fields[n_dst + i].data = duplicate(allocator, src->unknown_fields[i].len, src->unknown_fields[i].data);
 		if (fields[n_dst + i].data == NULL) {
 			while (i-- > 0)
 				do_free(allocator, fields[n_dst + i].data);
@@ -585,7 +583,7 @@ protobuf_c_setters_new(ProtobufCAllocator *allocator, const ProtobufCMessageDesc
 }
 
 protobuf_c_boolean
-protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, void *array_member, size_t *n_member,
+protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, size_t *n_member, void *array_member,
 				size_t n, const ProtobufCMessageDescriptor *descriptor)
 {
 	void **array;
@@ -594,7 +592,7 @@ protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, void *array_membe
 	if (n == 0)
 		return TRUE;
 	memcpy(&array, array_member, sizeof array);	/* a Sub ** */
-	array = protobuf_c_setters_grow(allocator, array, old_n, n, sizeof *array);
+	array = protobuf_c_setters_grow(allocator, old_n, array, n, sizeof *array);
 	if (array == NULL)
 		return FALSE;
 	memcpy(array_member, &array, sizeof array);
@@ -625,7 +623,7 @@ protobuf_c_setters_free(ProtobufCAllocator *allocator, const void *data)
 }
 
 void *
-protobuf_c_setters_dup(ProtobufCAllocator *allocator, const void *data, size_t len)
+protobuf_c_setters_dup(ProtobufCAllocator *allocator, size_t len, const void *data)
 {
 	void *rv = protobuf_c_setters_alloc(allocator, len);
 
@@ -637,7 +635,7 @@ protobuf_c_setters_dup(ProtobufCAllocator *allocator, const void *data, size_t l
 char *
 protobuf_c_setters_strdup(ProtobufCAllocator *allocator, const char *str)
 {
-	return protobuf_c_setters_dup(allocator, str, strlen(str) + 1);
+	return protobuf_c_setters_dup(allocator, strlen(str) + 1, str);
 }
 
 void
@@ -647,7 +645,7 @@ protobuf_c_setters_free_message(ProtobufCAllocator *allocator, void *message)
 }
 
 void *
-protobuf_c_setters_grow(ProtobufCAllocator *allocator, void *array, size_t n, size_t more, size_t size)
+protobuf_c_setters_grow(ProtobufCAllocator *allocator, size_t n, void *array, size_t more, size_t size)
 {
 	void *rv;
 

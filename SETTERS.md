@@ -74,7 +74,7 @@ Demo__Address **previous;
 demo__person__name__set(p, "Ada", NULL);
 demo__person__age__set(p, 36, NULL);
 demo__address__city__set(demo__person__home__set_new(p, NULL), "London", NULL);
-demo__person__nicknames__append_n(p, nicknames, 2, NULL);
+demo__person__nicknames__append_n(p, 2, nicknames, NULL);
 previous = demo__person__previous__append_new_n(p, 2, NULL);
 demo__address__city__set(previous[0], "Paris", NULL);
 demo__address__city__set(previous[1], "Turin", NULL);
@@ -219,7 +219,7 @@ freed, so a source may be part of the destination:
 | Field | Functions |
 |---|---|
 | string | `M__F__set(m, const char *, a)`, `M__F__set_take(m, char *, a)` |
-| bytes | `M__F__set(m, const uint8_t *, size_t, a)`, `M__F__set_take(m, uint8_t *, size_t, a)` |
+| bytes | `M__F__set(m, size_t, const uint8_t *, a)`, `M__F__set_take(m, size_t, uint8_t *, a)` |
 | message | `M__F__set_new(m, a)`, `M__F__set_copy(m, const Sub *, a)`, `M__F__set_take(m, Sub *, a)` |
 | optional scalar or enum | `M__F__set(m, value, a)` |
 | any optional or oneof field | `M__F__unset(m, a)` |
@@ -238,9 +238,9 @@ freed, so a source may be part of the destination:
 
 | Elements | Functions |
 |---|---|
-| scalars and enums | `M__F__append(m, value, a)`, `M__F__append_n(m, const T *, n, a)` |
-| strings | `M__F__append(m, const char *, a)`, `M__F__append_n(m, const char *const *, n, a)`, `M__F__append_take(m, char *, a)` |
-| bytes | `M__F__append(m, const uint8_t *, size_t, a)`, `M__F__append_take(...)` |
+| scalars and enums | `M__F__append(m, value, a)`, `M__F__append_n(m, n, const T *, a)` |
+| strings | `M__F__append(m, const char *, a)`, `M__F__append_n(m, n, const char *const *, a)`, `M__F__append_take(m, char *, a)` |
+| bytes | `M__F__append(m, size_t, const uint8_t *, a)`, `M__F__append_take(...)` |
 | messages | `M__F__append_new(m, a)`, `M__F__append_new_n(m, n, a)`, `M__F__append_copy(m, const Sub *, a)`, `M__F__append_take(m, Sub *, a)` |
 | all | `M__F__clear_all(m, a)` |
 
@@ -268,7 +268,7 @@ for (i = 0; i < n; i++)
 	demo__person__nicknames__append(p, names[i], NULL);
 
 /* one */
-demo__person__nicknames__append_n(p, names, n, NULL);
+demo__person__nicknames__append_n(p, n, names, NULL);
 
 /* messages: make them all, then fill them in */
 Demo__Address **added = demo__person__previous__append_new_n(p, n, NULL);

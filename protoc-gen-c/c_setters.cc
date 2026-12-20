@@ -192,9 +192,9 @@ void GenerateOneofField(const FieldDescriptor* f, google::protobuf::io::Printer*
     case FieldDescriptor::TYPE_BYTES:
       p->Print(v,
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__set($M$ *m, const uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__set($M$ *m, size_t len, const uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
-          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, data, len);\n"
+          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, len, data);\n"
           "  if (copy == NULL)\n"
           "    return 0;\n"
           "  $lc$__$o$__oneof_reset(m, a);\n"
@@ -204,7 +204,7 @@ void GenerateOneofField(const FieldDescriptor* f, google::protobuf::io::Printer*
           "  return 1;\n"
           "}\n"
           "static inline void\n"
-          "$lc$__$f$__set_take($M$ *m, uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__set_take($M$ *m, size_t len, uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
           "  if (data == NULL) {\n"
           "    $lc$__$f$__unset(m, a);\n"
@@ -302,9 +302,9 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
       v["set_no_has"] = HasHasFlag(f) ? "    m->has_" + v["f"] + " = 0;\n" : "";
       p->Print(v,
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__set($M$ *m, const uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__set($M$ *m, size_t len, const uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
-          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, data, len);\n"
+          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, len, data);\n"
           "  if (copy == NULL)\n"
           "    return 0;\n"
           "  $free$\n"
@@ -314,7 +314,7 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
           "  return 1;\n"
           "}\n"
           "static inline void\n"
-          "$lc$__$f$__set_take($M$ *m, uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__set_take($M$ *m, size_t len, uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
           "  if (data != NULL && m->$f$.data == data) {\n"
           "    m->$f$.len = len;\n"
@@ -337,7 +337,7 @@ void GenerateSingularField(const FieldDescriptor* f, google::protobuf::io::Print
             "static inline void\n"
             "$lc$__$f$__unset($M$ *m, ProtobufCAllocator *a)\n"
             "{\n"
-            "  $lc$__$f$__set_take(m, NULL, 0, a);\n"
+            "  $lc$__$f$__set_take(m, 0, NULL, a);\n"
             "}\n");
       break;
     }
@@ -426,7 +426,7 @@ void GenerateClearAll(const FieldDescriptor* f, google::protobuf::io::Printer* p
 
 // grow the array of `m->field` by `more`, into `array`
 const char kGrow[] =
-    "  array = ($array$) protobuf_c_setters_grow(a, m->$f$, m->n_$f$, $more$, sizeof(*m->$f$));\n"
+    "  array = ($array$) protobuf_c_setters_grow(a, m->n_$f$, m->$f$, $more$, sizeof(*m->$f$));\n"
     "  if (array == NULL)\n"
     "    return 0;\n"
     "  m->$f$ = array;\n";
@@ -447,7 +447,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
     case FieldDescriptor::TYPE_STRING:
       p->Print(v,
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__append_n($M$ *m, const char *const *values, size_t n, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__append_n($M$ *m, size_t n, const char *const *values, ProtobufCAllocator *a)\n"
           "{\n"
           "  $cs$char **array;\n"
           "  size_t i;\n"
@@ -470,7 +470,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__append($M$ *m, const char *value, ProtobufCAllocator *a)\n"
           "{\n"
-          "  return $lc$__$f$__append_n(m, &value, 1, a);\n"
+          "  return $lc$__$f$__append_n(m, 1, &value, a);\n"
           "}\n"
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__append_take($M$ *m, char *value, ProtobufCAllocator *a)\n"
@@ -487,7 +487,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
       v["more"] = "1";
       p->Print(v,
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__append_take($M$ *m, uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__append_take($M$ *m, size_t len, uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
           "  ProtobufCBinaryData *array;\n");
       p->Print(v, kGrow);
@@ -497,12 +497,12 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "  return 1;\n"
           "}\n"
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__append($M$ *m, const uint8_t *data, size_t len, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__append($M$ *m, size_t len, const uint8_t *data, ProtobufCAllocator *a)\n"
           "{\n"
-          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, data, len);\n"
+          "  uint8_t *copy = (uint8_t *) protobuf_c_setters_dup(a, len, data);\n"
           "  if (copy == NULL)\n"
           "    return 0;\n"
-          "  if (!$lc$__$f$__append_take(m, copy, len, a)) {\n"
+          "  if (!$lc$__$f$__append_take(m, len, copy, a)) {\n"
           "    protobuf_c_setters_free(a, copy);\n"
           "    return 0;\n"
           "  }\n"
@@ -525,7 +525,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "static inline $S$ **\n"
           "$lc$__$f$__append_new_n($M$ *m, size_t n, ProtobufCAllocator *a)\n"
           "{\n"
-          "  if (!protobuf_c_setters_append_new_n(a, &m->$f$, &m->n_$f$, n, &$sub$__descriptor))\n"
+          "  if (!protobuf_c_setters_append_new_n(a, &m->n_$f$, &m->$f$, n, &$sub$__descriptor))\n"
           "    return NULL;\n"
           "  return m->$f$ != NULL ? m->$f$ + (m->n_$f$ - n) : NULL;\n"
           "}\n"
@@ -552,7 +552,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
       v["more"] = "n";
       p->Print(v,
           "static inline protobuf_c_boolean\n"
-          "$lc$__$f$__append_n($M$ *m, const $T$ *values, size_t n, ProtobufCAllocator *a)\n"
+          "$lc$__$f$__append_n($M$ *m, size_t n, const $T$ *values, ProtobufCAllocator *a)\n"
           "{\n"
           "  $T$ *array;\n"
           "  if (n == 0)\n"
@@ -566,7 +566,7 @@ void GenerateRepeatedField(const FieldDescriptor* f, google::protobuf::io::Print
           "static inline protobuf_c_boolean\n"
           "$lc$__$f$__append($M$ *m, $T$ value, ProtobufCAllocator *a)\n"
           "{\n"
-          "  return $lc$__$f$__append_n(m, &value, 1, a);\n"
+          "  return $lc$__$f$__append_n(m, 1, &value, a);\n"
           "}\n");
   }
 }

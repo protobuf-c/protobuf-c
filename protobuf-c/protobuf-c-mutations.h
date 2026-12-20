@@ -47,7 +47,7 @@ PROTOBUF_C__API
 void protobuf_c_setters_free(ProtobufCAllocator *allocator, const void *data);
 
 PROTOBUF_C__API
-void *protobuf_c_setters_dup(ProtobufCAllocator *allocator, const void *data, size_t len);
+void *protobuf_c_setters_dup(ProtobufCAllocator *allocator, size_t len, const void *data);
 
 PROTOBUF_C__API
 char *protobuf_c_setters_strdup(ProtobufCAllocator *allocator, const char *str);
@@ -59,16 +59,16 @@ void protobuf_c_setters_free_message(ProtobufCAllocator *allocator, void *messag
 PROTOBUF_C__API
 void *protobuf_c_setters_new(ProtobufCAllocator *allocator, const ProtobufCMessageDescriptor *descriptor);
 
-/* Append `n` new messages to a repeated field, given the addresses of its array and count. If FALSE, the field
+/* Append `n` new messages to a repeated field, given the addresses of its count and array. If FALSE, the field
  * has the elements it had (its array may have moved). */
 PROTOBUF_C__API
-protobuf_c_boolean protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, void *array_member,
-						   size_t *n_member, size_t n,
+protobuf_c_boolean protobuf_c_setters_append_new_n(ProtobufCAllocator *allocator, size_t *n_member,
+						   void *array_member, size_t n,
 						   const ProtobufCMessageDescriptor *descriptor);
 
 /* Make an array of `n` elements hold `n + more`. NULL if there is no memory, and then it is as it was. */
 PROTOBUF_C__API
-void *protobuf_c_setters_grow(ProtobufCAllocator *allocator, void *array, size_t n, size_t more, size_t size);
+void *protobuf_c_setters_grow(ProtobufCAllocator *allocator, size_t n, void *array, size_t more, size_t size);
 
 PROTOBUF_C__END_DECLS
 

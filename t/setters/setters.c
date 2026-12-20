@@ -50,9 +50,9 @@ STEP(s_str_self, setters__all__str__set(m, m->str, a))
 STEP(s_dstr, setters__all__dstr__set(m, "other", a))
 STEP(s_dstr_dflt_text, setters__all__dstr__set(m, "dflt", a))
 VOID_STEP(u_dstr, setters__all__dstr__unset(m, a))
-STEP(s_data, setters__all__data__set(m, (const uint8_t *) "abc", 3, a))
-STEP(s_data_empty, setters__all__data__set(m, NULL, 0, a))
-STEP(s_ddata, setters__all__ddata__set(m, (const uint8_t *) "q", 1, a))
+STEP(s_data, setters__all__data__set(m, 3, (const uint8_t *) "abc", a))
+STEP(s_data_empty, setters__all__data__set(m, 0, NULL, a))
+STEP(s_ddata, setters__all__ddata__set(m, 1, (const uint8_t *) "q", a))
 VOID_STEP(u_ddata, setters__all__ddata__unset(m, a))
 static protobuf_c_boolean s_sub(All *m, ProtobufCAllocator *a)
 {
@@ -60,20 +60,20 @@ static protobuf_c_boolean s_sub(All *m, ProtobufCAllocator *a)
   return sub != NULL;
 }
 STEP(s_sub_s, setters__sub__s__set(m->sub, "inner", a))
-STEP(s_sub_r, setters__sub__r__append_n(m->sub, three, 3, a))
+STEP(s_sub_r, setters__sub__r__append_n(m->sub, 3, three, a))
 STEP(s_sub_copy, setters__all__sub__set_copy(m, m->sub, a))
 STEP(ap_ri, setters__all__ri__append(m, 5, a))
-STEP(apn_ri, setters__all__ri__append_n(m, three, 3, a))
+STEP(apn_ri, setters__all__ri__append_n(m, 3, three, a))
 STEP(ap_rs, setters__all__rs__append(m, "one", a))
 STEP(ap_rs_self, setters__all__rs__append(m, m->rs[0], a))
-STEP(apn_rs, setters__all__rs__append_n(m, names, 3, a))
-STEP(ap_rb, setters__all__rb__append(m, (const uint8_t *) "zz", 2, a))
+STEP(apn_rs, setters__all__rs__append_n(m, 3, names, a))
+STEP(ap_rb, setters__all__rb__append(m, 2, (const uint8_t *) "zz", a))
 STEP(ap_rsub, setters__all__rsub__append_new(m, a) != NULL)
 STEP(apc_rsub, setters__all__rsub__append_copy(m, m->sub, a))
 STEP(apn_rsub, setters__all__rsub__append_new_n(m, 3, a) != NULL)
 STEP(s_ps, setters__all__ps__set(m, "picked", a))
 STEP(s_ps_self, setters__all__ps__set(m, m->ps, a))
-STEP(s_pb, setters__all__pb__set(m, (const uint8_t *) "pb", 2, a))
+STEP(s_pb, setters__all__pb__set(m, 2, (const uint8_t *) "pb", a))
 STEP(s_pm, setters__all__pm__set_new(m, a) != NULL)
 STEP(s_pm_s, setters__sub__s__set(m->pm, "in the oneof", a))
 STEP(s_pm2, setters__all__pm2__set_copy(m, m->sub, a))
@@ -86,7 +86,7 @@ STEP(ap_items, setters__all__items__append_new(m, a) != NULL)
 VOID_STEP(s_d, setters__all__d__set(m, 2.5, a))
 VOID_STEP(c_rs, setters__all__rs__clear_all(m, a))
 STEP(s_psd, setters__all__psd__set(m, "in a oneof", a))	/* the default's text: its own copy all the same */
-STEP(s_pbd, setters__all__pbd__set(m, (const uint8_t *) "ob", 2, a))
+STEP(s_pbd, setters__all__pbd__set(m, 2, (const uint8_t *) "ob", a))
 VOID_STEP(u_pbd, setters__all__pbd__unset(m, a))
 /* a caller may hand over the default itself, which must then not be freed */
 VOID_STEP(t_psd_dflt, setters__all__psd__set_take(m, (char *) protobuf_c_message_descriptor_get_field(&setters__all__descriptor, 21)->default_value, a))
@@ -366,7 +366,7 @@ test_proto3(ProtobufCAllocator *a)
 {
   Setters3__All *m = setters3__all__new(a), *n = setters3__all__new(a);
 
-  CHECK(setters3__all__str__set(m, "s", a) && setters3__all__data__set(m, (const uint8_t *) "d", 1, a));
+  CHECK(setters3__all__str__set(m, "s", a) && setters3__all__data__set(m, 1, (const uint8_t *) "d", a));
   CHECK(setters3__all__sub__set_new(m, a) != NULL && setters3__sub__s__set(m->sub, "sub", a));
   CHECK(setters3__all__rs__append(m, "r", a) && setters3__all__ps__set(m, "p", a));
   /* what is at its default in the source leaves the destination alone */
