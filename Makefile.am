@@ -235,8 +235,12 @@ check_PROGRAMS += \
 TESTS += \
 	t/setters/setters
 t_setters_setters_SOURCES = \
-	t/setters/setters.c \
-	t/setters/cxx.cc
+	t/setters/setters.c
+# The generated headers must compile as C++ too.  Compiled, not linked into the
+# test: a C++ link of C objects built with sanitizers in CFLAGS alone fails.
+check_LTLIBRARIES =
+check_LTLIBRARIES += t/setters/libsetters-cxx.la
+t_setters_libsetters_cxx_la_SOURCES = t/setters/cxx.cc
 nodist_t_setters_setters_SOURCES = \
 	t/setters/setters.pb-c.c t/setters/setters.pb-c.h \
 	t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h
