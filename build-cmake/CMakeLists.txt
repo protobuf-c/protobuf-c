@@ -25,6 +25,13 @@ else()
   find_package(Protobuf REQUIRED)
 endif()
 
+# protobuf 3.12 to 3.14 refuse proto3 `optional` fields unless asked to; 3.15 on
+# take them (and ignore the flag)
+set(PROTOC_PROTO3_OPTIONAL_FLAG "")
+if(Protobuf_VERSION VERSION_GREATER_EQUAL 3.12 AND Protobuf_VERSION VERSION_LESS 3.15)
+  set(PROTOC_PROTO3_OPTIONAL_FLAG --experimental_allow_proto3_optional)
+endif()
+
 find_package(absl CONFIG)
 
 # for static protobuf libraries include the dependencies
@@ -192,7 +199,8 @@ if(BUILD_PROTOC)
       OUTPUT ${SRC} ${HDR}
       COMMAND
         ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
-        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        ${PROTOBUF_PROTOC_EXECUTABLE} ${PROTOC_PROTO3_OPTIONAL_FLAG}
+        --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
         -I${MAIN_DIR} ${PROTO_FILE} --c_out=${CMAKE_CURRENT_BINARY_DIR}
       DEPENDS protoc-gen-c)
   endfunction()
