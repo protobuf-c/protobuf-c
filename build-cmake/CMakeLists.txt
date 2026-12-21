@@ -337,7 +337,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/protobuf-c-config.cmake
 export(EXPORT protobuf-c-targets
        FILE "${CMAKE_CURRENT_BINARY_DIR}/protobuf-c-targets.cmake")
 
-if(BUILD_TESTS)
+if(BUILD_PROTOC AND BUILD_TESTS)
   enable_testing()
 
   set(CTEST_TEST_TIMEOUT 5)
