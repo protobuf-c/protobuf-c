@@ -199,7 +199,7 @@ if(BUILD_PROTOC)
       DEPENDS protoc-gen-c)
   endfunction()
 
-  if(BUILD_TESTS)
+  if(BUILD_PROTOC AND BUILD_TESTS)
     enable_testing()
 
     generate_test_sources(${TEST_DIR}/test.proto t/test.pb-c.c t/test.pb-c.h)
