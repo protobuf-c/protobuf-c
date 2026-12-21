@@ -7,6 +7,47 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+#ifdef PROTO3
+/* Pack two LookupResults back to back and unpack them as one, so the second
+ * merges into the first, and check the merged person's bytes field.  A proto3
+ * bytes field has no has_ flag: an empty value is the default, and the latter
+ * value wins unless it is empty. */
+static void
+check_photo_merge (const char *first_photo, const char *second_photo,
+                   const char *want)
+{
+  Foo__Person person1 = FOO__PERSON__INIT;
+  Foo__Person person2 = FOO__PERSON__INIT;
+  Foo__LookupResult result1 = FOO__LOOKUP_RESULT__INIT;
+  Foo__LookupResult result2 = FOO__LOOKUP_RESULT__INIT;
+  size_t len1, len2;
+  uint8_t *packed;
+  Foo__LookupResult *merged;
+
+  person1.photo.len = strlen (first_photo);
+  person1.photo.data = (uint8_t *) first_photo;
+  person2.photo.len = strlen (second_photo);
+  person2.photo.data = (uint8_t *) second_photo;
+  result1.person = &person1;
+  result2.person = &person2;
+
+  len1 = foo__lookup_result__get_packed_size (&result1);
+  len2 = foo__lookup_result__get_packed_size (&result2);
+  packed = malloc (len1 + len2);
+  assert (packed != NULL);
+  assert (foo__lookup_result__pack (&result1, packed) == len1);
+  assert (foo__lookup_result__pack (&result2, packed + len1) == len2);
+  merged = foo__lookup_result__unpack (NULL, len1 + len2, packed);
+  free (packed);
+
+  assert (merged != NULL);
+  assert (merged->person != NULL);
+  assert (merged->person->photo.len == strlen (want));
+  assert (memcmp (merged->person->photo.data, want, strlen (want)) == 0);
+  foo__lookup_result__free_unpacked (merged, NULL);
+}
+#endif
+
 int main(void)
 {
   Foo__Person__PhoneNumber__Comment comment = FOO__PERSON__PHONE_NUMBER__COMMENT__INIT;
@@ -64,6 +105,12 @@ int main(void)
 
   foo__person__free_unpacked (person2, NULL);
   free (packed);
+
+#ifdef PROTO3
+  check_photo_merge ("abc", "", "abc");	/* the empty latter value is the default */
+  check_photo_merge ("", "x", "x");
+  check_photo_merge ("abc", "x", "x");	/* both set: the latter wins */
+#endif
 
   printf ("test succeeded.\n");
 
