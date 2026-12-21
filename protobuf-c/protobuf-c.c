@@ -2242,6 +2242,10 @@ merge_messages(ProtobufCMessage *earlier_msg,
 
 			if (fields[i].flags & PROTOBUF_C_FIELD_FLAG_ONEOF) {
 				if (*latter_case_p == 0) {
+					/* Neither message selects a member:
+					 * nothing to merge. */
+					if (*earlier_case_p == 0)
+						continue;
 					/* lookup correct oneof field */
 					int field_index =
 						int_range_lookup(
