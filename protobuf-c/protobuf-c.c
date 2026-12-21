@@ -2227,20 +2227,35 @@ merge_messages(ProtobufCMessage *earlier_msg,
 		} else if (fields[i].label == PROTOBUF_C_LABEL_OPTIONAL ||
 			   fields[i].label == PROTOBUF_C_LABEL_NONE) {
 			const ProtobufCFieldDescriptor *field;
-			uint32_t *earlier_case_p = STRUCT_MEMBER_PTR(uint32_t,
-								     earlier_msg,
-								     fields[i].
-								     quantifier_offset);
-			uint32_t *latter_case_p = STRUCT_MEMBER_PTR(uint32_t,
-								    latter_msg,
-								    fields[i].
-								    quantifier_offset);
+			const protobuf_c_boolean is_oneof =
+				(fields[i].flags & PROTOBUF_C_FIELD_FLAG_ONEOF) != 0;
+			/* The presence slot is the oneof's case enum or the
+			 * field's has_ flag; there is none if the
+			 * quantifier_offset is 0. */
+			uint32_t *earlier_case_p = NULL;
+			uint32_t *latter_case_p = NULL;
+			protobuf_c_boolean *earlier_has_p = NULL;
+			protobuf_c_boolean *latter_has_p = NULL;
+			protobuf_c_boolean earlier_set = FALSE;
+			protobuf_c_boolean latter_set = FALSE;
 			protobuf_c_boolean need_to_merge = FALSE;
 			void *earlier_elem;
 			void *latter_elem;
 			const void *def_val;
 
-			if (fields[i].flags & PROTOBUF_C_FIELD_FLAG_ONEOF) {
+			if (is_oneof) {
+				earlier_case_p = STRUCT_MEMBER_PTR(uint32_t,
+					earlier_msg, fields[i].quantifier_offset);
+				latter_case_p = STRUCT_MEMBER_PTR(uint32_t,
+					latter_msg, fields[i].quantifier_offset);
+			} else if (fields[i].quantifier_offset != 0) {
+				earlier_has_p = STRUCT_MEMBER_PTR(protobuf_c_boolean,
+					earlier_msg, fields[i].quantifier_offset);
+				latter_has_p = STRUCT_MEMBER_PTR(protobuf_c_boolean,
+					latter_msg, fields[i].quantifier_offset);
+			}
+
+			if (is_oneof) {
 				if (*latter_case_p == 0) {
 					/* lookup correct oneof field */
 					int field_index =
@@ -2260,6 +2275,16 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				}
 			} else {
 				field = &fields[i];
+			}
+
+			/* Whether the field is set, by its presence slot; a
+			 * field with no slot is judged by its value, below. */
+			if (is_oneof) {
+				earlier_set = *earlier_case_p != 0;
+				latter_set = *latter_case_p != 0;
+			} else if (earlier_has_p != NULL) {
+				earlier_set = *earlier_has_p;
+				latter_set = *latter_has_p;
 			}
 
 			earlier_elem = STRUCT_MEMBER_P(earlier_msg, field->offset);
@@ -2293,12 +2318,7 @@ merge_messages(ProtobufCMessage *earlier_msg,
 					need_to_merge =
 						e_bd->len > 0 && l_bd->len == 0;
 				} else {
-					/* Could be has field or case enum, the
-					 * logic is equivalent, since 0 (FALSE)
-					 * means not set for oneof */
-					need_to_merge =
-						(*earlier_case_p != 0) &&
-						(*latter_case_p == 0);
+					need_to_merge = earlier_set && !latter_set;
 				}
 				break;
 			}
@@ -2311,11 +2331,9 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				break;
 			}
 			default: {
-				/* Could be has field or case enum, the logic is
-				 * equivalent, since 0 (FALSE) means not set for
-				 * oneof */
-				need_to_merge = (*earlier_case_p != 0) &&
-						(*latter_case_p == 0);
+				/* A has_ flag or a oneof's case enum.  With
+				 * neither, there is nothing to consult. */
+				need_to_merge = earlier_set && !latter_set;
 				break;
 			}
 			}
@@ -2333,11 +2351,14 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				 */
 				memset(earlier_elem, 0, el_size);
 
-				if (field->quantifier_offset != 0) {
-					/* Set the has field or the case enum,
-					 * if applicable */
+				/* Set the has field or the case enum, if
+				 * applicable */
+				if (is_oneof) {
 					*latter_case_p = *earlier_case_p;
 					*earlier_case_p = 0;
+				} else if (earlier_has_p != NULL) {
+					*latter_has_p = *earlier_has_p;
+					*earlier_has_p = 0;
 				}
 			}
 		}
