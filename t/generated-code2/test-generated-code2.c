@@ -1919,6 +1919,107 @@ test_field_merge (void)
 }
 
 static void
+test_bytes_merge_presence (void)
+{
+  Foo__TestMess rep_mess = FOO__TEST_MESS__INIT;
+  Foo__SubMess req_mess = FOO__SUB_MESS__INIT;
+  Foo__DefaultOptionalValues def_mess = FOO__DEFAULT_OPTIONAL_VALUES__INIT;
+  Foo__TestMessOptional opt_mess1 = FOO__TEST_MESS_OPTIONAL__INIT;
+  Foo__TestMessOptional opt_mess2 = FOO__TEST_MESS_OPTIONAL__INIT;
+  Foo__TestMessOneof oneof_mess1 = FOO__TEST_MESS_ONEOF__INIT;
+  Foo__TestMessOneof oneof_mess2 = FOO__TEST_MESS_ONEOF__INIT;
+  Foo__TestMessSubMess msg1 = FOO__TEST_MESS_SUB_MESS__INIT;
+  Foo__TestMessSubMess msg2 = FOO__TEST_MESS_SUB_MESS__INIT;
+  Foo__TestMessSubMess *merged;
+  size_t len1, len2;
+  uint8_t *packed;
+
+  msg1.rep_mess = &rep_mess;
+  msg1.opt_mess = &opt_mess1;
+  msg1.oneof_mess = &oneof_mess1;
+  msg1.req_mess = &req_mess;
+  msg1.def_mess = &def_mess;
+  msg2.rep_mess = &rep_mess;
+  msg2.opt_mess = &opt_mess2;
+  msg2.oneof_mess = &oneof_mess2;
+  msg2.req_mess = &req_mess;
+  msg2.def_mess = &def_mess;
+  oneof_mess1.test_oneof_case =
+    FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT32;
+  oneof_mess1.test_int32 = 1;
+  oneof_mess2.test_oneof_case =
+    FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT32;
+  oneof_mess2.test_int32 = 2;
+
+  /* proto2 optional bytes: an explicit empty value in the latter message
+   * must win over a non-empty value in the earlier message. */
+  opt_mess1.has_test_bytes = 1;
+  opt_mess1.test_bytes.len = 3;
+  opt_mess1.test_bytes.data = (uint8_t *) "abc";
+  opt_mess2.has_test_bytes = 1;
+  opt_mess2.test_bytes.len = 0;
+  opt_mess2.test_bytes.data = NULL;
+
+  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
+  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
+  packed = malloc (len1 + len2);
+  assert (packed != NULL);
+  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
+  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
+  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
+  free (packed);
+  assert (merged != NULL);
+  assert (merged->opt_mess->has_test_bytes);
+  assert (merged->opt_mess->test_bytes.len == 0);
+  assert (merged->opt_mess->test_bytes.data == NULL);
+  foo__test_mess_sub_mess__free_unpacked (merged, NULL);
+
+  /* proto2 optional bytes: an explicit empty value in the earlier message
+   * must keep its has bit when the latter message does not set it. */
+  opt_mess1.test_bytes.len = 0;
+  opt_mess1.test_bytes.data = NULL;
+  opt_mess2.has_test_bytes = 0;
+
+  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
+  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
+  packed = malloc (len1 + len2);
+  assert (packed != NULL);
+  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
+  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
+  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
+  free (packed);
+  assert (merged != NULL);
+  assert (merged->opt_mess->has_test_bytes);
+  assert (merged->opt_mess->test_bytes.len == 0);
+  assert (merged->opt_mess->test_bytes.data == NULL);
+  foo__test_mess_sub_mess__free_unpacked (merged, NULL);
+
+  /* oneof bytes: an explicitly selected empty value in the earlier
+   * message must keep the oneof selection when the latter oneof is unset. */
+  opt_mess1.has_test_bytes = 0;
+  oneof_mess1.test_oneof_case =
+    FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_BYTES;
+  oneof_mess1.test_bytes.len = 0;
+  oneof_mess1.test_bytes.data = NULL;
+  oneof_mess2.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF__NOT_SET;
+
+  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
+  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
+  packed = malloc (len1 + len2);
+  assert (packed != NULL);
+  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
+  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
+  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
+  free (packed);
+  assert (merged != NULL);
+  assert (merged->oneof_mess->test_oneof_case ==
+          FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_BYTES);
+  assert (merged->oneof_mess->test_bytes.len == 0);
+  assert (merged->oneof_mess->test_bytes.data == NULL);
+  foo__test_mess_sub_mess__free_unpacked (merged, NULL);
+}
+
+static void
 test_submessage_merge (void)
 {
    Foo__TestMessSubMess *merged;
@@ -2355,6 +2456,7 @@ static Test tests[] =
   { "test optional lowercase enum default value", test_optional_lowercase_enum_default_value },
 
   { "test field merge", test_field_merge },
+  { "test bytes merge presence", test_bytes_merge_presence },
   { "test submessage merge", test_submessage_merge },
 
   { "test free unpacked", test_alloc_free_all },
