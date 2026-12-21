@@ -8,7 +8,7 @@ This is `protobuf-c`, a C implementation of the [Google Protocol Buffers](https:
 
 ## Building
 
-`protobuf-c` requires a C compiler, a C++ compiler, [protobuf](https://github.com/google/protobuf), and `pkg-config` to be installed.
+`protobuf-c` requires a C compiler, a C++ compiler, [protobuf](https://github.com/google/protobuf) 3.12 or later, and `pkg-config` to be installed. (The protobuf requirement is for building `protoc-gen-c`; the `libprotobuf-c` library itself does not use protobuf, and `--disable-protoc` or `-DBUILD_PROTOC=OFF` builds it alone.)
 
     ./configure && make && make install
 
