@@ -30,12 +30,13 @@ check_bytes(const char *what, const uint8_t *got, size_t got_len,
 
 #define CHECK_PACKED(what, msg, pack_fn, size_fn, ...) \
 	do { \
-		static const uint8_t want[] = { __VA_ARGS__ }; \
+		/* the first byte is not checked: an empty list is not valid C */ \
+		static const uint8_t want[] = { 0, __VA_ARGS__ }; \
 		uint8_t buf[256]; \
 		size_t n = size_fn(msg); \
 		assert(n <= sizeof(buf)); \
 		assert(pack_fn(msg, buf) == n); \
-		check_bytes(what, buf, n, want, sizeof(want)); \
+		check_bytes(what, buf, n, want + 1, sizeof(want) - 1); \
 	} while (0)
 
 #define CHECK_MSG(what, msg, ...) \
