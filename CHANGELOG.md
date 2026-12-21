@@ -5,6 +5,7 @@
 * Makefile.am: Uninstall the protoc-c and google/protobuf-c/protobuf-c.h links, which newer automake's distcheck reports as left behind by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * build.yml: Fix the MSVC job's package paths (protobuf 36.2, abseil 20250512.1) and move the multiarch jobs to run-on-arch-action v3 on Ubuntu 24.04 by @davebenson in https://github.com/protobuf-c/protobuf-c/pull/819
 * Merging messages honors the presence of `has_` member for `bytes` (@mti4V2)
+* protobuf-c.c: Prevent integer overflow on very repeated fields by @SongT-50 in https://github.com/protobuf-c/protobuf-c/pull/800
 
 # [1.5.2] - 2025-04-06
 
