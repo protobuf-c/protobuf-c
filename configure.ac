@@ -90,10 +90,19 @@ if test "x$enable_protoc" != "xno"; then
 
   PROTOBUF_VERSION="$($PROTOC --version)"
 
+  # protobuf 3.12 to 3.14 refuse proto3 `optional` fields unless asked to; 3.15
+  # on take them (and ignore the flag)
+  PROTOC_PROTO3_OPTIONAL_FLAG=
+  case "$PROTOBUF_VERSION" in
+    "libprotoc 3.12."*|"libprotoc 3.13."*|"libprotoc 3.14."*)
+      PROTOC_PROTO3_OPTIONAL_FLAG=--experimental_allow_proto3_optional ;;
+  esac
+
 else
   PROTOBUF_VERSION="not required, not building compiler"
 fi
 
+AC_SUBST([PROTOC_PROTO3_OPTIONAL_FLAG])
 AM_CONDITIONAL([BUILD_COMPILER], [test "x$enable_protoc" != "xno"])
 AM_CONDITIONAL([CROSS_COMPILING], [test "x$cross_compiling" != "xno"])
 

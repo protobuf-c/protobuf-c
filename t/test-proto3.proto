@@ -38,3 +38,18 @@ message Name {
 service DirLookup {
   rpc ByName (Name) returns (LookupResult);
 }
+
+// proto3 optional: explicit presence, with a has_ flag like proto2 optional
+// (a string or message is present if its pointer is not NULL).
+message TestProto3Optional {
+  string plain = 1;
+  optional int32 count = 2;
+  optional string label = 3;
+  optional bytes blob = 4;
+  optional double score = 5;
+  optional bool flag = 6;
+  oneof choice {
+    int32 a = 7;
+    string b = 8;
+  }
+}
