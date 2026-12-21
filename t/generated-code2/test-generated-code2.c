@@ -2241,8 +2241,50 @@ typedef struct {
   TestFunc func;
 } Test;
 
+/*
+ * memcpy() requires valid pointers even for a length of 0, so the library
+ * must not call it with a NULL pointer and no data. These tests exercise
+ * that and are most useful under -fsanitize=undefined.
+ */
+static void
+test_unpack_empty_packed_fixed (void)
+{
+  /* empty packed sfixed32 (field 3) and fixed64 (field 10) */
+  static const uint8_t in[] = { 0x1a, 0x00, 0x52, 0x00 };
+  Foo__TestMessPacked *m = foo__test_mess_packed__unpack (NULL, sizeof (in), in);
+
+  assert (m != NULL);
+  assert (m->n_test_sfixed32 == 0);
+  assert (m->n_test_fixed64 == 0);
+  foo__test_mess_packed__free_unpacked (m, NULL);
+}
+
+static void
+test_pack_empty_unknown_field (void)
+{
+  static Foo__EmptyMess mess = FOO__EMPTY_MESS__INIT;
+  ProtobufCMessageUnknownField field;
+  uint8_t out[16];
+  size_t size;
+
+  field.tag = 5454;
+  field.wire_type = PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED;
+  field.len = 0;
+  field.data = NULL;
+  mess.base.n_unknown_fields = 1;
+  mess.base.unknown_fields = &field;
+
+  size = foo__empty_mess__get_packed_size (&mess);
+  assert (size <= sizeof (out));
+  assert (foo__empty_mess__pack (&mess, out) == size);
+  mess.base.n_unknown_fields = 0;
+  mess.base.unknown_fields = NULL;
+}
+
 static Test tests[] =
 {
+  { "unpack empty packed fixed fields", test_unpack_empty_packed_fixed },
+  { "pack unknown field with no data", test_pack_empty_unknown_field },
   { "small enums", test_enum_small },
   { "big enums", test_enum_big },
   { "test field numbers", test_field_numbers },

@@ -1463,7 +1463,9 @@ unknown_field_pack(const ProtobufCMessageUnknownField *field, uint8_t *out)
 {
 	size_t rv = tag_pack(field->tag, out);
 	out[0] |= field->wire_type;
-	memcpy(out + rv, field->data, field->len);
+	/* data may be NULL when len is 0; memcpy requires valid pointers regardless of length. */
+	if (field->len > 0)
+		memcpy(out + rv, field->data, field->len);
 	return rv + field->len;
 }
 
@@ -2768,7 +2770,9 @@ parse_packed_repeated_member(ScannedMember *scanned_member,
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
 	size_t siz = sizeof_elt_in_repeated_array(field->type);
-	void *array = *(char **) member + siz * (*p_n);
+	/* *member is NULL when nothing has been allocated; avoid NULL + 0. */
+	char *array_base = *(char **) member;
+	void *array = array_base != NULL ? array_base + siz * (*p_n) : NULL;
 	const uint8_t *at = scanned_member->data + scanned_member->length_prefix_len;
 	size_t rem = scanned_member->len - scanned_member->length_prefix_len;
 	size_t count = 0;
@@ -2886,7 +2890,9 @@ parse_packed_repeated_member(ScannedMember *scanned_member,
 
 #if !defined(WORDS_BIGENDIAN)
 no_unpacking_needed:
-	memcpy(array, at, count * siz);
+	/* array may be NULL when count is 0. */
+	if (count > 0)
+		memcpy(array, at, count * siz);
 	*p_n += count;
 	return TRUE;
 #endif
@@ -3059,7 +3065,7 @@ message_unpack_internal(const ProtobufCMessageDescriptor *desc,
 	ProtobufCMessage *rv;
 	size_t rem = len;
 	const uint8_t *at = data;
-	const ProtobufCFieldDescriptor *last_field = desc->fields + 0;
+	const ProtobufCFieldDescriptor *last_field = desc->fields;
 	ScannedMember first_member_slab[1UL <<
 					FIRST_SCANNED_MEMBER_SLAB_SIZE_LOG2];
 
