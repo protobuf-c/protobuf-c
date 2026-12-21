@@ -636,6 +636,44 @@ struct ProtobufCFeatures {
 	uint8_t		reserved[6];
 };
 
+#define PROTOBUF_C__FEATURES_V2_INIT { \
+	PROTOBUF_C_FIELD_PRESENCE_EXPLICIT, \
+	PROTOBUF_C_ENUM_TYPE_CLOSED, \
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_EXPANDED, \
+	PROTOBUF_C_UTF8_VALIDATION_NONE, \
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED, \
+	PROTOBUF_C_JSON_FORMAT_LEGACY_BEST_EFFORT, \
+	{ 0 } }
+#define PROTOBUF_C__FEATURES_V3_INIT { \
+	PROTOBUF_C_FIELD_PRESENCE_IMPLICIT, \
+	PROTOBUF_C_ENUM_TYPE_OPEN, \
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_PACKED, \
+	PROTOBUF_C_UTF8_VALIDATION_VERIFY, \
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED, \
+	PROTOBUF_C_JSON_FORMAT_ALLOW, \
+	{ 0 } }
+#define PROTOBUF_C__FEATURES_EDITION_2023_INIT { \
+	PROTOBUF_C_FIELD_PRESENCE_EXPLICIT, \
+	PROTOBUF_C_ENUM_TYPE_OPEN, \
+	PROTOBUF_C_REPEATED_FIELD_ENCODING_PACKED, \
+	PROTOBUF_C_UTF8_VALIDATION_VERIFY, \
+	PROTOBUF_C_MESSAGE_ENCODING_LENGTH_PREFIXED, \
+	PROTOBUF_C_JSON_FORMAT_ALLOW, \
+	{ 0 } }
+
+#if defined(_WIN32) && defined(PROTOBUF_C_USE_SHARED_LIB)
+/*
+ * Generated descriptors take the address of these in static initializers, and
+ * C does not allow that for data of a DLL (MSVC: error C2099, "initializer is
+ * not a constant").  So, as for protobuf_c_empty_string, each file that
+ * includes this header has copies of its own.  They are equal, but not the
+ * same object: do not compare their addresses.
+ */
+static const ProtobufCFeatures protobuf_c_features_v2 = PROTOBUF_C__FEATURES_V2_INIT;
+static const ProtobufCFeatures protobuf_c_features_v3 = PROTOBUF_C__FEATURES_V3_INIT;
+static const ProtobufCFeatures protobuf_c_features_edition_2023 =
+	PROTOBUF_C__FEATURES_EDITION_2023_INIT;
+#else
 /**
  * The features of proto2 files: explicit presence, closed enums, expanded
  * repeated fields, no UTF-8 validation, length-prefixed messages, and
@@ -657,6 +695,7 @@ extern const ProtobufCFeatures protobuf_c_features_v3;
  */
 PROTOBUF_C__API
 extern const ProtobufCFeatures protobuf_c_features_edition_2023;
+#endif
 
 /**
  * Describes a single field in a message.
