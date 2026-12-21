@@ -214,7 +214,8 @@ protobuf_c_buffer_simple_append(ProtobufCBuffer *buffer,
 		simp->data = new_data;
 		simp->alloced = new_alloced;
 	}
-	memcpy(simp->data + simp->len, data, len);
+	if (len > 0)
+		memcpy(simp->data + simp->len, data, len);
 	simp->len = new_len;
 }
 
