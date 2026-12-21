@@ -59,6 +59,15 @@ int main(void)
   size_t size, size2;
   unsigned char *packed;
   ProtobufCBufferSimple bs = PROTOBUF_C_BUFFER_SIMPLE_INIT (simple_pad);
+#ifdef PROTO3
+  Foo__MergeOneofInner inner1 = FOO__MERGE_ONEOF_INNER__INIT;
+  Foo__MergeOneofInner inner2 = FOO__MERGE_ONEOF_INNER__INIT;
+  Foo__MergeOneofOuter outer1 = FOO__MERGE_ONEOF_OUTER__INIT;
+  Foo__MergeOneofOuter outer2 = FOO__MERGE_ONEOF_OUTER__INIT;
+  Foo__MergeOneofOuter *oneof_outer;
+  unsigned char *oneof_packed;
+  size_t oneof_len1, oneof_len2;
+#endif
 
   comment.comment = "protobuf-c guy";
 
@@ -110,6 +119,32 @@ int main(void)
   check_photo_merge ("abc", "", "abc");	/* the empty latter value is the default */
   check_photo_merge ("", "x", "x");
   check_photo_merge ("abc", "x", "x");	/* both set: the latter wins */
+
+  /* Merging a submessage whose oneof is unset in the latter instance must
+   * keep the selected string from the earlier instance. */
+  inner1.choice_case = FOO__MERGE_ONEOF_INNER__CHOICE_TEXT;
+  inner1.text = "hello";
+  outer1.inner = &inner1;
+  outer2.inner = &inner2;
+
+  oneof_len1 = foo__merge_oneof_outer__get_packed_size (&outer1);
+  oneof_len2 = foo__merge_oneof_outer__get_packed_size (&outer2);
+  oneof_packed = malloc (oneof_len1 + oneof_len2);
+  assert (oneof_packed != NULL);
+  assert (foo__merge_oneof_outer__pack (&outer1, oneof_packed) == oneof_len1);
+  assert (foo__merge_oneof_outer__pack (&outer2,
+                                       oneof_packed + oneof_len1) ==
+          oneof_len2);
+  oneof_outer = foo__merge_oneof_outer__unpack (NULL,
+                                                oneof_len1 + oneof_len2,
+                                                oneof_packed);
+  free (oneof_packed);
+  assert (oneof_outer != NULL);
+  assert (oneof_outer->inner != NULL);
+  assert (oneof_outer->inner->choice_case ==
+          FOO__MERGE_ONEOF_INNER__CHOICE_TEXT);
+  assert (strcmp (oneof_outer->inner->text, "hello") == 0);
+  foo__merge_oneof_outer__free_unpacked (oneof_outer, NULL);
 #endif
 
   printf ("test succeeded.\n");
