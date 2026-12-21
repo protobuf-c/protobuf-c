@@ -328,7 +328,8 @@ collect(ProtobufCBuffer *buffer, size_t len, const uint8_t *data)
 	Collect *c = (Collect *) buffer;
 
 	assert(c->len + len <= sizeof c->data);
-	memcpy(c->data + c->len, data, len);
+	if (len > 0)		/* an empty bytes field has no data to give */
+		memcpy(c->data + c->len, data, len);
 	c->len += len;
 }
 
