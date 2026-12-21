@@ -3270,7 +3270,7 @@ message_unpack_internal(const ProtobufCMessageDescriptor *desc,
 			    STRUCT_MEMBER_PTR(size_t, rv,
 					      field->quantifier_offset);
 			if (*n_ptr != 0) {
-				unsigned n = *n_ptr;
+				size_t n = *n_ptr;
 				void *a;
 				*n_ptr = 0;
 				assert(rv->descriptor != NULL);
@@ -3281,6 +3281,14 @@ message_unpack_internal(const ProtobufCMessageDescriptor *desc,
                   if (field->label == PROTOBUF_C_LABEL_REPEATED)              \
                     STRUCT_MEMBER (size_t, rv, field->quantifier_offset) = 0; \
                 }
+#if SIZE_MAX <= 0xffffffffu
+				if (n >= (1ul << 29)) {	/* keeps siz * n from wrapping */
+					CLEAR_REMAINING_N_PTRS();
+					PROTOBUF_C_UNPACK_ERROR("message '%s': repeated field '%s' is too large",
+								desc->name, field->name);
+					goto error_cleanup;
+				}
+#endif
 				a = do_alloc(allocator, siz * n);
 				if (!a) {
 					CLEAR_REMAINING_N_PTRS();
