@@ -24,6 +24,7 @@ message Person {
   }
 
   repeated PhoneNumber phone = 4;
+  bytes photo = 5;
 }
 
 message LookupResult

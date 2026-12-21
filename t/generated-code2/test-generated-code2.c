@@ -1918,6 +1918,26 @@ test_field_merge (void)
    foo__test_mess_optional__free_unpacked (merged, NULL);
 }
 
+/* Pack two messages one after the other and unpack them as one: the second
+ * is merged into the first. */
+static Foo__TestMessSubMess *
+merge_two_sub_mess (const Foo__TestMessSubMess *first,
+                    const Foo__TestMessSubMess *second)
+{
+  size_t len1 = foo__test_mess_sub_mess__get_packed_size (first);
+  size_t len2 = foo__test_mess_sub_mess__get_packed_size (second);
+  uint8_t *packed = malloc (len1 + len2);
+  Foo__TestMessSubMess *merged;
+
+  assert (packed != NULL);
+  assert (foo__test_mess_sub_mess__pack (first, packed) == len1);
+  assert (foo__test_mess_sub_mess__pack (second, packed + len1) == len2);
+  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
+  free (packed);
+  assert (merged != NULL);
+  return merged;
+}
+
 static void
 test_bytes_merge_presence (void)
 {
@@ -1931,8 +1951,6 @@ test_bytes_merge_presence (void)
   Foo__TestMessSubMess msg1 = FOO__TEST_MESS_SUB_MESS__INIT;
   Foo__TestMessSubMess msg2 = FOO__TEST_MESS_SUB_MESS__INIT;
   Foo__TestMessSubMess *merged;
-  size_t len1, len2;
-  uint8_t *packed;
 
   msg1.rep_mess = &rep_mess;
   msg1.opt_mess = &opt_mess1;
@@ -1960,15 +1978,7 @@ test_bytes_merge_presence (void)
   opt_mess2.test_bytes.len = 0;
   opt_mess2.test_bytes.data = NULL;
 
-  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
-  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
-  packed = malloc (len1 + len2);
-  assert (packed != NULL);
-  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
-  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
-  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
-  free (packed);
-  assert (merged != NULL);
+  merged = merge_two_sub_mess (&msg1, &msg2);
   assert (merged->opt_mess->has_test_bytes);
   assert (merged->opt_mess->test_bytes.len == 0);
   assert (merged->opt_mess->test_bytes.data == NULL);
@@ -1980,15 +1990,7 @@ test_bytes_merge_presence (void)
   opt_mess1.test_bytes.data = NULL;
   opt_mess2.has_test_bytes = 0;
 
-  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
-  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
-  packed = malloc (len1 + len2);
-  assert (packed != NULL);
-  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
-  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
-  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
-  free (packed);
-  assert (merged != NULL);
+  merged = merge_two_sub_mess (&msg1, &msg2);
   assert (merged->opt_mess->has_test_bytes);
   assert (merged->opt_mess->test_bytes.len == 0);
   assert (merged->opt_mess->test_bytes.data == NULL);
@@ -2003,15 +2005,7 @@ test_bytes_merge_presence (void)
   oneof_mess1.test_bytes.data = NULL;
   oneof_mess2.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF__NOT_SET;
 
-  len1 = foo__test_mess_sub_mess__get_packed_size (&msg1);
-  len2 = foo__test_mess_sub_mess__get_packed_size (&msg2);
-  packed = malloc (len1 + len2);
-  assert (packed != NULL);
-  assert (foo__test_mess_sub_mess__pack (&msg1, packed) == len1);
-  assert (foo__test_mess_sub_mess__pack (&msg2, packed + len1) == len2);
-  merged = foo__test_mess_sub_mess__unpack (NULL, len1 + len2, packed);
-  free (packed);
-  assert (merged != NULL);
+  merged = merge_two_sub_mess (&msg1, &msg2);
   assert (merged->oneof_mess->test_oneof_case ==
           FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_BYTES);
   assert (merged->oneof_mess->test_bytes.len == 0);
