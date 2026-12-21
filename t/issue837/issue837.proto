@@ -1,0 +1,4 @@
+syntax = "proto2";
+message M {
+  optional M more = 1;
+}
