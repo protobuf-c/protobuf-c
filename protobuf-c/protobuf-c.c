@@ -1023,7 +1023,8 @@ binary_data_pack(const ProtobufCBinaryData *bd, uint8_t *out)
 {
 	size_t len = bd->len;
 	size_t rv = uint32_pack(len, out);
-	memcpy(out + rv, bd->data, len);
+	if (len > 0)
+		memcpy(out + rv, bd->data, len);
 	return rv + len;
 }
 
@@ -2088,10 +2089,10 @@ parse_tag_and_wiretype(size_t len,
 	}
 	for (rv = 1; rv < max_rv; rv++) {
 		if (data[rv] & 0x80) {
-			tag |= (data[rv] & 0x7f) << shift;
+			tag |= (uint32_t)(data[rv] & 0x7f) << shift;
 			shift += 7;
 		} else {
-			tag |= data[rv] << shift;
+			tag |= (uint32_t)data[rv] << shift;
 			*tag_out = tag;
 			return rv + 1;
 		}
@@ -2498,11 +2499,28 @@ parse_boolean(unsigned len, const uint8_t *data)
 	return FALSE;
 }
 
+/*
+ * Maximum nesting depth for sub-messages during unpacking.  Nested
+ * messages are parsed recursively and each level costs roughly a
+ * kilobyte of stack, so an input with many levels of nesting can
+ * exhaust the stack of the calling thread.  100 matches the default
+ * recursion limit of the reference protobuf implementation and is far
+ * beyond what legitimate messages need.
+ */
+#define MAX_UNPACK_RECURSION_DEPTH 100
+
+static ProtobufCMessage *
+message_unpack_internal(const ProtobufCMessageDescriptor *desc,
+			ProtobufCAllocator *allocator,
+			size_t len, const uint8_t *data,
+			const unsigned depth);
+
 static protobuf_c_boolean
 parse_required_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCAllocator *allocator,
-		      protobuf_c_boolean maybe_clear)
+		      protobuf_c_boolean maybe_clear,
+		      const unsigned depth)
 {
 	unsigned len = scanned_member->len;
 	const uint8_t *data = scanned_member->data;
@@ -2609,11 +2627,12 @@ parse_required_member(ScannedMember *scanned_member,
 			return FALSE;
 
 		def_mess = scanned_member->field->default_value;
-		if (len >= pref_len)
-			subm = protobuf_c_message_unpack(scanned_member->field->descriptor,
-							 allocator,
-							 len - pref_len,
-							 data + pref_len);
+		if (len >= pref_len && depth < MAX_UNPACK_RECURSION_DEPTH)
+			subm = message_unpack_internal(scanned_member->field->descriptor,
+						       allocator,
+						       len - pref_len,
+						       data + pref_len,
+						       depth + 1);
 		else
 			subm = NULL;
 
@@ -2639,7 +2658,8 @@ static protobuf_c_boolean
 parse_oneof_member (ScannedMember *scanned_member,
 		    void *member,
 		    ProtobufCMessage *message,
-		    ProtobufCAllocator *allocator)
+		    ProtobufCAllocator *allocator,
+		    const unsigned depth)
 {
 	uint32_t *oneof_case = STRUCT_MEMBER_PTR(uint32_t, message,
 					       scanned_member->field->quantifier_offset);
@@ -2689,7 +2709,7 @@ parse_oneof_member (ScannedMember *scanned_member,
 
 		memset (member, 0, el_size);
 	}
-	if (!parse_required_member (scanned_member, member, allocator, TRUE))
+	if (!parse_required_member (scanned_member, member, allocator, TRUE, depth))
 		return FALSE;
 
 	*oneof_case = scanned_member->tag;
@@ -2701,9 +2721,10 @@ static protobuf_c_boolean
 parse_optional_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCMessage *message,
-		      ProtobufCAllocator *allocator)
+		      ProtobufCAllocator *allocator,
+		      const unsigned depth)
 {
-	if (!parse_required_member(scanned_member, member, allocator, TRUE))
+	if (!parse_required_member(scanned_member, member, allocator, TRUE, depth))
 		return FALSE;
 	if (scanned_member->field->quantifier_offset != 0)
 		STRUCT_MEMBER(protobuf_c_boolean,
@@ -2716,7 +2737,8 @@ static protobuf_c_boolean
 parse_repeated_member(ScannedMember *scanned_member,
 		      void *member,
 		      ProtobufCMessage *message,
-		      ProtobufCAllocator *allocator)
+		      ProtobufCAllocator *allocator,
+		      const unsigned depth)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	size_t *p_n = STRUCT_MEMBER_PTR(size_t, message, field->quantifier_offset);
@@ -2724,7 +2746,7 @@ parse_repeated_member(ScannedMember *scanned_member,
 	char *array = *(char **) member;
 
 	if (!parse_required_member(scanned_member, array + siz * (*p_n),
-				   allocator, FALSE))
+				   allocator, FALSE, depth))
 	{
 		return FALSE;
 	}
@@ -2890,7 +2912,8 @@ is_packable_type(ProtobufCType type)
 static protobuf_c_boolean
 parse_member(ScannedMember *scanned_member,
 	     ProtobufCMessage *message,
-	     ProtobufCAllocator *allocator)
+	     ProtobufCAllocator *allocator,
+	     const unsigned depth)
 {
 	const ProtobufCFieldDescriptor *field = scanned_member->field;
 	void *member;
@@ -2912,15 +2935,15 @@ parse_member(ScannedMember *scanned_member,
 	switch (field->label) {
 	case PROTOBUF_C_LABEL_REQUIRED:
 		return parse_required_member(scanned_member, member,
-					     allocator, TRUE);
+					     allocator, TRUE, depth);
 	case PROTOBUF_C_LABEL_OPTIONAL:
 	case PROTOBUF_C_LABEL_NONE:
 		if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) {
 			return parse_oneof_member(scanned_member, member,
-						  message, allocator);
+						  message, allocator, depth);
 		} else {
 			return parse_optional_member(scanned_member, member,
-						     message, allocator);
+						     message, allocator, depth);
 		}
 	case PROTOBUF_C_LABEL_REPEATED:
 		if (scanned_member->wire_type ==
@@ -2933,7 +2956,7 @@ parse_member(ScannedMember *scanned_member,
 		} else {
 			return parse_repeated_member(scanned_member,
 						     member, message,
-						     allocator);
+						     allocator, depth);
 		}
 	}
 	PROTOBUF_C__ASSERT_NOT_REACHED();
@@ -3035,10 +3058,11 @@ message_init_generic(const ProtobufCMessageDescriptor *desc,
 #define REQUIRED_FIELD_BITMAP_IS_SET(index)	\
 	(required_fields_bitmap[(index)/8] & (1UL<<((index)%8)))
 
-ProtobufCMessage *
-protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
-			  ProtobufCAllocator *allocator,
-			  size_t len, const uint8_t *data)
+static ProtobufCMessage *
+message_unpack_internal(const ProtobufCMessageDescriptor *desc,
+			ProtobufCAllocator *allocator,
+			size_t len, const uint8_t *data,
+			const unsigned depth)
 {
 	ProtobufCMessage *rv;
 	size_t rem = len;
@@ -3300,7 +3324,7 @@ protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
 		ScannedMember *slab = scanned_member_slabs[i_slab];
 
 		for (j = 0; j < max; j++) {
-			if (!parse_member(slab + j, rv, allocator)) {
+			if (!parse_member(slab + j, rv, allocator, depth)) {
 				PROTOBUF_C_UNPACK_ERROR("error parsing member %s of %s",
 							slab->field ? slab->field->name : "*unknown-field*",
 					desc->name);
@@ -3331,6 +3355,14 @@ error_cleanup_during_scan:
 	if (required_fields_bitmap_alloced)
 		do_free(allocator, required_fields_bitmap);
 	return NULL;
+}
+
+ProtobufCMessage *
+protobuf_c_message_unpack(const ProtobufCMessageDescriptor *desc,
+			  ProtobufCAllocator *allocator,
+			  size_t len, const uint8_t *data)
+{
+	return message_unpack_internal(desc, allocator, len, data, 0);
 }
 
 void
