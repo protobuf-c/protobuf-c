@@ -59,6 +59,23 @@ int main(void)
   size_t size, size2;
   unsigned char *packed;
   ProtobufCBufferSimple bs = PROTOBUF_C_BUFFER_SIMPLE_INIT (simple_pad);
+#ifdef PROTO3
+  static const unsigned char merged_person_data[] = {
+    0x0a, 0x02, 0x10, 0x05,
+    0x0a, 0x05, 0x1a, 0x03, 'a', '@', 'b',
+  };
+  static const unsigned char merged_neg_zero_earlier_data[] = {
+    0x0a, 0x05, 0x0d, 0x00, 0x00, 0x00, 0x80,
+    0x0a, 0x09, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f,
+  };
+  static const unsigned char merged_neg_zero_latter_data[] = {
+    0x0a, 0x05, 0x0d, 0x00, 0x00, 0xa0, 0x40,
+    0x0a, 0x05, 0x0d, 0x00, 0x00, 0x00, 0x80,
+  };
+  Foo__LookupResult *lookup;
+  Foo__MergeScalarOuter *merged_scalar;
+  uint32_t float_bits;
+#endif
 
   comment.comment = "protobuf-c guy";
 
@@ -110,6 +127,39 @@ int main(void)
   check_photo_merge ("abc", "", "abc");	/* the empty latter value is the default */
   check_photo_merge ("", "x", "x");
   check_photo_merge ("abc", "x", "x");	/* both set: the latter wins */
+
+  /* Merging duplicate proto3 submessage fields must keep fields that are
+   * absent from the latter instance. */
+  lookup = foo__lookup_result__unpack (NULL,
+                                       sizeof (merged_person_data),
+                                       merged_person_data);
+  assert (lookup != NULL);
+  assert (lookup->person != NULL);
+  assert (lookup->person->id == 5);
+  assert (strcmp (lookup->person->email, "a@b") == 0);
+  foo__lookup_result__free_unpacked (lookup, NULL);
+
+  /* -0.0 has a non-zero bit pattern and must not be treated as default. */
+  merged_scalar = foo__merge_scalar_outer__unpack
+    (NULL, sizeof (merged_neg_zero_earlier_data),
+     merged_neg_zero_earlier_data);
+  assert (merged_scalar != NULL);
+  assert (merged_scalar->inner != NULL);
+  memcpy (&float_bits, &merged_scalar->inner->float_value,
+          sizeof (float_bits));
+  assert (float_bits == 0x80000000u);
+  assert (merged_scalar->inner->double_value == 1.0);
+  foo__merge_scalar_outer__free_unpacked (merged_scalar, NULL);
+
+  merged_scalar = foo__merge_scalar_outer__unpack
+    (NULL, sizeof (merged_neg_zero_latter_data),
+     merged_neg_zero_latter_data);
+  assert (merged_scalar != NULL);
+  assert (merged_scalar->inner != NULL);
+  memcpy (&float_bits, &merged_scalar->inner->float_value,
+          sizeof (float_bits));
+  assert (float_bits == 0x80000000u);
+  foo__merge_scalar_outer__free_unpacked (merged_scalar, NULL);
 #endif
 
   printf ("test succeeded.\n");
