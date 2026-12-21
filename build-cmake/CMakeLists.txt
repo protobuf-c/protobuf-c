@@ -100,6 +100,9 @@ target_link_libraries(protobuf-c ${protobuf_ABSL_USED_TARGETS}
 target_compile_features(protobuf-c PRIVATE cxx_std_17)
 
 if(BUILD_PROTOC)
+  if(Protobuf_VERSION AND Protobuf_VERSION VERSION_LESS 3.12)
+    message(FATAL_ERROR "protoc-gen-c needs protobuf 3.12 or later (found ${Protobuf_VERSION})")
+  endif()
   include_directories(${CMAKE_CURRENT_BINARY_DIR}) # for generated files
 endif()
 
