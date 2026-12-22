@@ -486,7 +486,9 @@ oneof_field_get_packed_size(const ProtobufCFieldDescriptor *field,
 	    field->type == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
-		if (ptr == NULL || ptr == field->default_value)
+		/* the member is selected, so it is written, also when
+		 * it is the default; but not what is not there */
+		if (ptr == NULL)
 			return 0;
 	}
 	return required_field_get_packed_size(field, member);
@@ -1165,7 +1167,9 @@ oneof_field_pack(const ProtobufCFieldDescriptor *field,
 	    field->type == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void * const *) member;
-		if (ptr == NULL || ptr == field->default_value)
+		/* the member is selected, so it is written, also when
+		 * it is the default; but not what is not there */
+		if (ptr == NULL)
 			return 0;
 	}
 	return required_field_pack(field, member, out);
@@ -1669,7 +1673,9 @@ oneof_field_pack_to_buffer(const ProtobufCFieldDescriptor *field,
 	    field->type == PROTOBUF_C_TYPE_STRING)
 	{
 		const void *ptr = *(const void *const *) member;
-		if (ptr == NULL || ptr == field->default_value)
+		/* the member is selected, so it is written, also when
+		 * it is the default; but not what is not there */
+		if (ptr == NULL)
 			return 0;
 	}
 	return required_field_pack_to_buffer(field, member, buffer);
