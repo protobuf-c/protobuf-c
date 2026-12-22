@@ -1,0 +1,42 @@
+syntax = "proto2";
+
+package setters;
+
+enum Color { RED = 0; GREEN = 1; BLUE = 2; }
+
+message Sub {
+  optional int32 n = 1;
+  optional string s = 2;
+  repeated int32 r = 3;
+}
+
+message All {
+  // messages with the names of fields: their functions must not clash
+  message Home { optional string city = 1; }
+  message Items { optional int32 n = 1; }
+
+  optional int32 i = 1 [default = 7];
+  optional Color color = 2;
+  optional string str = 3;
+  optional string dstr = 4 [default = "dflt"];
+  optional bytes data = 5;
+  optional bytes ddata = 6 [default = "xy"];
+  optional Sub sub = 7;
+  repeated int32 ri = 8;
+  repeated string rs = 9;
+  repeated bytes rb = 10;
+  repeated Sub rsub = 11;
+  oneof pick {
+    int32 pi = 12;
+    string ps = 13;
+    bytes pb = 14;
+    Sub pm = 15;
+    Sub pm2 = 16;
+    string psd = 21 [default = "in a oneof"];
+    bytes pbd = 22 [default = "ob"];
+  }
+  required string req = 17;
+  optional Home home = 18;
+  repeated Items items = 19;
+  optional double d = 20 [deprecated = true];
+}

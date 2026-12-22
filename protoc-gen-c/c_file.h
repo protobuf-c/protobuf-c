@@ -87,7 +87,8 @@ class FileGenerator {
                          const std::string& dllexport_decl);
   ~FileGenerator();
 
-  void GenerateHeader(google::protobuf::io::Printer* printer);
+  // With `setters`, the mutation functions follow at the end of the header.
+  void GenerateHeader(google::protobuf::io::Printer* printer, bool setters);
   void GenerateSource(google::protobuf::io::Printer* printer);
 
  private:

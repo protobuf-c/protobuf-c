@@ -86,7 +86,7 @@ endif()
 get_filename_component(MAIN_DIR ${CMAKE_CURRENT_SOURCE_DIR} PATH)
 set(TEST_DIR ${MAIN_DIR}/t)
 
-add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c)
+add_library(protobuf-c ${MAIN_DIR}/protobuf-c/protobuf-c.c ${MAIN_DIR}/protobuf-c/protobuf-c-mutations.c)
 set_target_properties(protobuf-c PROPERTIES COMPILE_PDB_NAME protobuf-c)
 # Both <protobuf-c/protobuf-c.h> and "protobuf-c.h" are used
 target_include_directories(
@@ -263,6 +263,22 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    # the generator option `setters`
+    add_custom_command(
+      OUTPUT t/setters/setters.pb-c.c t/setters/setters.pb-c.h t/setters/setters3.pb-c.c t/setters/setters3.pb-c.h
+      COMMAND
+        ${CMAKE_COMMAND} ARGS -E env PATH="${OS_PATH_VARIABLE}"
+        ${PROTOBUF_PROTOC_EXECUTABLE} --plugin=$<TARGET_FILE_NAME:protoc-gen-c>
+        -I${MAIN_DIR} ${TEST_DIR}/setters/setters.proto ${TEST_DIR}/setters/setters3.proto
+        --c_out=setters:${CMAKE_CURRENT_BINARY_DIR}
+      DEPENDS protoc-gen-c)
+    add_executable(test-setters ${TEST_DIR}/setters/setters.c t/setters/setters.pb-c.c t/setters/setters3.pb-c.c)
+    target_include_directories(test-setters PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test-setters protobuf-c)
+    add_library(test-setters-cxx OBJECT ${TEST_DIR}/setters/cxx.cc)
+    target_include_directories(test-setters-cxx PRIVATE ${MAIN_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+    add_dependencies(test-setters-cxx test-setters)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
@@ -296,6 +312,7 @@ install(
   RUNTIME DESTINATION bin)
 
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h
+              ${MAIN_DIR}/protobuf-c/protobuf-c-mutations.h
               ${MAIN_DIR}/protobuf-c/protobuf-c.proto
         DESTINATION include/protobuf-c)
 install(FILES ${MAIN_DIR}/protobuf-c/protobuf-c.h DESTINATION include)
@@ -346,12 +363,13 @@ if(BUILD_PROTOC AND BUILD_TESTS)
   add_test(test-generated-code3 test-generated-code3)
   add_test(test-issue220 test-issue220)
   add_test(test-issue251 test-issue251)
+  add_test(test-setters test-setters)
   add_test(test-version test-version)
 
   if(WIN32)
     set_tests_properties(
       test-generated-code test-generated-code2 test-generated-code3
-      test-issue220 test-issue251 test-version
+      test-issue220 test-issue251 test-setters test-version
       PROPERTIES
         ENVIRONMENT
         "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")

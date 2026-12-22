@@ -982,6 +982,69 @@ protobuf_c_message_free_unpacked(
 	ProtobufCAllocator *allocator);
 
 /**
+ * A deep copy of a message, unknown fields included, allocated as unpacking would
+ * have: release it with protobuf_c_message_free_unpacked().
+ *
+ * \param message
+ *      The message to copy. May be `NULL`, and then so is the result.
+ * \param allocator
+ *      `ProtobufCAllocator` to use. May be `NULL` to specify the default.
+ * \return
+ *      The copy, or `NULL` if there is no memory.
+ */
+PROTOBUF_C__API
+ProtobufCMessage *
+protobuf_c_message_copy(
+	const ProtobufCMessage *message,
+	ProtobufCAllocator *allocator);
+
+/**
+ * Make `dst`, memory of the size of the message that holds nothing (it may be
+ * uninitialized), a copy of `src`. What the copy owns is released by
+ * protobuf_c_message_clear_unpacked().
+ *
+ * \return
+ *      FALSE if there is no memory; `dst` is then an empty, initialized message.
+ */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_message_copy_onto(
+	ProtobufCMessage *dst,
+	const ProtobufCMessage *src,
+	ProtobufCAllocator *allocator);
+
+/**
+ * Free everything that a message owns and put it back in the state that __init()
+ * gives. The struct itself is not freed. The message must own what it points to
+ * (but for defaults), as an unpacked one does. NULL is ignored.
+ */
+PROTOBUF_C__API
+void
+protobuf_c_message_clear_unpacked(
+	ProtobufCMessage *message,
+	ProtobufCAllocator *allocator);
+
+/**
+ * Merge `src` into `dst` as protobuf does (C++ `MergeFrom`): fields set in `src`
+ * replace those of `dst`, sub-messages that both have are merged, and repeated
+ * and unknown fields are appended.
+ *
+ * `dst` must own what it points to (but for defaults), in memory of `allocator`,
+ * as an "unpacked message" does; its struct may be anywhere. `src` is only read,
+ * and must not be a part of `dst`.
+ *
+ * \return
+ *      FALSE if the messages are of different types or there is no memory; then
+ *      `dst` is still valid, but may have some of `src` in it.
+ */
+PROTOBUF_C__API
+protobuf_c_boolean
+protobuf_c_message_merge(
+	ProtobufCMessage *dst,
+	const ProtobufCMessage *src,
+	ProtobufCAllocator *allocator);
+
+/**
  * Check the validity of a message object.
  *
  * Makes sure all required fields (`PROTOBUF_C_LABEL_REQUIRED`) are present.

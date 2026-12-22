@@ -26,3 +26,19 @@ LIBPROTOBUF_C_1.3.0 {
 global:
         protobuf_c_empty_string;
 } LIBPROTOBUF_C_1.0.0;
+
+LIBPROTOBUF_C_1.6.0 {
+global:
+        protobuf_c_message_clear_unpacked;
+        protobuf_c_message_copy;
+        protobuf_c_message_copy_onto;
+        protobuf_c_message_merge;
+        protobuf_c_setters_alloc;
+        protobuf_c_setters_append_new_n;
+        protobuf_c_setters_dup;
+        protobuf_c_setters_free;
+        protobuf_c_setters_free_message;
+        protobuf_c_setters_grow;
+        protobuf_c_setters_new;
+        protobuf_c_setters_strdup;
+} LIBPROTOBUF_C_1.3.0;

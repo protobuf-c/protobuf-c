@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package setters3;
+
+message Sub { string s = 1; int32 n = 2; }
+
+message All {
+  int32 i = 1;
+  string str = 2;
+  bytes data = 3;
+  Sub sub = 4;
+  repeated string rs = 5;
+  oneof pick { int32 pi = 6; string ps = 7; }
+}
