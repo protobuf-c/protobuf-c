@@ -104,6 +104,38 @@ static bool is_packable_type(google::protobuf::FieldDescriptor::Type type)
     //TYPE_MESSAGE
 }
 
+// protoc's default json_name: underscores removed, the letter after each
+// capitalized.
+static std::string DefaultJsonName(const std::string &name) {
+  std::string out;
+  bool up = false;
+  for (char c : name) {
+    if (c == '_') {
+      up = true;
+    } else if (up && c >= 'a' && c <= 'z') {
+      out += (char)(c - 'a' + 'A');
+      up = false;
+    } else {
+      out += c;
+      up = false;
+    }
+  }
+  return out;
+}
+
+static bool OptimizeForCodeSize(const google::protobuf::FieldDescriptor* field) {
+  return field->file()->options().has_optimize_for() &&
+         field->file()->options().optimize_for() ==
+         google::protobuf::FileOptions_OptimizeMode_CODE_SIZE;
+}
+
+// Does the field have a JSON name that is not the default? (Code optimized for
+// size has no names at all.)
+static bool HasCustomJsonName(const google::protobuf::FieldDescriptor* field) {
+  return !OptimizeForCodeSize(field) &&
+         field->json_name() != DefaultJsonName(std::string(field->name()));
+}
+
 void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::Printer* printer,
 							  bool optional_uses_has,
 							  const std::string &type_macro,
@@ -144,15 +176,16 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   }
 
   variables["flags"] = "0";
+  variables["json_name"] = HasCustomJsonName(descriptor_)
+                           ? "\"" + CEscape(descriptor_->json_name()) + "\"" : "NULL";
+  variables["features"] = FieldFeaturesDifferFromMessage(descriptor_)
+                          ? FeaturesReference(descriptor_) : "NULL";
 
+  // is_packed() accounts for the proto3 default and for the edition
+  // feature repeated_field_encoding.
   if (GetFieldLabel(descriptor_) == LABEL_REPEATED
    && is_packable_type (descriptor_->type())
-   && descriptor_->options().packed()) {
-    variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_PACKED";
-  } else if (GetFieldLabel(descriptor_) == LABEL_REPEATED
-   && is_packable_type (descriptor_->type())
-   && FieldSyntax(descriptor_) == 3
-   && !descriptor_->options().has_packed()) {
+   && descriptor_->is_packed()) {
     variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_PACKED";
   }
 
@@ -200,7 +233,7 @@ void FieldGenerator::GenerateDescriptorInitializerGeneric(google::protobuf::io::
   printer->Print(variables, "  $descriptor_addr$,\n");
   printer->Print(variables, "  $default_value$,\n");
   printer->Print(variables, "  $flags$,             /* flags */\n");
-  printer->Print(variables, "  0,NULL,NULL    /* reserved1,reserved2, etc */\n");
+  printer->Print(variables, "  0,$json_name$,$features$    /* reserved_flags,json_name,features */\n");
   printer->Print("},\n");
 }
 

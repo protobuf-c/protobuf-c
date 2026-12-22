@@ -86,6 +86,16 @@
 
 #if !defined(_WIN32) || !defined(PROTOBUF_C_USE_SHARED_LIB)
 const char protobuf_c_empty_string[] = "";
+
+#endif
+
+/* The feature sets of proto2, proto3 and edition 2023 (the numeric values are
+ * those of FeatureSet in descriptor.proto). */
+#if !defined(_WIN32) || !defined(PROTOBUF_C_USE_SHARED_LIB)
+const ProtobufCFeatures protobuf_c_features_v2 = PROTOBUF_C__FEATURES_V2_INIT;
+const ProtobufCFeatures protobuf_c_features_v3 = PROTOBUF_C__FEATURES_V3_INIT;
+const ProtobufCFeatures protobuf_c_features_edition_2023 =
+	PROTOBUF_C__FEATURES_EDITION_2023_INIT;
 #endif
 
 /**

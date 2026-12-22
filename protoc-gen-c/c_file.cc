@@ -61,6 +61,10 @@
 
 // Modified to implement C code by Dave Benson.
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/io/printer.h>
 
@@ -218,7 +222,6 @@ void FileGenerator::GenerateHeader(google::protobuf::io::Printer* printer) {
   for (int i = 0; i < file_->service_count(); i++) {
     service_generators_[i]->GenerateDescriptorDeclarations(printer);
   }
-
   printer->Print(
     "\n"
     "PROTOBUF_C__END_DECLS\n"
@@ -242,6 +245,8 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
 
   const ProtobufCFileOptions opt = file_->options().GetExtension(pb_c_file);
 
+  PrintFeaturesDefinitions(file_, printer);
+
   for (int i = 0; i < file_->message_type_count(); i++) {
     message_generators_[i]->GenerateHelperFunctionDefinitions(
 						printer,
@@ -259,7 +264,6 @@ void FileGenerator::GenerateSource(google::protobuf::io::Printer* printer) {
   for (int i = 0; i < file_->service_count(); i++) {
     service_generators_[i]->GenerateCFile(printer);
   }
-
 }
 
 }  // namespace protobuf_c
