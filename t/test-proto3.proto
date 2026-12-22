@@ -32,6 +32,15 @@ message LookupResult
   Person person = 1;
 }
 
+message MergeScalar {
+  float float_value = 1;
+  double double_value = 2;
+}
+
+message MergeScalarOuter {
+  MergeScalar inner = 1;
+}
+
 message Name {
   string name = 1;
 };

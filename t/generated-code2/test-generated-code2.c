@@ -2014,6 +2014,47 @@ test_bytes_merge_presence (void)
 }
 
 static void
+test_merge_required_message (void)
+{
+  Foo__TestMergeRequiredInner inner1 = FOO__TEST_MERGE_REQUIRED_INNER__INIT;
+  Foo__TestMergeRequiredInner inner2 = FOO__TEST_MERGE_REQUIRED_INNER__INIT;
+  Foo__TestMergeRequiredMid mid1 = FOO__TEST_MERGE_REQUIRED_MID__INIT;
+  Foo__TestMergeRequiredMid mid2 = FOO__TEST_MERGE_REQUIRED_MID__INIT;
+  Foo__TestMergeRequiredOuter outer1 = FOO__TEST_MERGE_REQUIRED_OUTER__INIT;
+  Foo__TestMergeRequiredOuter outer2 = FOO__TEST_MERGE_REQUIRED_OUTER__INIT;
+  Foo__TestMergeRequiredOuter *merged;
+  size_t size1, size2;
+  uint8_t *packed;
+
+  inner1.has_a = 1;
+  inner1.a = 1;
+  mid1.inner = &inner1;
+  outer1.mid = &mid1;
+
+  inner2.has_b = 1;
+  inner2.b = 2;
+  mid2.inner = &inner2;
+  outer2.mid = &mid2;
+
+  size1 = foo__test_merge_required_outer__get_packed_size (&outer1);
+  size2 = foo__test_merge_required_outer__get_packed_size (&outer2);
+  packed = malloc (size1 + size2);
+  assert (packed != NULL);
+  assert (foo__test_merge_required_outer__pack (&outer1, packed) == size1);
+  assert (foo__test_merge_required_outer__pack (&outer2, packed + size1) == size2);
+
+  merged = foo__test_merge_required_outer__unpack (NULL, size1 + size2, packed);
+  assert (merged != NULL);
+  assert (merged->mid != NULL);
+  assert (merged->mid->inner != NULL);
+  assert (merged->mid->inner->has_a && merged->mid->inner->a == 1);
+  assert (merged->mid->inner->has_b && merged->mid->inner->b == 2);
+
+  foo__test_merge_required_outer__free_unpacked (merged, NULL);
+  free (packed);
+}
+
+static void
 test_submessage_merge (void)
 {
    Foo__TestMessSubMess *merged;
@@ -2452,6 +2493,7 @@ static Test tests[] =
   { "test field merge", test_field_merge },
   { "test bytes merge presence", test_bytes_merge_presence },
   { "test submessage merge", test_submessage_merge },
+  { "test merge required message", test_merge_required_message },
 
   { "test free unpacked", test_alloc_free_all },
   { "test alloc failure", test_alloc_fail },

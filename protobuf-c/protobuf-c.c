@@ -2155,6 +2155,20 @@ max_b128_numbers(size_t len, const uint8_t *data)
 
 /**@}*/
 
+static protobuf_c_boolean
+field_value_is_default(const ProtobufCFieldDescriptor *field,
+		       const void *elem)
+{
+	const uint8_t *p = elem;
+	size_t n = sizeof_elt_in_repeated_array(field->type);
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (p[i] != 0)
+			return FALSE;
+	return TRUE;
+}
+
 /**
  * Merge earlier message into a latter message.
  *
@@ -2311,11 +2325,19 @@ merge_messages(ProtobufCMessage *earlier_msg,
 				break;
 			}
 			default: {
-				/* Could be has field or case enum, the logic is
-				 * equivalent, since 0 (FALSE) means not set for
-				 * oneof */
-				need_to_merge = (*earlier_case_p != 0) &&
-						(*latter_case_p == 0);
+				if (field->quantifier_offset == 0) {
+					/* Proto3 scalar without presence: keep the
+					 * earlier value if the latter is default. */
+					need_to_merge =
+						!field_value_is_default(field, earlier_elem) &&
+						field_value_is_default(field, latter_elem);
+				} else {
+					/* Could be has field or case enum, the logic is
+					 * equivalent, since 0 (FALSE) means not set for
+					 * oneof */
+					need_to_merge = (*earlier_case_p != 0) &&
+							(*latter_case_p == 0);
+				}
 				break;
 			}
 			}
@@ -2340,6 +2362,16 @@ merge_messages(ProtobufCMessage *earlier_msg,
 					*earlier_case_p = 0;
 				}
 			}
+		} else if (fields[i].label == PROTOBUF_C_LABEL_REQUIRED &&
+			   fields[i].type == PROTOBUF_C_TYPE_MESSAGE) {
+			ProtobufCMessage *em =
+				*(ProtobufCMessage **) STRUCT_MEMBER_P(earlier_msg,
+								       fields[i].offset);
+			ProtobufCMessage *lm =
+				*(ProtobufCMessage **) STRUCT_MEMBER_P(latter_msg,
+								       fields[i].offset);
+			if (!merge_messages(em, lm, allocator))
+				return FALSE;
 		}
 	}
 	return TRUE;
