@@ -245,6 +245,15 @@ message DefaultOptionalValues {
   optional string v_string = 7 [default = "hi mom\n"];
   optional bytes v_bytes   = 8 [default = "a \0 character"];
 }
+// Defaults that are not numbers: C has no literal for them, so the generated code uses NAN and INFINITY.
+message TestNonNumbers {
+  optional float  f_nan     = 1 [default = nan];
+  optional float  f_inf     = 2 [default = inf];
+  optional float  f_neg_inf = 3 [default = -inf];
+  optional double d_nan     = 4 [default = nan];
+  optional double d_inf     = 5 [default = inf];
+  optional double d_neg_inf = 6 [default = -inf];
+}
 message LowerCase {
   enum CaseEnum {
     UPPER = 1;
