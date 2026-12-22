@@ -1,0 +1,60 @@
+// For t/coverage: oneof members that have defaults, and a service with enough
+// methods to search.
+syntax = "proto2";
+
+package coverage;
+
+message Sub {
+  optional int32 x = 1;
+}
+
+// a required message that may be empty
+message HoldsSub {
+  required Sub sub = 1;
+}
+
+message Choice {
+  oneof which {
+    string text = 1 [default = "dflt"];
+    Sub sub = 2;
+    string plain = 3;
+    bytes blob = 4;
+    int32 number = 5 [default = 7];
+  }
+}
+
+// Declared out of order, with names that are prefixes of each other. (Names
+// that differ only in case would clash in the C code.)
+service Many {
+  rpc Zulu(Sub) returns (Sub);
+  rpc Get(Sub) returns (Sub);
+  rpc GetAll(Sub) returns (Sub);
+  rpc GetA(Sub) returns (Sub);
+  rpc Alpha(Sub) returns (Sub);
+  rpc Put(Sub) returns (Sub);
+  rpc Delete(Sub) returns (Sub);
+  rpc List(Sub) returns (Sub);
+  rpc ListAll(Sub) returns (Sub);
+  rpc Watch(Sub) returns (Sub);
+  rpc Mike(Sub) returns (Sub);
+  rpc M(Sub) returns (Sub);
+  rpc N(Sub) returns (Sub);
+  rpc A(Sub) returns (Sub);
+  rpc Z(Sub) returns (Sub);
+  rpc A_1(Sub) returns (Sub);
+  rpc A1(Sub) returns (Sub);
+  rpc Kilo(Sub) returns (Sub);
+  rpc Lima(Sub) returns (Sub);
+  rpc November(Sub) returns (Sub);
+  rpc Oscar(Sub) returns (Sub);
+  rpc Papa(Sub) returns (Sub);
+}
+
+service One {
+  rpc Only(Sub) returns (Sub);
+}
+
+service Two {
+  rpc Second(Sub) returns (Sub);
+  rpc First(Sub) returns (Sub);
+}
