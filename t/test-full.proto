@@ -169,6 +169,10 @@ message TestMessOneof {
   optional int32 opt_int = 19;
 }
 
+message TestMessOneofOuter {
+  optional TestMessOneof inner = 1;
+}
+
 message TestMessRequiredInt32 {
   required int32 test = 42;
 }

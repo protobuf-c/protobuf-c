@@ -2013,6 +2013,67 @@ test_bytes_merge_presence (void)
   foo__test_mess_sub_mess__free_unpacked (merged, NULL);
 }
 
+/* Pack two messages one after the other and unpack them as one: the second
+ * is merged into the first. */
+static Foo__TestMessOneofOuter *
+merge_two_oneof_outers (const Foo__TestMessOneofOuter *first,
+                        const Foo__TestMessOneofOuter *second)
+{
+  size_t len1 = foo__test_mess_oneof_outer__get_packed_size (first);
+  size_t len2 = foo__test_mess_oneof_outer__get_packed_size (second);
+  uint8_t *packed = malloc (len1 + len2);
+  Foo__TestMessOneofOuter *merged;
+
+  assert (packed != NULL);
+  assert (foo__test_mess_oneof_outer__pack (first, packed) == len1);
+  assert (foo__test_mess_oneof_outer__pack (second, packed + len1) == len2);
+  merged = foo__test_mess_oneof_outer__unpack (NULL, len1 + len2, packed);
+  free (packed);
+  return merged;
+}
+
+static void
+test_oneof_merge_unset (void)
+{
+  Foo__TestMessOneof inner1 = FOO__TEST_MESS_ONEOF__INIT;
+  Foo__TestMessOneof inner2 = FOO__TEST_MESS_ONEOF__INIT;
+  Foo__TestMessOneofOuter outer1 = FOO__TEST_MESS_ONEOF_OUTER__INIT;
+  Foo__TestMessOneofOuter outer2 = FOO__TEST_MESS_ONEOF_OUTER__INIT;
+  Foo__TestMessOneofOuter *merged;
+
+  outer1.inner = &inner1;
+  outer2.inner = &inner2;
+
+  /* The oneof is unset in both: the other fields still merge. */
+  inner1.has_opt_int = 1;
+  inner1.opt_int = 1;
+  inner2.has_opt_int = 1;
+  inner2.opt_int = 2;
+  merged = merge_two_oneof_outers (&outer1, &outer2);
+  assert (merged != NULL);
+  assert (merged->inner->test_oneof_case == FOO__TEST_MESS_ONEOF__TEST_ONEOF__NOT_SET);
+  assert (merged->inner->has_opt_int && merged->inner->opt_int == 2);
+  foo__test_mess_oneof_outer__free_unpacked (merged, NULL);
+
+  /* Set in the earlier message only: the earlier selection is kept. */
+  inner1.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT32;
+  inner1.test_int32 = 7;
+  merged = merge_two_oneof_outers (&outer1, &outer2);
+  assert (merged != NULL);
+  assert (merged->inner->test_oneof_case == FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT32);
+  assert (merged->inner->test_int32 == 7);
+  foo__test_mess_oneof_outer__free_unpacked (merged, NULL);
+
+  /* Set in the later message: it wins over the earlier one. */
+  inner2.test_oneof_case = FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT64;
+  inner2.test_int64 = 9;
+  merged = merge_two_oneof_outers (&outer1, &outer2);
+  assert (merged != NULL);
+  assert (merged->inner->test_oneof_case == FOO__TEST_MESS_ONEOF__TEST_ONEOF_TEST_INT64);
+  assert (merged->inner->test_int64 == 9);
+  foo__test_mess_oneof_outer__free_unpacked (merged, NULL);
+}
+
 static void
 test_submessage_merge (void)
 {
@@ -2451,6 +2512,7 @@ static Test tests[] =
 
   { "test field merge", test_field_merge },
   { "test bytes merge presence", test_bytes_merge_presence },
+  { "test oneof merge, unset in both", test_oneof_merge_unset },
   { "test submessage merge", test_submessage_merge },
 
   { "test free unpacked", test_alloc_free_all },
