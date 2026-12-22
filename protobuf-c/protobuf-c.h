@@ -266,6 +266,10 @@ typedef enum {
 
 	/** Set if the field is a member of a oneof (union). */
 	PROTOBUF_C_FIELD_FLAG_ONEOF		= (1 << 2),
+
+	/** Set if the field is a `map<K, V>`. */
+	PROTOBUF_C_FIELD_FLAG_MAP		= (1 << 3),
+
 } ProtobufCFieldFlag;
 
 /**
