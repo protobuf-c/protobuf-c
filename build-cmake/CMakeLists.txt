@@ -354,7 +354,7 @@ if(BUILD_PROTOC AND BUILD_TESTS)
       test-issue220 test-issue251 test-version
       PROPERTIES
         ENVIRONMENT
-        "PATH=${WINDOWS_PATH_VARIABLE}\\;$<TARGET_FILE_DIR:protoc-gen-c>")
+        "PATH=${OS_PATH_VARIABLE}")
   endif()
 
 endif()
