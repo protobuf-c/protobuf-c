@@ -261,6 +261,15 @@ if(BUILD_PROTOC)
                     t/issue251/issue251.pb-c.h)
     target_link_libraries(test-issue251 protobuf-c)
 
+    generate_test_sources(${TEST_DIR}/invalid-tag/invalid-tag.proto
+                          t/invalid-tag/invalid-tag.pb-c.c
+                          t/invalid-tag/invalid-tag.pb-c.h)
+    add_executable(
+      test-invalid-tag ${TEST_DIR}/invalid-tag/invalid-tag.c
+                       t/invalid-tag/invalid-tag.pb-c.c
+                       t/invalid-tag/invalid-tag.pb-c.h)
+    target_link_libraries(test-invalid-tag protobuf-c)
+
     add_executable(test-version ${TEST_DIR}/version/version.c)
     target_link_libraries(test-version protobuf-c)
 
