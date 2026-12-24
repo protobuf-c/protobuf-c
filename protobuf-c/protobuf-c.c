@@ -3531,12 +3531,21 @@ protobuf_c_message_check(const ProtobufCMessage *message)
 				if (label == PROTOBUF_C_LABEL_REQUIRED && string == NULL)
 					return FALSE;
 			} else if (type == PROTOBUF_C_TYPE_BYTES) {
-				protobuf_c_boolean *has = STRUCT_MEMBER_P (message, f->quantifier_offset);
 				ProtobufCBinaryData *bd = field;
-				if (label == PROTOBUF_C_LABEL_REQUIRED || *has == TRUE) {
-					if (bd->len > 0 && bd->data == NULL)
-						return FALSE;
+				protobuf_c_boolean check = TRUE;
+
+				if (label == PROTOBUF_C_LABEL_OPTIONAL &&
+				    !(f->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) {
+					/* Proto2 optional bytes: check the has bit.
+					 * For oneof members the case enum is
+					 * not a boolean, and proto3 implicit
+					 * fields have no presence bit. */
+					protobuf_c_boolean *has =
+						STRUCT_MEMBER_P (message, f->quantifier_offset);
+					check = (*has == TRUE);
 				}
+				if (check && bd->len > 0 && bd->data == NULL)
+					return FALSE;
 			}
 		}
 	}
