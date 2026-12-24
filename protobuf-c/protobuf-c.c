@@ -2082,10 +2082,21 @@ parse_tag_and_wiretype(size_t len,
 	}
 	for (rv = 1; rv < max_rv; rv++) {
 		if (data[rv] & 0x80) {
-			tag |= (data[rv] & 0x7f) << shift;
+			tag |= (uint32_t)(data[rv] & 0x7f) << shift;
 			shift += 7;
 		} else {
-			tag |= data[rv] << shift;
+			tag |= (uint32_t)data[rv] << shift;
+			/*
+			 * Field numbers must be in the range
+			 * 1 to 536870911 (2^29 - 1).  The check on
+			 * data[0] above does not catch a multi-byte
+			 * encoding of tag 0 (e.g. 0x80 0x00), and
+			 * values above the maximum must be rejected
+			 * rather than stored as unknown fields.
+			 */
+			if (tag == 0 || tag > 536870911) {
+				return 0;
+			}
 			*tag_out = tag;
 			return rv + 1;
 		}

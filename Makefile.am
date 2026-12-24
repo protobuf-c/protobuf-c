@@ -347,6 +347,23 @@ BUILT_SOURCES += \
 EXTRA_DIST += \
 	t/issue745/issue745.proto
 
+# Invalid field numbers (tag 0 / above the maximum) must be rejected
+check_PROGRAMS += \
+	t/invalid-tag/invalid-tag
+TESTS += \
+	t/invalid-tag/invalid-tag
+t_invalid_tag_invalid_tag_SOURCES = \
+	t/invalid-tag/invalid-tag.c \
+	t/invalid-tag/invalid-tag.pb-c.c
+t_invalid_tag_invalid_tag_LDADD = \
+	protobuf-c/libprotobuf-c.la
+t/invalid-tag/invalid-tag.pb-c.c t/invalid-tag/invalid-tag.pb-c.h: $(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) $(top_srcdir)/t/invalid-tag/invalid-tag.proto
+	$(AM_V_GEN)@PROTOC@ --plugin=protoc-gen-c=$(top_builddir)/protoc-gen-c/protoc-gen-c$(EXEEXT) -I$(top_srcdir) --c_out=$(top_builddir) $(top_srcdir)/t/invalid-tag/invalid-tag.proto
+BUILT_SOURCES += \
+	t/invalid-tag/invalid-tag.pb-c.c t/invalid-tag/invalid-tag.pb-c.h
+EXTRA_DIST += \
+	t/invalid-tag/invalid-tag.proto
+
 endif # CROSS_COMPILING
 
 endif # BUILD_COMPILER
