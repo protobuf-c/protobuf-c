@@ -1,0 +1,5 @@
+syntax = "proto2";
+message BoolWire {
+  optional bool flag = 1;
+  repeated bool flags = 2;
+}
